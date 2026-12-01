@@ -1,0 +1,1305 @@
+{
+  "works": [
+    {
+      "id": "work-album-possibilities",
+      "title": "POSSIBILITIES (1st Studio Album)",
+      "subtitle": "Full Studio Album · 9 Tracks (33 นาที 25 วินาที)",
+      "category": "อัลบั้ม",
+      "categorySlug": "albums",
+      "releaseDate": "2025-09-01",
+      "durationOrFormat": "9 เพลง · 33:25 นาที",
+      "description": "อัลบั้มเต็มชุดแรกของวง DICE ปล่อยอย่างเป็นทางการเมื่อวันที่ 1 กันยายน พ.ศ. 2568 รวม 9 เพลง",
+      "relatedArtist": "DICE (ALL 10 MEMBERS)",
+      "thumbnail": "/uploads/1795945528746-possibilities-d6263c40.jpg",
+      "externalUrl": "https://dicesonray.lnk.to/MonaLisa",
+      "platformLabel": "Music On All Streaming",
+      "credits": [
+        "SONRAY MUSIC",
+        "TADA Entertainment",
+        "Released Sep 1, 2025"
+      ],
+      "tracklist": [
+        {
+          "number": 1,
+          "title": "Mona Lisa",
+          "linkUrl": "https://dicesonray.lnk.to/MonaLisa"
+        },
+        {
+          "number": 2,
+          "title": "โคตรชอบเลยอ่ะ (Hey ! I Like You)",
+          "linkUrl": "https://dicesonray.lnk.to/HeyILikeYou"
+        },
+        {
+          "number": 3,
+          "title": "TRAP U",
+          "linkUrl": "https://dicesonray.lnk.to/TRAPU"
+        },
+        {
+          "number": 4,
+          "title": "YES MAN",
+          "linkUrl": "https://dicesonray.lnk.to/YESMAN"
+        },
+        {
+          "number": 5,
+          "title": "พูดไม่ฟัง (Comeback No Comeback)",
+          "linkUrl": "https://dicesonray.lnk.to/ComebackNoComeback"
+        },
+        {
+          "number": 6,
+          "title": "ยิ่งคบยิ่งไม่รัก (Why?)",
+          "linkUrl": "https://dicesonray.lnk.to/Why"
+        },
+        {
+          "number": 7,
+          "title": "BANG!",
+          "linkUrl": "https://dicesonray.lnk.to/BANG"
+        },
+        {
+          "number": 8,
+          "title": "อยากแชร์เพลงรักทุกเพลงให้เธอ อยากแชร์เพลงรักให้เธอทุกวัน y(our) song",
+          "linkUrl": "https://DICEsonray.lnk.to/yoursong"
+        },
+        {
+          "number": 9,
+          "title": "BILLIONAIRE",
+          "linkUrl": "https://DICEsonray.lnk.to/BILLIONAIRE"
+        }
+      ],
+      "isFeatured": true
+    },
+    {
+      "id": "work-album-single2",
+      "title": "DICE Single Album 2",
+      "subtitle": "Single Album · 3 Tracks",
+      "category": "อัลบั้ม",
+      "categorySlug": "albums",
+      "releaseDate": "2026",
+      "durationOrFormat": "3 เพลง · All Streaming",
+      "description": "ซิงเกิลอัลบั้มชุดต่อเนื่องของ DICE ที่อัดแน่นด้วยความสนุกและจังหวะที่หลากหลาย ทั้ง SWIPE UP, แค่อกยังไม่เท่าไหล่ (Not That Bad) และ โซ๊ะ เดิ้น (SO DERN)",
+      "relatedArtist": "DICE (ALL 10 MEMBERS)",
+      "visualVariant": "vinyl",
+      "accentNumber": "02",
+      "externalUrl": "https://dicesonray.lnk.to/SWIPEUP",
+      "platformLabel": "Music On All Streaming",
+      "credits": [
+        "SONRAY MUSIC",
+        "1st Single Album 2"
+      ],
+      "tracklist": [
+        {
+          "number": 1,
+          "title": "SWIPE UP 📱🔥",
+          "linkUrl": "https://dicesonray.lnk.to/SWIPEUP"
+        },
+        {
+          "number": 2,
+          "title": "แค่อกยังไม่เท่าไหล่ (Not That Bad) ❤️🩹",
+          "linkUrl": "https://DICEsonray.lnk.to/NotThatBad"
+        },
+        {
+          "number": 3,
+          "title": "โซ๊ะ เดิ้น (SO DERN) 😜🚛💥",
+          "linkUrl": "https://DICEsonray.lnk.to/SODERN"
+        }
+      ],
+      "isFeatured": true,
+      "thumbnail": "/uploads/1795945600227-dicepurple-ef70ec70.png"
+    },
+    {
+      "id": "work-album-diceblue",
+      "title": "DICEBLUE UNIT DEBUT SINGLE",
+      "subtitle": "Unit Single · Blue Flame Concept",
+      "category": "อัลบั้ม",
+      "categorySlug": "albums",
+      "releaseDate": "2026-07-22",
+      "durationOrFormat": "2 เพลง · DICEBLUE (5 Members)",
+      "description": "ซิงเกิลเปิดตัวยูนิต DICEBLUE (อเล็กซ์, เจย์, จีซัง, โอโบ, ชีส) ในคอนเซปต์ความสุขุม นุ่มลึก น่าค้นหา เปรียบเสมือนเปลวไฟสีน้ำเงิน (Blue Flame)",
+      "relatedArtist": "DICEBLUE (ALEX · JAY · JISANG · OBO · CHEESE)",
+      "visualVariant": "editorial-score",
+      "accentNumber": "DB",
+      "externalUrl": "https://dicesonray.lnk.to/smoke",
+      "platformLabel": "Listen DICEBLUE",
+      "credits": [
+        "SONRAY MUSIC",
+        "DICEBLUE Unit",
+        "Debut July 22, 2026"
+      ],
+      "tracklist": [
+        {
+          "number": 1,
+          "title": "ลองกอด (smoke)",
+          "linkUrl": "https://dicesonray.lnk.to/smoke"
+        },
+        {
+          "number": 2,
+          "title": "รอ SIS (TER)",
+          "linkUrl": "https://dicesonray.lnk.to/TER"
+        }
+      ],
+      "isFeatured": true,
+      "thumbnail": "/uploads/1795945606690-diceblue-ad69dd09.png"
+    },
+    {
+      "id": "work-album-dicered",
+      "title": "DICERED UNIT DEBUT SINGLE",
+      "subtitle": "Unit Single · Heartbeat Pulse Concept",
+      "category": "อัลบั้ม",
+      "categorySlug": "albums",
+      "releaseDate": "2026-07",
+      "durationOrFormat": "2 เพลง · DICERED (5 Members)",
+      "description": "ซิงเกิลเปิดตัวยูนิต DICERED (มิน, อาโป, แมดดอค, อ๊อตโต้, เฟรม) ในคอนเซปต์ความมั่นใจ กล้าแสดงออก และพลังบนเวทีที่ร้อนแรง (Heartbeat Pulse)",
+      "relatedArtist": "DICERED (MIN · APO · MADDOC · OTTO · FRAME)",
+      "visualVariant": "stage-schematic",
+      "accentNumber": "DR",
+      "externalUrl": "https://dicesonray.lnk.to/LOCKPAO",
+      "platformLabel": "Listen DICERED",
+      "credits": [
+        "SONRAY MUSIC",
+        "DICERED Unit",
+        "Collab ft. GALCHANIE"
+      ],
+      "tracklist": [
+        {
+          "number": 1,
+          "title": "ล็อกเป้า (LOCK PAO)",
+          "linkUrl": "https://dicesonray.lnk.to/LOCKPAO"
+        },
+        {
+          "number": 2,
+          "title": "สอนที (Teach Me) [NEW SONG!]",
+          "linkUrl": "https://dicesonray.lnk.to/TeachMe"
+        }
+      ],
+      "isFeatured": true,
+      "thumbnail": "/uploads/1795945612388-dicered-a47f3b94.png"
+    },
+    {
+      "id": "work-song-1",
+      "title": "Mona Lisa",
+      "subtitle": "DICE Debut Digital Single · POSSIBILITIES Track 01",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2024-03-19",
+      "durationOrFormat": "Debut Single · All Streaming",
+      "description": "ซิงเกิลเดบิวต์แรกของ DICE กับสมาชิกทั้ง 10 คน (MIN, ALEX, JAY, APO, JISANG, OBO, CHEESE, MADDOC, OTTO, FRAME) กับการทอยลูกเต๋าครั้งแรกที่พร้อมออกเดินทางไปข้างหน้า ด้วยสไตล์ที่มีเอกลักษณ์เฉพาะตัวของวง DICE",
+      "relatedArtist": "DICE (ALL 10 MEMBERS)",
+      "thumbnail": "/uploads/1795946940293-monalisadice-bdbf6659.jpg",
+      "externalUrl": "https://dicesonray.lnk.to/MonaLisa",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "Debut March 19, 2024",
+        "POSSIBILITIES"
+      ],
+      "isFeatured": true
+    },
+    {
+      "id": "work-song-2",
+      "title": "โคตรชอบเลยอ่ะ (Hey! I Like You)",
+      "subtitle": "DICE 2nd Single · POSSIBILITIES Track 02",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2024",
+      "durationOrFormat": "Single · All Streaming",
+      "description": "OUT NOW EVERYWHERE! ซิงเกิลจังหวะสดใสฟังติดหูจากอัลบั้ม POSSIBILITIES พร้อมให้รับฟังแล้วบนทุกแพลตฟอร์มสตรีมมิง",
+      "relatedArtist": "DICE (ALL 10 MEMBERS)",
+      "visualVariant": "editorial-score",
+      "accentNumber": "02",
+      "externalUrl": "https://dicesonray.lnk.to/HeyILikeYou",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "POSSIBILITIES"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795946944663-heyilikeyoudice-05b8329a.jpg"
+    },
+    {
+      "id": "work-song-3",
+      "title": "TRAP U",
+      "subtitle": "DICE 3rd Single · POSSIBILITIES Track 03",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2024-08-22",
+      "durationOrFormat": "Single · All Streaming",
+      "description": "OUT NOW! ซิงเกิลแดนซ์ป็อปสุดเฉียบคมจากอัลบั้ม POSSIBILITIES ที่เป็นหนึ่งในสเตจโชว์เด่นของวง DICE",
+      "relatedArtist": "DICE",
+      "visualVariant": "editorial-score",
+      "accentNumber": "03",
+      "externalUrl": "https://dicesonray.lnk.to/TRAPU",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "POSSIBILITIES"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795946948305-trapudice-d9eb2ba1.jpg"
+    },
+    {
+      "id": "work-song-4",
+      "title": "YES MAN",
+      "subtitle": "DICE 4th Single · POSSIBILITIES Track 04",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2024",
+      "durationOrFormat": "Single · All Streaming",
+      "description": "OUT NOW! MUSIC ON ALL STREAMING PLATFORMS — เพลงลำดับที่ 4 จากสตูดิโออัลบั้ม POSSIBILITIES",
+      "relatedArtist": "DICE",
+      "visualVariant": "vinyl",
+      "accentNumber": "04",
+      "externalUrl": "https://dicesonray.lnk.to/YESMAN",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "POSSIBILITIES"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795946952179-yesmandice-31f99982.jpg"
+    },
+    {
+      "id": "work-song-5",
+      "title": "พูดไม่ฟัง (Comeback No Comeback)",
+      "subtitle": "DICE 5th Single · POSSIBILITIES Track 05",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2025",
+      "durationOrFormat": "5th Single · All Streaming",
+      "description": "DICE 5TH SINGLE — MUSIC AVAILABLE ON ALL STREAMING จากอัลบั้ม POSSIBILITIES",
+      "relatedArtist": "DICE",
+      "visualVariant": "broadcast-frame",
+      "accentNumber": "05",
+      "externalUrl": "https://dicesonray.lnk.to/ComebackNoComeback",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "POSSIBILITIES"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795946959053-combacknocomebackdice-d04243cc.jpg"
+    },
+    {
+      "id": "work-song-6",
+      "title": "ยิ่งคบยิ่งไม่รัก (Why?)",
+      "subtitle": "DICE Single · POSSIBILITIES Track 06",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2025",
+      "durationOrFormat": "Single · MV OUT NOW",
+      "description": "ยิ่งอยู่กันไป แต่กลับเหมือนคนไม่รู้จัก… ซิงเกิลอารมณ์ลึกซึ้งจากอัลบั้ม POSSIBILITIES",
+      "relatedArtist": "DICE",
+      "visualVariant": "editorial-score",
+      "accentNumber": "06",
+      "externalUrl": "https://dicesonray.lnk.to/Why",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "POSSIBILITIES"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795946963594-whydice-bf9d887b.jpg"
+    },
+    {
+      "id": "work-song-7",
+      "title": "BANG!",
+      "subtitle": "DICE Single · POSSIBILITIES Track 07",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2025",
+      "durationOrFormat": "Single · MV Out Now 💥",
+      "description": "ความเจ็บชั้นยอด เป็นอะไรที่ฉันชอบ 😎 เพลงจังหวะหนักแน่นทรงพลังจากอัลบั้ม POSSIBILITIES",
+      "relatedArtist": "DICE",
+      "visualVariant": "stage-schematic",
+      "accentNumber": "07",
+      "externalUrl": "https://dicesonray.lnk.to/BANG",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "POSSIBILITIES"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795946968497-bangdice-82055f35.jpg"
+    },
+    {
+      "id": "work-song-8",
+      "title": "อยากแชร์เพลงรักทุกเพลงให้เธอ อยากแชร์เพลงรักให้เธอทุกวัน y(our) song",
+      "subtitle": "DICE 8th Single · POSSIBILITIES Track 08",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2025",
+      "durationOrFormat": "8th Single · All Streaming 🎧🩷",
+      "description": "อยากให้รู้นี่เพลงของเธอ… 🥰 ซิงเกิลลำดับที่ 8 จากอัลบั้ม POSSIBILITIES",
+      "relatedArtist": "DICE",
+      "visualVariant": "vinyl",
+      "accentNumber": "08",
+      "externalUrl": "https://DICEsonray.lnk.to/yoursong",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "POSSIBILITIES"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795946972852-yourdice-48242c2d.jpg"
+    },
+    {
+      "id": "work-song-9",
+      "title": "BILLIONAIRE",
+      "subtitle": "DICE 9th Single · POSSIBILITIES Track 09",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2025-09-01",
+      "durationOrFormat": "9th Single · All Streaming 💸🤑",
+      "description": "You’re worth more than millions! 🫵🏻 ซิงเกิลลำดับที่ 9 ปิดท้ายอัลบั้ม POSSIBILITIES",
+      "relatedArtist": "DICE",
+      "visualVariant": "broadcast-frame",
+      "accentNumber": "09",
+      "externalUrl": "https://DICEsonray.lnk.to/BILLIONAIRE",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "POSSIBILITIES"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795946978401-billionairedice-66bc6075.jpg"
+    },
+    {
+      "id": "work-song-10",
+      "title": "SWIPE UP",
+      "subtitle": "DICE 1st Single Album 2 · Track 01 📱🔥",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2026",
+      "durationOrFormat": "Single · All Streaming",
+      "description": "OUT NOW! ไม่ว่างเล่นด้วยตอนนี้! 🤗❤️🔥 เพลงเปิดจาก DICE 1st Single Album 2",
+      "relatedArtist": "DICE",
+      "visualVariant": "stage-schematic",
+      "accentNumber": "10",
+      "externalUrl": "https://dicesonray.lnk.to/SWIPEUP",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "DICE 1st Single Album 2"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795946981753-swipeupdice-9cd6c8df.jpg"
+    },
+    {
+      "id": "work-1795947382607",
+      "title": "SEASON",
+      "subtitle": "DICE",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2026",
+      "durationOrFormat": "เพลง",
+      "description": "'SEASON' เพลงพิเศษจาก DICE ที่แต่งและ Produce by JISANG \nที่ไม่ว่ากี่ฤดู กี่เรื่องราว ที่ผ่านไป DICE และ PRIZE จะพบเจอมันไปด้วยกัน 🎲✨",
+      "relatedArtist": "DICE",
+      "thumbnail": "/uploads/1795947282179-seasondice-e67e1dbf.png",
+      "externalUrl": "https://dicesonray.lnk.to/SEASON",
+      "platformLabel": "YouTube",
+      "credits": [
+        "SONRAY MUSIC"
+      ],
+      "isFeatured": false
+    },
+    {
+      "id": "work-song-11",
+      "title": "แค่อกยังไม่เท่าไหล่ (Not That Bad)",
+      "subtitle": "DICE 1st Single Album 2 · Track 02 ❤️🩹",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2026",
+      "durationOrFormat": "Single · All Streaming",
+      "description": "แค่ในบางทีมีน้ำตา.. คงไม่ทำให้ถึงตาย — ผลงานจาก DICE 1st Single Album 2",
+      "relatedArtist": "DICE",
+      "visualVariant": "editorial-score",
+      "accentNumber": "11",
+      "externalUrl": "https://DICEsonray.lnk.to/NotThatBad",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "DICE 1st Single Album 2"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795946986722-notthatbaddice-c1c878e6.jpg"
+    },
+    {
+      "id": "work-song-12",
+      "title": "โซ๊ะ เดิ้น (SO DERN)",
+      "subtitle": "DICE 1st Single Album 2 · Track 03 😜🚛💥",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2026",
+      "durationOrFormat": "Single · All Streaming",
+      "description": "เล็ท เมค ซัม น้อยยยยยย!!!😝🤘🔥 — เพลงจังหวะมันส์จาก DICE 1st Single Album 2",
+      "relatedArtist": "DICE",
+      "visualVariant": "broadcast-frame",
+      "accentNumber": "12",
+      "externalUrl": "https://DICEsonray.lnk.to/SODERN",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "DICE 1st Single Album 2"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795946990250-soderndice-d821ab25.jpg"
+    },
+    {
+      "id": "work-1795947275055",
+      "title": "จุ๊บทีดิ (One Kiss) - DICEBLUE Ost. ที่สามของเธอ Your Third Series",
+      "subtitle": "DICEBLUE Unit Debut Single",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2026",
+      "durationOrFormat": "เพลง",
+      "description": "DICEBLUE Ost. ที่สามของเธอ Your Third Series",
+      "relatedArtist": "DICE",
+      "thumbnail": "/uploads/1795947097452-onekissdiceblue-d1126578.jpg",
+      "externalUrl": "https://www.youtube.com/watch?v=P37FEyb3QMM",
+      "platformLabel": "YouTube",
+      "credits": [
+        "SONRAY MUSIC"
+      ],
+      "isFeatured": false
+    },
+    {
+      "id": "work-song-13",
+      "title": "ลองกอด (smoke)",
+      "subtitle": "DICEBLUE Unit Debut Single · R&B Trap",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2026-07-22",
+      "durationOrFormat": "Unit Debut Single · DICEBLUE",
+      "description": "ส่วนฉันนั้นก็แค่ต้องการ มีเธอไว้แก้เหงาเหมือนกัน — ซิงเกิลเปิดตัวยูนิต DICEBLUE (อเล็กซ์, เจย์, จีซัง, โอโบ, ชีส)",
+      "relatedArtist": "DICEBLUE",
+      "visualVariant": "vinyl",
+      "accentNumber": "DB1",
+      "externalUrl": "https://dicesonray.lnk.to/smoke",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "DICEBLUE Unit"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795946994121-smokediceblue-0f987f14.jpg"
+    },
+    {
+      "id": "work-song-14",
+      "title": "รอ SIS (TER)",
+      "subtitle": "DICEBLUE Unit Single 🐶〰️",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2026",
+      "durationOrFormat": "Unit Single · DICEBLUE",
+      "description": "พี่จะไปที่ไหน ไปกับใคร ผมก็จะรอพี่ 🐶〰️ — เพลงฮิตจากยูนิต DICEBLUE",
+      "relatedArtist": "DICEBLUE",
+      "visualVariant": "editorial-score",
+      "accentNumber": "DB2",
+      "externalUrl": "https://dicesonray.lnk.to/TER",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "DICEBLUE Unit"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795947012863-banner-sister-be7084c6.png",
+      "featuredOnHome": true
+    },
+    {
+      "id": "work-song-15",
+      "title": "ล็อกเป้า (LOCK PAO)",
+      "subtitle": "DICERED Unit Debut Single",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2026",
+      "durationOrFormat": "Unit Single · DICERED",
+      "description": "ซิงเกิลจังหวะสนุกสุดร้อนแรงจากยูนิต DICERED (มิน, อาโป, แมดดอค, อ๊อตโต้, เฟรม)",
+      "relatedArtist": "DICERED",
+      "visualVariant": "stage-schematic",
+      "accentNumber": "DR1",
+      "externalUrl": "https://dicesonray.lnk.to/LOCKPAO",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "DICERED Unit"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795947019091-lockpaodicered-ee10308a.jpg",
+      "featuredOnHome": true
+    },
+    {
+      "id": "work-song-16",
+      "title": "สอนที (Teach Me) ft. GALCHANIE",
+      "subtitle": "DICERED Unit Collaboration Single 🌴🌺🌊",
+      "category": "เพลง",
+      "categorySlug": "music",
+      "releaseDate": "2026",
+      "durationOrFormat": "NEW SONG · DICERED",
+      "description": "CAN YOU TEACH ME? 🌴🌺🌊🎒✨🏖️ — ผลงานคอลแลบส์ของ DICERED ร่วมกับ GALCHANIE",
+      "relatedArtist": "DICERED ft. GALCHANIE",
+      "visualVariant": "broadcast-frame",
+      "accentNumber": "DR2",
+      "externalUrl": "https://dicesonray.lnk.to/TeachMe",
+      "platformLabel": "All Streaming Platforms",
+      "credits": [
+        "SONRAY MUSIC",
+        "DICERED Unit",
+        "ft. GALCHANIE"
+      ],
+      "isFeatured": false,
+      "thumbnail": "/uploads/1795947025357-banner-teachme-bbee955e.png",
+      "featuredOnHome": true
+    }
+  ],
+  "_meta": {
+    "works": 1795959594160,
+    "banners": 1795954170307,
+    "todayUpdates": 1795954439171,
+    "dicePicks": 1795954439171,
+    "galleryItems": 1795954439171,
+    "charts": 1795954439171,
+    "liveCounters": 1795954439171,
+    "trends": 1795954439171,
+    "spotlights": 1795954439171,
+    "homepageSections": 1795958602744,
+    "siteSettings": 1795954484080,
+    "workCategoryBlocks": 1795959594160,
+    "artists": 1795959449128,
+    "diceCategoryBlocks": 1795959449128,
+    "fanGalleryItems": 1796032950056
+  },
+  "_updatedBy": "prizeofdice@gmail.com",
+  "_updatedAt": 1796032950056,
+  "banners": [
+    {
+      "id": "banner-1795944072847",
+      "image": "/uploads/1795954169894-prizefordiceposter-73d92876.png",
+      "imageAlt": "website",
+      "linkUrl": "www.prizefordice.com",
+      "platformName": "website",
+      "order": 1,
+      "isActive": true
+    },
+    {
+      "id": "banner-1795891188521",
+      "image": "/assets/aistudio/BANNER-TEACHME_04fa8716.png",
+      "imageAlt": "DICE Banner",
+      "linkUrl": "https://dicesonray.lnk.to/TeachMe",
+      "platformName": "Streaming Platform",
+      "order": 2,
+      "isActive": true
+    },
+    {
+      "id": "banner-1795943712344",
+      "image": "/uploads/1795943688320-vloglightasone-e032fa1e.png",
+      "imageAlt": "DICE Banner",
+      "linkUrl": "https://www.youtube.com/watch?v=qgwg5A1Oafg",
+      "platformName": "YouTube @DICE.SONRAY",
+      "order": 3,
+      "isActive": true
+    },
+    {
+      "id": "banner-1795891355217",
+      "image": "/assets/aistudio/BTS_SISTER_fbd6989a.jpg",
+      "imageAlt": "DICE Banner",
+      "linkUrl": "https://youtu.be/_zI4NTQKt54?si=hurumxjVJJUq_rrl",
+      "platformName": "YouTube @DICE.SONRAY",
+      "order": 4,
+      "isActive": true
+    },
+    {
+      "id": "banner-1795891254017",
+      "image": "/assets/aistudio/BANNER-SISTER_d2d2decb.png",
+      "imageAlt": "DICE Banner",
+      "linkUrl": "https://dicesonray.lnk.to/TER",
+      "platformName": "Streaming Platform",
+      "order": 5,
+      "isActive": true
+    }
+  ],
+  "todayUpdates": [
+    {
+      "id": "tu-1795949062864",
+      "tags": [
+        "TODAY UPDATE"
+      ],
+      "title": "เทส",
+      "summary": "อัปเดตล่าสุดจากทีม PRIZE FOR DICE",
+      "authorName": "PRIZE FOR DICE",
+      "authorAvatar": "/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png",
+      "publishedDate": "Nov 29, 2026",
+      "readTime": "2 min read",
+      "likesCount": 0,
+      "viewsCount": 1,
+      "image": "/assets/aistudio/VLOGLIGHTASONE_80dbe443.png",
+      "imageAlt": "เทส",
+      "linkUrl": "/news"
+    }
+  ],
+  "dicePicks": [
+    {
+      "id": "pick-1795891743121",
+      "face": 1,
+      "category": "ไฮไลต์แนะนำ",
+      "title": "ช่วยมาสอนที..ว่ารักดีๆมันเป็นยังไง?",
+      "note": "มาสอนหน่อยยย!!!!",
+      "targetPath": "https://dicesonray.lnk.to/TeachMe",
+      "ctaLabel": "ฟังเลย!!",
+      "accentImage": "/uploads/1795944589071-banner-teachme-0fcf670c.png"
+    },
+    {
+      "id": "pick-1795891781505",
+      "face": 2,
+      "category": "ไฮไลต์แนะนำ",
+      "title": "รอ SIS (TER)",
+      "note": "รอพี่สาวอยู่นะค้าบบ",
+      "targetPath": "https://dicesonray.lnk.to/TER",
+      "ctaLabel": "ฟังเลยยย!!!",
+      "accentImage": "/uploads/1795944598586-banner-sister-5b7db35c.png"
+    },
+    {
+      "id": "pick-1795891943273",
+      "face": 3,
+      "category": "ไฮไลต์แนะนำ",
+      "title": "ยินดีที่ไดซ์รู้จัก!",
+      "note": "รายการวาไรตี้ท่องเที่ยวและพบปะผู้คนภาคเหนือ บอกได้เลยตลกมากกก!!!",
+      "targetPath": "https://youtube.com/playlist?list=PLSiLMa6rBn4Nv1sCOcAosh_egZwjEuagJ&si=67XRfXCg0eM1ioJT",
+      "ctaLabel": "เปิดดูรายละเอียด",
+      "accentImage": "/uploads/1795944707576-dicetomeetyou1-d2dc4a3d.jpg"
+    },
+    {
+      "id": "pick-1795944868647",
+      "face": 4,
+      "category": "ไฮไลต์แนะนำ",
+      "title": "แฟนคอนวันเกิดครั้งแรกของDICE",
+      "note": "DICE YEAR ONE",
+      "targetPath": "https://youtu.be/28IIlNRoJgU?si=y4jngEurxrsb9GSd",
+      "ctaLabel": "ดูเลย!!!",
+      "accentImage": "/uploads/1795944866519-diceyearonefull-7f113585.jpg"
+    },
+    {
+      "id": "pick-1795892108345",
+      "face": 5,
+      "category": "ไฮไลต์แนะนำ",
+      "title": "Oh ma ma Mona Lisa!",
+      "note": "ซิงเกิลเดบิวต์แรกของวงไดซ์!",
+      "targetPath": "https://dicesonray.lnk.to/MonaLisa",
+      "ctaLabel": "ฟังเลย!!!",
+      "accentImage": "/uploads/1795944884119-diceis10-2024-a8a7b606.png"
+    },
+    {
+      "id": "pick-1795892253793",
+      "face": 6,
+      "category": "ไฮไลต์แนะนำ",
+      "title": "DOCUMENTARY คอนเสิร์ตใหญ่ครั้งแรกของพวกเรา!!",
+      "note": "DICE THE FIRST CONCERT : THE MYSTIC ROLL Presented by Gangnam Clinic 🏆🎲",
+      "targetPath": "https://youtube.com/playlist?list=PLSiLMa6rBn4NHpbcfL9yLkSsjBRSWjSug&si=psK6Qd1hHrsGHXfV",
+      "ctaLabel": "เปิดดูรายละเอียด",
+      "accentImage": "/uploads/1795944986503-dice1stconcertdoc1-f3927d85.jpg"
+    }
+  ],
+  "galleryItems": [],
+  "charts": [],
+  "liveCounters": [],
+  "trends": [],
+  "spotlights": [
+    {
+      "id": "spot-1795945155015",
+      "category": "NEW!",
+      "date": "25 พฤศจิกายน 2569",
+      "title": "DICERED ft. GALCHANIE 'สอนที (Teach Me)')",
+      "thumbnail": "/uploads/1795945152676-banner-teachme-df256f20.png",
+      "targetSection": "/works/albums"
+    }
+  ],
+  "homepageSections": [
+    {
+      "id": "hero",
+      "title": "แบรนเนอร์หลัก",
+      "description": "แบรนเนอร์ภาพพร้อมลิงก์ปลายทางที่จัดการได้จาก Admin",
+      "visible": true,
+      "order": 1
+    },
+    {
+      "id": "today-update",
+      "title": "TODAY UPDATE",
+      "description": "บล็อกอัปเดตประจำวันแบบภาพและข้อความ",
+      "visible": true,
+      "order": 2
+    },
+    {
+      "id": "dice-roll",
+      "title": "DICE ROLL STAGE 3D",
+      "description": "บล็อกลูกเต๋า 3 มิติเต็มหน้าจอสุ่มไฮไลต์ประจำวัน",
+      "visible": true,
+      "order": 3
+    },
+    {
+      "id": "schedule",
+      "title": "ปฏิทินตารางงาน DICE",
+      "description": "กำหนดการประจำเดือนพฤศจิกายน 2569 (#DICESCHEDULE)",
+      "visible": true,
+      "order": 4
+    },
+    {
+      "id": "news",
+      "title": "ข่าวสารล่าสุด",
+      "description": "ข่าวสาร ประกาศ และอัปเดตล่าสุดของ DICE",
+      "visible": false,
+      "order": 5
+    },
+    {
+      "id": "works",
+      "title": "ผลงานของ DICE",
+      "description": "หมวดหมู่ผลงานเพลง อัลบั้ม Vlog BTS Documentary และรางวัล",
+      "visible": true,
+      "order": 6
+    },
+    {
+      "id": "information",
+      "title": "DICE · SONRAY MUSIC",
+      "description": "ข้อมูลสมาชิก ประวัติ ความหมาย และคลังภาพของ DICE",
+      "visible": true,
+      "order": 7
+    }
+  ],
+  "siteSettings": {
+    "websiteName": "PRIZE FOR DICE",
+    "websiteLogo": "/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png",
+    "artistLogo": "/assets/aistudio/DICEPURPLE_1fa45834.png",
+    "artistGroupName": "DICE",
+    "labelName": "SONRAY MUSIC",
+    "tagline": "#PRIZE FOR DICE",
+    "subtitle": "DICE (SONRAY MUSIC) Fan Information & Content Platform",
+    "description": "PRIZEFORDICE.COM เว็บไซต์ที่จัดทำขึ้นเพื่อประชาสัมพันธ์ข่าวสาร ตารางงาน และผลงานของวง DICE เพื่อให้แฟนคลับและผู้ที่สนใจรู้จัก DICE มากขึ้น",
+    "copyright": "© 2026 PRIZE FOR DICE. Fan Information Hub for DICE (SONRAY MUSIC).",
+    "contactEmail": "contact@prizefordice.com",
+    "socialLinks": [
+      {
+        "label": "Instagram",
+        "handle": "@dice.sonray",
+        "url": "https://www.instagram.com/dice.sonray/"
+      },
+      {
+        "label": "X (Twitter)",
+        "handle": "@DICE_SONRAY",
+        "url": "https://twitter.com/DICE_SONRAY"
+      },
+      {
+        "label": "Facebook",
+        "handle": "DICE.SONRAY",
+        "url": "https://www.facebook.com/DICE.SONRAY"
+      },
+      {
+        "label": "TikTok",
+        "handle": "@dice.sonray",
+        "url": "https://www.tiktok.com/@dice.sonray"
+      }
+    ],
+    "aboutWebsite": {
+      "eyebrow": "ABOUT WEBSITE",
+      "heading": "ABOUT WEBSITE",
+      "lead": "PRIZEFORDICE.COM เว็บไซต์ที่จัดทำขึ้นเพื่อประชาสัมพันธ์ข่าวสาร ตารางงาน และผลงานของวง DICE เพื่อให้แฟนคลับและผู้ที่สนใจรู้จัก DICE มากขึ้น",
+      "story": "เว็บไซต์แฟนคลับแห่งนี้สร้างขึ้นด้วยความตั้งใจเพื่อเปิดโอกาสให้กับแฟนคลับและผู้ที่สนใจได้รู้จัก DICE มากขึ้น",
+      "highlights": []
+    },
+    "contactPage": {
+      "eyebrow": "CONTACT",
+      "heading": "CONTACT",
+      "subtitle": "สอบถาม แจ้งปัญหา ติดต่อเรื่องการใช้งานเว็บไซต์ได้ที่นี่",
+      "note": "",
+      "channels": [
+        {
+          "id": "ct-email",
+          "label": "Email",
+          "value": "contact@prizefordice.com",
+          "href": "mailto:contact@prizefordice.com"
+        }
+      ]
+    }
+  },
+  "workCategoryBlocks": [
+    {
+      "slug": "music",
+      "label": "All Song",
+      "englishLabel": "Singles & Music",
+      "description": "รวมดิจิทัลซิงเกิลทั้งหมดของ DICE และยูนิตย่อย DICEBLUE / DICERED พร้อมลิงก์ฟังเพลงอย่างเป็นทางการ",
+      "href": "/works/music",
+      "accentCount": "01",
+      "coverImage": "/uploads/1795959207571-dice-d37e7266.png",
+      "images": [
+        "/uploads/1795959502594-diceblue-a0601158.png",
+        "/uploads/1795959507123-dicered-0c0f8a14.png",
+        "/uploads/1795959518931-dicepurple-ca82dd13.png"
+      ]
+    },
+    {
+      "slug": "albums",
+      "label": "Album",
+      "englishLabel": "Albums & Unit Releases",
+      "description": "สตูดิโออัลบั้มชุดแรก POSSIBILITIES (9 เพลง), DICE 1st Single Album 2 และซิงเกิลเปิดตัว DICEBLUE / DICERED",
+      "href": "/works/albums",
+      "accentCount": "02",
+      "coverImage": "/uploads/1795959492502-dice-ad7ffede.png",
+      "images": [
+        "/uploads/1795959511734-diceblue-c62db013.png",
+        "/uploads/1795959515333-dicered-54c8ded7.png",
+        "/uploads/1795959521791-dicepurple-6951f1c8.png"
+      ]
+    },
+    {
+      "slug": "vlog",
+      "label": "Vlog",
+      "englishLabel": "Member Vlogs",
+      "description": "บันทึกไลฟ์สไตล์ การเดินทางทัวร์ต่างประเทศ และโมเมนต์เบื้องนอกเวทีของสมาชิก",
+      "href": "/works/vlog",
+      "accentCount": "03"
+    },
+    {
+      "slug": "bts",
+      "label": "BTS",
+      "englishLabel": "Behind The Scenes",
+      "description": "เบื้องหลังการถ่ายทำมิวสิกวิดีโอ การซ้อมเต้น และการทำงานในห้องบันทึกเสียง",
+      "href": "/works/bts",
+      "accentCount": "04"
+    },
+    {
+      "slug": "documentary",
+      "label": "Documentary",
+      "englishLabel": "Documentary Series",
+      "description": "สารคดีติดตามเส้นทางจาก 789 SURVIVAL สู่การเดบิวต์และคอนเสิร์ตใหญ่ของ DICE",
+      "href": "/works/documentary",
+      "accentCount": "05"
+    },
+    {
+      "slug": "dice-to-meet-you",
+      "label": "DICE TO MEET YOU",
+      "englishLabel": "Original Show",
+      "description": "รายการพิเศษประจำวง DICE TO MEET YOU รวมทุกตอนและไฮไลต์ภารกิจสุดสนุก",
+      "href": "/works/dice-to-meet-you",
+      "accentCount": "06"
+    },
+    {
+      "slug": "reaction",
+      "label": "REACTION",
+      "englishLabel": "Official MV & Performance Reactions",
+      "description": "คลิปรีแอคชั่น MV และสเตจเพอร์ฟอร์แมนซ์ของสมาชิก DICE, DICEBLUE และ DICERED พร้อมความรู้สึกเบื้องหลังกองถ่าย",
+      "href": "/works/reaction",
+      "accentCount": "07"
+    },
+    {
+      "slug": "awards",
+      "label": "Award",
+      "englishLabel": "Awards & Honors",
+      "description": "บันทึกความสำเร็จ รางวัล และการเสนอชื่อบนเวทีดนตรีและแฟชั่นระดับประเทศ",
+      "href": "/works/awards",
+      "accentCount": "08"
+    },
+    {
+      "slug": "dice-halloween",
+      "label": "DICE HALLOWEEN",
+      "englishLabel": "Halloween Special",
+      "description": "คอนเทนต์พิเศษเทศกาลฮาโลวีนของ DICE ทั้ง 10 คน คอสตูมสุดครีเอตและเกมเขย่าขวัญ",
+      "href": "/works/dice-halloween",
+      "accentCount": "09"
+    },
+    {
+      "slug": "party-xmas-with-dice",
+      "label": "PartyXMaswithDICE",
+      "englishLabel": "Christmas & Year-End Party",
+      "description": "ปาร์ตี้คริสต์มาสและคอนเทนต์ส่งท้ายปีสุดอบอุ่นร่วมกับสมาชิกทั้ง 10 คนและชาว PRIZE",
+      "href": "/works/party-xmas-with-dice",
+      "accentCount": "10"
+    },
+    {
+      "slug": "childhood-dice",
+      "label": "ย้อนวัยเด็กแบบDICE",
+      "englishLabel": "Childhood Memories Special",
+      "description": "รวมเรื่องราวน่ารัก ภาพถ่ายวัยเด็ก และกิจกรรมย้อนวัยสุดป่วนสไตล์ DICE",
+      "href": "/works/childhood-dice",
+      "accentCount": "11"
+    },
+    {
+      "slug": "songkran-dice",
+      "label": "สงกรานต์ดับร้อนไปกับไดซ์",
+      "englishLabel": "Songkran Festival Special",
+      "description": "คอนเทนต์พิเศษเทศกาลสงกรานต์ ภารกิจคลายร้อน และความสนุกสนานช่วงปีใหม่ไทยของวง DICE",
+      "href": "/works/songkran-dice",
+      "accentCount": "12"
+    },
+    {
+      "slug": "chinese-dice",
+      "label": "Chinese DICE",
+      "englishLabel": "Chinese New Year Special",
+      "description": "สเปเชียลคอนเทนต์เทศกาลตรุษจีน อวยพรชาวไพรซ์พร้อมลุคจีนสุดเท่ของทั้ง 10 เมมเบอร์",
+      "href": "/works/chinese-dice",
+      "accentCount": "13"
+    },
+    {
+      "slug": "valentines-dice",
+      "label": "ValentinesDICE",
+      "englishLabel": "Valentine’s Day Special",
+      "description": "โมเมนต์หวาน ๆ ข้อความบอกรักชาวไพรซ์ และคอนเทนต์พิเศษประจำวันวาเลนไทน์จาก DICE",
+      "href": "/works/valentines-dice",
+      "accentCount": "14"
+    }
+  ],
+  "artists": [
+    {
+      "id": "mem-min",
+      "stageName": "MIN (มิน)",
+      "fullName": "Thanakrit Yingwattanakul",
+      "thaiName": "ธนกฤต ยิ่งวัฒนกุล",
+      "position": "Member (Former 1st Leader)",
+      "unit": "DICERED",
+      "hashtag": "#MINthanakrit",
+      "photo": "/assets/aistudio/MIN_6a8944f1.png",
+      "trainingStartDate": "7 ตุลาคม 2022",
+      "birthday": "9 พฤษภาคม",
+      "birthYear": "2001",
+      "weight": "57 กก.",
+      "height": "173 ซม.",
+      "bloodType": "O",
+      "zodiac": "เมษ",
+      "education": "ปริญญาตรี คณะการสื่อสารมวลชน มหาวิทยาลัยเชียงใหม่",
+      "xHandle": "@mintnk_",
+      "igHandle": "@min.diceofficial",
+      "dataAsOf": "ข้อมูล ณ วันที่ 17 มีนาคม 2024",
+      "signatureNumber": 1,
+      "officialLinks": [
+        {
+          "label": "X @mintnk_",
+          "url": "https://x.com/mintnk_"
+        },
+        {
+          "label": "IG @min.diceofficial",
+          "url": "https://www.instagram.com/min.diceofficial/"
+        }
+      ]
+    },
+    {
+      "id": "mem-alex",
+      "stageName": "ALEX (อเล็กซ์)",
+      "fullName": "Alexander Buckland",
+      "thaiName": "อเล็กซานเดอร์ บัคแลนด์",
+      "position": "Vocal & Variety",
+      "unit": "DICEBLUE",
+      "hashtag": "#ALEXbuckland",
+      "photo": "/assets/aistudio/ALEX_47ed7159.png",
+      "trainingStartDate": "24 สิงหาคม 2021",
+      "birthday": "24 สิงหาคม",
+      "birthYear": "2003",
+      "weight": "61 กก.",
+      "height": "180 ซม.",
+      "bloodType": "A",
+      "zodiac": "สิงห์",
+      "education": "วิทยาลัยนวัตกรรมสื่อสารสังคม เอกการแสดง และกำกับการแสดงภาพยนตร์ มหาวิทยาลัยศรีนครินทรวิโรฒ",
+      "xHandle": "@alexbucklandd",
+      "igHandle": "@alex.diceofficial",
+      "dataAsOf": "ข้อมูล ณ วันที่ 17 มีนาคม 2024",
+      "signatureNumber": 2,
+      "officialLinks": [
+        {
+          "label": "X @alexbucklandd",
+          "url": "https://x.com/alexbucklandd"
+        },
+        {
+          "label": "IG @alex.diceofficial",
+          "url": "https://www.instagram.com/alex.diceofficial/"
+        }
+      ]
+    },
+    {
+      "id": "mem-jay",
+      "stageName": "JAY (เจย์)",
+      "fullName": "Kansopon Wirunnithipon",
+      "thaiName": "กาญจน์โสภณ วิรุณนิติพนธ์",
+      "position": "Leader · Vocal",
+      "unit": "DICEBLUE",
+      "hashtag": "#JAYkansopon",
+      "photo": "/assets/aistudio/JAY_e5dcc726.png",
+      "trainingStartDate": "5 กันยายน 2021",
+      "birthday": "23 กรกฎาคม",
+      "birthYear": "2004",
+      "weight": "55 กก.",
+      "height": "172 ซม.",
+      "bloodType": "A",
+      "zodiac": "กรกฎ",
+      "education": "คณะศิลปกรรมศาสตร์ มหาวิทยาลัยศรีนครินทรวิโรฒ",
+      "xHandle": "@Jaykansopon",
+      "igHandle": "@jay.diceofficial",
+      "dataAsOf": "ข้อมูล ณ วันที่ 17 มีนาคม 2024",
+      "signatureNumber": 3,
+      "officialLinks": [
+        {
+          "label": "X @Jaykansopon",
+          "url": "https://x.com/Jaykansopon"
+        },
+        {
+          "label": "IG @jay.diceofficial",
+          "url": "https://www.instagram.com/jay.diceofficial/"
+        }
+      ]
+    },
+    {
+      "id": "mem-apo",
+      "stageName": "APO (อาโป)",
+      "fullName": "Vachirakorn Raksasuwan",
+      "thaiName": "วชิรากร รักษาสุวรรณ",
+      "position": "Performance",
+      "unit": "DICERED",
+      "hashtag": "#APOwachirakon",
+      "photo": "/assets/aistudio/APO_7ea5e976.png",
+      "trainingStartDate": "7 ตุลาคม 2022",
+      "birthday": "18 มกราคม",
+      "birthYear": "2005",
+      "weight": "58 กก.",
+      "height": "173 ซม.",
+      "bloodType": "A",
+      "zodiac": "มังกร",
+      "education": "คณะนิเทศศาสตร์ สาขาวิชาวิทยุกระจายเสียง วิทยุโทรทัศน์ และการผลิตสื่อสตรีมมิ่ง มหาวิทยาลัยกรุงเทพ",
+      "xHandle": "@apowachirakon",
+      "igHandle": "@apo.diceofficial",
+      "dataAsOf": "ข้อมูล ณ วันที่ 17 มีนาคม 2024",
+      "signatureNumber": 4,
+      "officialLinks": [
+        {
+          "label": "X @apowachirakon",
+          "url": "https://x.com/apowachirakon"
+        },
+        {
+          "label": "IG @apo.diceofficial",
+          "url": "https://www.instagram.com/apo.diceofficial/"
+        }
+      ]
+    },
+    {
+      "id": "mem-jisang",
+      "stageName": "JISANG (จีซัง)",
+      "fullName": "Akhira Kim",
+      "thaiName": "อคิรา คิม",
+      "position": "Dance & Vocal",
+      "unit": "DICEBLUE",
+      "hashtag": "#JISANGakira",
+      "photo": "/assets/aistudio/JISANG_a066692e.png",
+      "trainingStartDate": "5 กันยายน 2021",
+      "birthday": "3 ตุลาคม",
+      "birthYear": "2005",
+      "weight": "63 กก.",
+      "height": "181 ซม.",
+      "bloodType": "O",
+      "zodiac": "ตุลย์",
+      "education": "คณะนิเทศศาสตร์ สาขาวิชาวิทยุกระจายเสียง วิทยุโทรทัศน์ และการผลิตสื่อสตรีมมิ่ง มหาวิทยาลัยกรุงเทพ",
+      "xHandle": "@jisangakira",
+      "igHandle": "@jisang.diceofficial",
+      "dataAsOf": "ข้อมูล ณ วันที่ 17 มีนาคม 2024",
+      "signatureNumber": 5,
+      "officialLinks": [
+        {
+          "label": "X @jisangakira",
+          "url": "https://x.com/jisangakira"
+        },
+        {
+          "label": "IG @jisang.diceofficial",
+          "url": "https://www.instagram.com/jisang.diceofficial/"
+        }
+      ]
+    },
+    {
+      "id": "mem-obo",
+      "stageName": "OBO (โอโบ)",
+      "fullName": "Aphinat Piamkulwanich",
+      "thaiName": "อภิณัฏฐ์ เปี่ยมกุลวนิช",
+      "position": "Vocal & Rap",
+      "unit": "DICEBLUE",
+      "hashtag": "#OBOaphinat",
+      "photo": "/assets/aistudio/OBO_0e1036c2.png",
+      "trainingStartDate": "5 กันยายน 2021",
+      "birthday": "17 พฤศจิกายน",
+      "birthYear": "2005",
+      "weight": "67 กก.",
+      "height": "181 ซม.",
+      "bloodType": "O",
+      "zodiac": "พิจิก",
+      "education": "คณะนิเทศศาสตร์ สาขาวิชาวิทยุกระจายเสียง วิทยุโทรทัศน์ และการผลิตสื่อสตรีมมิ่ง มหาวิทยาลัยกรุงเทพ",
+      "xHandle": "@oboaphinat",
+      "igHandle": "@obo.diceofficial",
+      "dataAsOf": "ข้อมูล ณ วันที่ 17 มีนาคม 2024",
+      "signatureNumber": 6,
+      "officialLinks": [
+        {
+          "label": "X @oboaphinat",
+          "url": "https://x.com/oboaphinat"
+        },
+        {
+          "label": "IG @obo.diceofficial",
+          "url": "https://www.instagram.com/obo.diceofficial/"
+        }
+      ]
+    },
+    {
+      "id": "mem-cheese",
+      "stageName": "CHEESE (ชีส)",
+      "fullName": "Chayapol Khiao-iam",
+      "thaiName": "ชยพล เขียวเอี่ยม",
+      "position": "Vocal & Stage",
+      "unit": "DICEBLUE",
+      "hashtag": "#CHEESEchayapol",
+      "photo": "/assets/aistudio/CHEESE_78fd5ea5.png",
+      "trainingStartDate": "14 ตุลาคม 2022",
+      "birthday": "15 พฤษภาคม",
+      "birthYear": "2006",
+      "weight": "52 กก.",
+      "height": "173 ซม.",
+      "bloodType": "B",
+      "zodiac": "พฤษภ",
+      "education": "วิทยาลัยนวัตกรรมสื่อสารสังคม เอกการแสดง และกำกับการแสดงภาพยนตร์ มหาวิทยาลัยศรีนครินทรวิโรฒ",
+      "xHandle": "@CHEESEchayapol",
+      "igHandle": "@cheese.diceofficial",
+      "dataAsOf": "ข้อมูล ณ วันที่ 17 มีนาคม 2024",
+      "signatureNumber": 7,
+      "officialLinks": [
+        {
+          "label": "X @CHEESEchayapol",
+          "url": "https://x.com/CHEESEchayapol"
+        },
+        {
+          "label": "IG @cheese.diceofficial",
+          "url": "https://www.instagram.com/cheese.diceofficial/"
+        }
+      ]
+    },
+    {
+      "id": "mem-maddoc",
+      "stageName": "MADDOC (แมดดอค)",
+      "fullName": "Maddoc Davies",
+      "thaiName": "แมดดอค เดวีส์",
+      "position": "Vocal & Performance",
+      "unit": "DICERED",
+      "hashtag": "#MADDOCdavies",
+      "photo": "/assets/aistudio/MADDOC_1dfb81b7.png",
+      "trainingStartDate": "3 พฤศจิกายน 2022",
+      "birthday": "28 พฤศจิกายน",
+      "birthYear": "2006",
+      "weight": "65 กก.",
+      "height": "184 ซม.",
+      "bloodType": "AB",
+      "zodiac": "พิจิก",
+      "education": "คณะนิเทศศาสตร์ สาขาวิชาการจัดการการสื่อสาร (หลักสูตรนานาชาติ) จุฬาลงกรณ์มหาวิทยาลัย",
+      "xHandle": "@maddocdavies",
+      "igHandle": "@maddoc.diceofficial",
+      "dataAsOf": "ข้อมูล ณ วันที่ 17 มีนาคม 2024",
+      "signatureNumber": 8,
+      "officialLinks": [
+        {
+          "label": "X @maddocdavies",
+          "url": "https://x.com/maddocdavies"
+        },
+        {
+          "label": "IG @maddoc.diceofficial",
+          "url": "https://www.instagram.com/maddoc.diceofficial/"
+        }
+      ]
+    },
+    {
+      "id": "mem-otto",
+      "stageName": "OTTO (อ๊อตโต้)",
+      "fullName": "Sippawich Pongwachirint",
+      "thaiName": "สิปปวิชญ์ พงษ์วชิรินทร์",
+      "position": "Dance & Vocal",
+      "unit": "DICERED",
+      "hashtag": "#OTTOsippavich",
+      "photo": "/assets/aistudio/OTTO_b37eaa80.png",
+      "trainingStartDate": "2 มิถุนายน 2022",
+      "birthday": "21 มิถุนายน",
+      "birthYear": "2007",
+      "weight": "53 กก.",
+      "height": "178 ซม.",
+      "bloodType": "O",
+      "zodiac": "เมถุน",
+      "education": "คณะศิลปศาสตร์ สาขาวิชาการสื่อสารเชิงธุรกิจ มหาวิทยาลัยธรรมศาสตร์",
+      "xHandle": "@ottosip",
+      "igHandle": "@otto.diceofficial",
+      "dataAsOf": "ข้อมูล ณ วันที่ 17 มีนาคม 2024",
+      "signatureNumber": 9,
+      "officialLinks": [
+        {
+          "label": "X @ottosip",
+          "url": "https://x.com/ottosip"
+        },
+        {
+          "label": "IG @otto.diceofficial",
+          "url": "https://www.instagram.com/otto.diceofficial/"
+        }
+      ]
+    },
+    {
+      "id": "mem-frame",
+      "stageName": "FRAME (เฟรม)",
+      "fullName": "Thananat Sitthipunkul",
+      "thaiName": "ธนันณัฐ สิทธิพันธุ์กุล",
+      "position": "Youngest (น้องเล็ก)",
+      "unit": "DICERED",
+      "hashtag": "#FRAMEthanannat",
+      "photo": "/assets/aistudio/FRAME_77d21d59.png",
+      "trainingStartDate": "8 เมษายน 2022",
+      "birthday": "21 ธันวาคม",
+      "birthYear": "2008",
+      "weight": "46 กก.",
+      "height": "157 ซม.",
+      "bloodType": "B",
+      "zodiac": "ธนู",
+      "education": "โรงเรียนสาธิต มศว ประสานมิตร",
+      "xHandle": "@tanannat_tt",
+      "igHandle": "@frame.diceofficial",
+      "dataAsOf": "ข้อมูล ณ วันที่ 17 มีนาคม 2024",
+      "signatureNumber": 10,
+      "officialLinks": [
+        {
+          "label": "X @tanannat_tt",
+          "url": "https://x.com/tanannat_tt"
+        },
+        {
+          "label": "IG @frame.diceofficial",
+          "url": "https://www.instagram.com/frame.diceofficial/"
+        }
+      ]
+    }
+  ],
+  "diceCategoryBlocks": [
+    {
+      "slug": "members",
+      "label": "Members",
+      "englishLabel": "All 10 Members",
+      "description": "ข้อมูลสมาชิกทั้ง 10 คน (MIN, ALEX, JAY, APO, JISANG, OBO, CHEESE, MADDOC, OTTO, FRAME) พร้อมประวัติและช่องทางติดตาม",
+      "href": "/dice/members",
+      "coverImage": "/uploads/1795959373491-diceis10-2024-cb2d3ff6.png",
+      "images": []
+    },
+    {
+      "slug": "about",
+      "label": "About DICE",
+      "englishLabel": "Meaning & Identity",
+      "description": "แนวคิดชื่อวง ความหมายของลูกเต๋าทั้ง 6 ด้าน ยูนิต DICEBLUE / DICERED และชื่อแฟนคลับ PRIZE",
+      "href": "/dice/about",
+      "coverImage": "/uploads/1795959411527-dice-b33440b5.mp4",
+      "images": []
+    },
+    {
+      "slug": "information",
+      "label": "Information",
+      "englishLabel": "Group History & Milestones",
+      "description": "เส้นทางจากรายการ 789 SURVIVAL สู่การเดบิวต์ 19 มีนาคม 2567 และประวัติสำคัญของวง DICE ภายใต้ SONRAY MUSIC",
+      "href": "/dice/information",
+      "coverImage": "/uploads/1795959419010-alldiceyearone-5c38098e.jpg",
+      "images": []
+    },
+    {
+      "slug": "gallery",
+      "label": "Gallery",
+      "englishLabel": "PRIZE & DICE Archive",
+      "description": "คลังภาพสเตจ เบื้องหลัง อีดิทอเรียล และพื้นที่แบ่งปันภาพศิลปินสำหรับชาว PRIZE ทุกคน",
+      "href": "/gallery",
+      "images": []
+    }
+  ],
+  "fanGalleryItems": []
+}

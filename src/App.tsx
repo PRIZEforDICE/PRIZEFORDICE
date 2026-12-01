@@ -1,0 +1,643 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import { Component, ErrorInfo, ReactNode, useCallback, useEffect, useState } from 'react';
+import { AboutWebsitePage } from './components/AboutWebsitePage';
+import { ArtistInfoSection } from './components/ArtistInfoSection';
+import { ContactPage } from './components/ContactPage';
+import { CookieConsentBanner } from './components/CookieConsentBanner';
+import { DiceBackgroundDecor } from './components/DiceBackgroundDecor';
+import { DicePages, DiceSubPage } from './components/DicePages';
+import { DiceRollGimmick } from './components/DiceRollGimmick';
+import { FloatingHeader } from './components/FloatingHeader';
+import { Footer } from './components/Footer';
+import { GallerySection } from './components/GallerySection';
+import { HeroBanner } from './components/HeroBanner';
+import { HelpPage } from './components/HelpPage';
+import { LegalDocumentPage } from './components/LegalDocumentPage';
+import { MemberDashboardPage } from './components/MemberDashboardPage';
+import { MemberLoginPage } from './components/MemberLoginPage';
+import { MemberPortalModal } from './components/MemberPortalModal';
+import { NewsSection } from './components/NewsSection';
+import { PrizeGuidePage } from './components/PrizeGuidePage';
+import { RoadmapPage } from './components/RoadmapPage';
+import { ScheduleSection } from './components/ScheduleSection';
+import { SearchModal } from './components/SearchModal';
+import { SearchPage } from './components/SearchPage';
+import { TodayUpdateSection } from './components/TodayUpdateSection';
+import { WorksSection } from './components/WorksSection';
+import { AdminDashboardPage } from './components/admin/AdminDashboardPage';
+import { AdminLoginPage } from './components/admin/AdminLoginPage';
+import { ProtectedAdminRoute } from './components/admin/ProtectedAdminRoute';
+import { DiceChartPage } from './components/extensions/DiceChartPage';
+import { DiceLiveCountPage } from './components/extensions/DiceLiveCountPage';
+import { DiceTrendsXPage } from './components/extensions/DiceTrendsXPage';
+import { ExtensionHubPage } from './components/extensions/ExtensionHubPage';
+import { AdminAuthProvider } from './context/AdminAuthContext';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
+import { MemberAuthProvider } from './context/MemberAuthContext';
+import {
+  localizeDiceBlocks,
+  localizeDicePicks,
+  localizeFacts,
+  localizeGallery,
+  localizeMegaColumns,
+  localizeMembers,
+  localizeMenuItems,
+  localizeNewsItems,
+  localizeSchedules,
+  localizeSiteSettings,
+  localizeSpotlights,
+  localizeTodayUpdates,
+  localizeWorkBlocks,
+  localizeWorkItems,
+} from './data/enTranslations';
+import { cmsStore } from './services/cmsStore';
+import { contentRepository } from './services/contentRepository';
+import { GalleryItem, NewsItem, ScheduleEvent, WorkItem, WorkSectionSlug } from './types/cms';
+
+const WORK_SECTION_SLUGS: WorkSectionSlug[] = ['music', 'albums'];
+const DICETUBE_EXTERNAL_URL = 'https://dicetube.prizefordice.com';
+
+function getAppBasePrefix(): string {
+  const rawBase = import.meta.env.BASE_URL || '/';
+  return rawBase === '/' ? '' : rawBase.replace(/\/+$/, '');
+}
+
+function normalizePath(pathname: string): string {
+  let clean = pathname || '/';
+  const basePrefix = getAppBasePrefix();
+  if (basePrefix && (clean === basePrefix || clean.startsWith(`${basePrefix}/`))) {
+    clean = clean.slice(basePrefix.length) || '/';
+  }
+  if (clean.length > 1 && clean.endsWith('/')) {
+    return clean.slice(0, -1);
+  }
+  return clean || '/';
+}
+
+function toBrowserHistoryPath(appPath: string): string {
+  const basePrefix = getAppBasePrefix();
+  if (!basePrefix) return appPath;
+  return appPath === '/' ? `${basePrefix}/` : `${basePrefix}${appPath}`;
+}
+
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('PRIZE FOR DICE runtime boundary caught:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-[#F7F6FC] dark:bg-[#0D0C12] text-[#22212A] dark:text-[#F4F3F8] px-4">
+          <div className="max-w-md w-full rounded-3xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] p-7 text-center space-y-4 shadow-xl">
+            <h1 className="text-xl font-bold">เกิดข้อผิดพลาดชั่วคราว</h1>
+            <p className="text-xs sm:text-sm text-[#777584] dark:text-[#A19DB2]">
+              ระบบตรวจพบปัญหาการแสดงผลชั่วคราว กรุณากดโหลดหน้าใหม่หรือกลับไปหน้าหลัก
+            </p>
+            <div className="flex items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-5 py-2.5 rounded-full bg-[#6D4AFF] text-white text-xs font-semibold cursor-pointer"
+              >
+                โหลดหน้าใหม่
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  this.setState({ hasError: false });
+                  window.location.assign(toBrowserHistoryPath('/'));
+                }}
+                className="px-5 py-2.5 rounded-full bg-[#EFEAFF] dark:bg-[#241C42] text-[#4930A8] dark:text-[#D5C9FF] text-xs font-semibold cursor-pointer"
+              >
+                กลับหน้าหลัก
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function AppContent() {
+  const { lang } = useLanguage();
+  const [pathname, setPathname] = useState<string>(() =>
+    normalizePath(window.location.pathname)
+  );
+  const [isDark, setIsDark] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [cmsVersion, setCmsVersion] = useState(0);
+
+  const [selectedArticle, setSelectedArticle] = useState<NewsItem | null>(null);
+  const [selectedEvent, setSelectedEvent] = useState<ScheduleEvent | null>(null);
+  const [selectedWork, setSelectedWork] = useState<WorkItem | null>(null);
+  const [selectedPhoto, setSelectedPhoto] = useState<GalleryItem | null>(null);
+
+  // Trigger re-read whenever Admin CMS updates banners or Today Updates, and hydrate server state on mount
+  useEffect(() => {
+    const onCmsUpdated = () => setCmsVersion((prev) => prev + 1);
+    window.addEventListener('pfd-cms-updated', onCmsUpdated);
+    void cmsStore.hydrateFromServer();
+    return () => window.removeEventListener('pfd-cms-updated', onCmsUpdated);
+  }, []);
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const _refreshKey = cmsVersion;
+  const siteSettings = localizeSiteSettings(contentRepository.getSiteSettings(), lang);
+  const rawNavigation = contentRepository.getNavigation();
+  const navigation = {
+    menuItems: localizeMenuItems(rawNavigation.menuItems, lang),
+    megaMenuColumns: localizeMegaColumns(rawNavigation.megaMenuColumns, lang),
+    megaMenuSpotlights: localizeSpotlights(rawNavigation.megaMenuSpotlights, lang),
+  };
+  const rawHomepage = contentRepository.getHomepageConfig();
+  const homepage = {
+    ...rawHomepage,
+    todayUpdates: localizeTodayUpdates(rawHomepage.todayUpdates, lang),
+    dicePicks: localizeDicePicks(rawHomepage.dicePicks, lang),
+  };
+  const news = localizeNewsItems(contentRepository.getPublishedNews(), lang);
+  const schedules = localizeSchedules(contentRepository.getSchedules(), lang);
+  const workBlocks = localizeWorkBlocks(contentRepository.getWorkCategoryBlocks(), lang);
+  const works = localizeWorkItems(contentRepository.getWorks(), lang);
+  const gallery = localizeGallery(contentRepository.getGallery(), lang);
+  const rawArtistInfo = contentRepository.getArtistInformation();
+  const diceBlocks = localizeDiceBlocks(contentRepository.getDiceCategoryBlocks(), lang);
+  const artistInfo = {
+    members: localizeMembers(rawArtistInfo.members, lang),
+    facts: localizeFacts(rawArtistInfo.facts, lang),
+  };
+
+  // Resolve active modals from current localized datasets
+  const activeArticle = selectedArticle
+    ? news.find((n) => n.id === selectedArticle.id) ?? selectedArticle
+    : null;
+  const activeEvent = selectedEvent
+    ? schedules.find((s) => s.id === selectedEvent.id) ?? selectedEvent
+    : null;
+  const activeWork = selectedWork
+    ? works.find((w) => w.id === selectedWork.id) ?? selectedWork
+    : null;
+  const activePhoto = selectedPhoto
+    ? gallery.items.find((g) => g.id === selectedPhoto.id) ?? selectedPhoto
+    : null;
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDark) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+  }, [isDark]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setPathname(normalizePath(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (pathname === '/dicetube') {
+      window.location.replace(DICETUBE_EXTERNAL_URL);
+    }
+  }, [pathname]);
+
+  const navigateTo = useCallback(
+    (nextTarget: string, targetItemId?: string) => {
+      const trimmed = nextTarget.trim();
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        const a = document.createElement('a');
+        a.href = trimmed;
+        a.target = '_blank';
+        a.rel = 'noreferrer';
+        a.click();
+        return;
+      }
+
+      const target = trimmed.startsWith('#') ? `/${trimmed.slice(1)}` : trimmed;
+      const normalized = normalizePath(target);
+      if (normalized === '/dicetube') {
+        const a = document.createElement('a');
+        a.href = DICETUBE_EXTERNAL_URL;
+        a.target = '_blank';
+        a.rel = 'noreferrer';
+        a.click();
+        return;
+      }
+
+      const browserPath = toBrowserHistoryPath(normalized);
+      if (window.location.pathname !== browserPath) {
+        window.history.pushState({}, '', browserPath);
+      }
+      setPathname(normalized);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      if (targetItemId) {
+        const matchedNews = news.find((n) => n.id === targetItemId);
+        if (matchedNews) setSelectedArticle(matchedNews);
+        const matchedEvent = schedules.find((s) => s.id === targetItemId);
+        if (matchedEvent) setSelectedEvent(matchedEvent);
+        const matchedWork = works.find((w) => w.id === targetItemId);
+        if (matchedWork) setSelectedWork(matchedWork);
+        const matchedPhoto = gallery.items.find((g) => g.id === targetItemId);
+        if (matchedPhoto) setSelectedPhoto(matchedPhoto);
+      }
+    },
+    [news, schedules, works, gallery.items]
+  );
+
+  useEffect(() => {
+    const handleShortcut = (e: KeyboardEvent) => {
+      if (pathname.startsWith('/admin')) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSearchOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [pathname]);
+
+  const renderPublicPage = () => {
+    if (pathname === '/search') {
+      return (
+        <SearchPage
+          onSelectNews={(item) => navigateTo('/news', item.id)}
+          onSelectSchedule={(item) => navigateTo('/schedule', item.id)}
+          onSelectWork={(item) => navigateTo(`/works/${item.categorySlug}`, item.id)}
+          onSelectGallery={(item) => navigateTo('/gallery', item.id)}
+          onNavigate={(path) => navigateTo(path)}
+        />
+      );
+    }
+
+    if (pathname === '/prize-guide') {
+      return <PrizeGuidePage settings={siteSettings} onNavigate={(path) => navigateTo(path)} />;
+    }
+
+    if (pathname === '/roadmap') {
+      return <RoadmapPage onNavigate={(path) => navigateTo(path)} />;
+    }
+
+    if (pathname === '/about') {
+      return <AboutWebsitePage settings={siteSettings} onNavigate={(path) => navigateTo(path)} />;
+    }
+
+    if (pathname === '/contact') {
+      return <ContactPage settings={siteSettings} />;
+    }
+
+    if (pathname === '/help') {
+      return <HelpPage settings={siteSettings} onNavigate={(path) => navigateTo(path)} />;
+    }
+
+    if (pathname === '/login') {
+      return <MemberLoginPage initialMode="signin" onNavigate={(path) => navigateTo(path)} />;
+    }
+
+    if (pathname === '/signup') {
+      return <MemberLoginPage initialMode="signup" onNavigate={(path) => navigateTo(path)} />;
+    }
+
+    if (pathname === '/forgot-password') {
+      return <MemberLoginPage initialMode="forgot" onNavigate={(path) => navigateTo(path)} />;
+    }
+
+    if (pathname === '/terms' || pathname === '/terms-of-service') {
+      return <LegalDocumentPage docType="terms" onNavigate={(path) => navigateTo(path)} />;
+    }
+
+    if (pathname === '/privacy' || pathname === '/privacy-policy') {
+      return <LegalDocumentPage docType="privacy" onNavigate={(path) => navigateTo(path)} />;
+    }
+
+    if (pathname === '/extension') {
+      return <ExtensionHubPage onNavigate={(path) => navigateTo(path)} />;
+    }
+    if (pathname === '/extension/dice-chart') {
+      return <DiceChartPage onNavigate={(path) => navigateTo(path)} />;
+    }
+    if (pathname === '/extension/dice-live-count') {
+      return <DiceLiveCountPage onNavigate={(path) => navigateTo(path)} />;
+    }
+    if (pathname === '/extension/dice-trends-x') {
+      return <DiceTrendsXPage onNavigate={(path) => navigateTo(path)} />;
+    }
+
+    if (pathname === '/news') {
+      return (
+        <NewsSection
+          items={news}
+          selectedArticle={activeArticle}
+          onSelectArticle={setSelectedArticle}
+          isFullPage
+        />
+      );
+    }
+
+    if (pathname === '/schedule') {
+      return (
+        <ScheduleSection
+          events={schedules}
+          selectedEvent={activeEvent}
+          onSelectEvent={setSelectedEvent}
+          isFullPage
+        />
+      );
+    }
+
+    if (pathname === '/works' || pathname.startsWith('/works/')) {
+      const slugCandidate = pathname.replace('/works/', '') as WorkSectionSlug;
+      const activeSlug =
+        pathname !== '/works' && WORK_SECTION_SLUGS.includes(slugCandidate)
+          ? slugCandidate
+          : undefined;
+
+      return (
+        <WorksSection
+          blocks={workBlocks}
+          items={works}
+          activeSlug={activeSlug}
+          selectedWork={activeWork}
+          onSelectWork={setSelectedWork}
+          onNavigateWorks={(path) => navigateTo(path)}
+          isFullPage
+        />
+      );
+    }
+
+    if (pathname === '/dashboard' || pathname === '/account') {
+      return <MemberDashboardPage onNavigate={navigateTo} />;
+    }
+
+    if (pathname === '/dicetube') {
+      return null;
+    }
+
+    if (
+      pathname === '/gallery' ||
+      pathname === '/dice/gallery' ||
+      pathname === '/gallery/upload' ||
+      pathname.startsWith('/gallery/uploader/')
+    ) {
+      let uploaderKeyFromRoute: string | null = null;
+      if (pathname.startsWith('/gallery/uploader/')) {
+        const rawKey = pathname.replace('/gallery/uploader/', '');
+        try {
+          uploaderKeyFromRoute = decodeURIComponent(rawKey);
+        } catch {
+          uploaderKeyFromRoute = rawKey;
+        }
+      }
+      return (
+        <GallerySection
+          albums={gallery.albums}
+          items={gallery.items}
+          selectedPhoto={activePhoto}
+          onSelectPhoto={setSelectedPhoto}
+          isFullPage
+          initialUploadMode={pathname === '/gallery/upload'}
+          uploaderKeyFromRoute={uploaderKeyFromRoute}
+          isDark={isDark}
+          onToggleTheme={() => setIsDark((prev) => !prev)}
+          onNavigate={(path) => navigateTo(path)}
+        />
+      );
+    }
+
+    if (
+      pathname === '/dice' ||
+      pathname.startsWith('/dice/') ||
+      pathname === '/information'
+    ) {
+      let subPage: DiceSubPage = 'hub';
+      if (pathname === '/dice/members') subPage = 'members';
+      else if (pathname === '/dice/information' || pathname === '/dice/history' || pathname === '/information')
+        subPage = 'information';
+      else if (pathname === '/dice/about' || pathname === '/dice/meaning') subPage = 'about';
+
+      return (
+        <DicePages
+          subPage={subPage}
+          diceBlocks={diceBlocks}
+          members={artistInfo.members}
+          facts={artistInfo.facts}
+          socialLinks={siteSettings.socialLinks}
+          artistLogo={siteSettings.artistLogo}
+          onNavigate={(path) => navigateTo(path)}
+        />
+      );
+    }
+
+    return (
+      <>
+        {homepage.sections.map((section) => {
+          switch (section.id) {
+            case 'hero':
+              return (
+                <HeroBanner
+                  key="hero"
+                  banners={homepage.heroBanners}
+                  onNavigateInternal={(path) => navigateTo(path)}
+                />
+              );
+            case 'today-update':
+              return (
+                <TodayUpdateSection
+                  key="today-update"
+                  items={homepage.todayUpdates}
+                  websiteLogo={siteSettings.websiteLogo}
+                  onNavigate={(path) => navigateTo(path)}
+                />
+              );
+            case 'dice-roll':
+              return (
+                <DiceRollGimmick
+                  key="dice-roll"
+                  picks={homepage.dicePicks}
+                  onNavigate={(path) => navigateTo(path)}
+                />
+              );
+            case 'schedule':
+              return (
+                <ScheduleSection
+                  key="schedule"
+                  events={schedules}
+                  selectedEvent={activeEvent}
+                  onSelectEvent={setSelectedEvent}
+                  onOpenFullPage={() => navigateTo('/schedule')}
+                />
+              );
+            case 'news':
+              return (
+                <NewsSection
+                  key="news"
+                  items={news}
+                  selectedArticle={activeArticle}
+                  onSelectArticle={setSelectedArticle}
+                  onOpenFullPage={() => navigateTo('/news')}
+                />
+              );
+            case 'works':
+              return (
+                <WorksSection
+                  key="works"
+                  blocks={workBlocks}
+                  items={works}
+                  selectedWork={activeWork}
+                  onSelectWork={setSelectedWork}
+                  onNavigateWorks={(path) => navigateTo(path)}
+                />
+              );
+            case 'information':
+              return (
+                <ArtistInfoSection
+                  key="information"
+                  members={artistInfo.members}
+                  facts={artistInfo.facts}
+                  socialLinks={siteSettings.socialLinks}
+                  artistLogo={siteSettings.artistLogo}
+                  onOpenFullPage={() => navigateTo('/dice/members')}
+                />
+              );
+            default:
+              return null;
+          }
+        })}
+      </>
+    );
+  };
+
+  return (
+    <AdminAuthProvider>
+      {pathname === '/admin/login' ? (
+        <AdminLoginPage
+          isDark={isDark}
+          onToggleTheme={() => setIsDark((prev) => !prev)}
+          onNavigateHome={() => navigateTo('/')}
+          onNavigateDashboard={() => navigateTo('/admin')}
+        />
+      ) : pathname === '/admin' || pathname.startsWith('/admin/') ? (
+        <ProtectedAdminRoute onRedirectToLogin={() => navigateTo('/admin/login')}>
+          <AdminDashboardPage
+            isDark={isDark}
+            onToggleTheme={() => setIsDark((prev) => !prev)}
+            onNavigateHome={() => navigateTo('/')}
+          />
+        </ProtectedAdminRoute>
+      ) : pathname === '/gallery' ||
+        pathname === '/dice/gallery' ||
+        pathname.startsWith('/gallery/') ? (
+        <div
+          key="gallery-shell"
+          className="relative min-h-screen bg-[#F7F7FA] dark:bg-[#0D0C12] text-[#22212A] dark:text-[#F4F3F8]"
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {renderPublicPage()}
+          </motion.div>
+          <CookieConsentBanner onNavigate={(path) => navigateTo(path)} />
+          <MemberPortalModal onNavigate={(path) => navigateTo(path)} />
+        </div>
+      ) : (
+        <div className="relative min-h-screen bg-[#FFFFFF] dark:bg-[#0D0C12] text-[#22212A] dark:text-[#F4F3F8] flex flex-col">
+          <DiceBackgroundDecor />
+
+          <FloatingHeader
+            currentPath={pathname}
+            websiteLogo={siteSettings.websiteLogo}
+            menuItems={navigation.menuItems}
+            megaColumns={navigation.megaMenuColumns}
+            spotlights={navigation.megaMenuSpotlights}
+            isDark={isDark}
+            onToggleTheme={() => setIsDark((prev) => !prev)}
+            onOpenSearch={() => navigateTo('/search')}
+            onNavigatePage={navigateTo}
+          />
+
+          <main className="relative flex-1">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={pathname}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              >
+                {renderPublicPage()}
+              </motion.div>
+            </AnimatePresence>
+          </main>
+
+          <Footer
+            settings={siteSettings}
+            columns={navigation.megaMenuColumns}
+            onNavigate={(href) => navigateTo(href)}
+            onOpenAdmin={() => navigateTo('/admin')}
+          />
+
+          <CookieConsentBanner onNavigate={(path) => navigateTo(path)} />
+
+          <SearchModal
+            isOpen={isSearchOpen}
+            onClose={() => setIsSearchOpen(false)}
+            onSelectNews={(item) => {
+              navigateTo('/news', item.id);
+            }}
+            onSelectSchedule={(item) => {
+              navigateTo('/schedule', item.id);
+            }}
+            onSelectWork={(item) => {
+              navigateTo(`/works/${item.categorySlug}`, item.id);
+            }}
+            onSelectGallery={(item) => {
+              navigateTo('/gallery', item.id);
+            }}
+            onJumpToSection={(target) => navigateTo(target)}
+          />
+
+          <MemberPortalModal onNavigate={(path) => navigateTo(path)} />
+        </div>
+      )}
+    </AdminAuthProvider>
+  );
+}
+
+export default function App() {
+  return (
+    <AppErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        <LanguageProvider>
+          <MemberAuthProvider>
+            <AppContent />
+          </MemberAuthProvider>
+        </LanguageProvider>
+      </MotionConfig>
+    </AppErrorBoundary>
+  );
+}

@@ -1,0 +1,2848 @@
+import 'dotenv/config';
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import crypto from 'crypto';
+import { existsSync } from 'fs';
+import fs from 'fs/promises';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { GoogleGenAI, Type } from '@google/genai';
+import { createClient } from '@supabase/supabase-js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const ALLOWED_ADMIN_ROLES = new Set(['Admin', 'Super Admin']);
+
+function normalizeAdminRole(rawRole: unknown): 'Admin' | 'Super Admin' | null {
+  if (typeof rawRole !== 'string') return null;
+  const cleaned = rawRole.trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+  if (cleaned === 'admin') return 'Admin';
+  if (cleaned === 'super admin' || cleaned === 'superadmin') return 'Super Admin';
+  return null;
+}
+
+interface VerifiedAdminUser {
+  id: string;
+  email: string;
+  role: 'Admin' | 'Super Admin';
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+interface AuthenticatedRequest extends Request {
+  adminUser?: VerifiedAdminUser;
+}
+
+function normalizeSupabaseUrl(raw?: string): string {
+  const unquoted = (raw?.trim() || '').replace(/^['"]+|['"]+$/g, '').trim();
+  if (!unquoted) return '';
+
+  const candidate =
+    !/^https?:\/\//i.test(unquoted) && /^[a-z0-9-]+\.supabase\.(co|in|net)/i.test(unquoted)
+      ? `https://${unquoted}`
+      : unquoted;
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.origin;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function classifySupabaseKey(
+  key: string
+): 'service_role_jwt' | 'anon_jwt' | 'sb_secret' | 'sb_publishable' | 'other' | 'none' {
+  if (!key) return 'none';
+  if (key.startsWith('sb_secret_')) return 'sb_secret';
+  if (key.startsWith('sb_publishable_')) return 'sb_publishable';
+  if (key.startsWith('eyJ')) {
+    try {
+      const parts = key.split('.');
+      if (parts.length >= 2) {
+        const payloadJson = Buffer.from(parts[1], 'base64url').toString('utf8');
+        const payload = JSON.parse(payloadJson) as { role?: string };
+        if (payload.role === 'service_role') return 'service_role_jwt';
+        if (payload.role === 'anon') return 'anon_jwt';
+      }
+    } catch {
+      // Ignore malformed JWT payload
+    }
+  }
+  return 'other';
+}
+
+function getSupabaseConfig() {
+  const url = normalizeSupabaseUrl(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL);
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '')
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '');
+  const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || '')
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '');
+  const clientUrl = normalizeSupabaseUrl(process.env.VITE_SUPABASE_URL);
+  const serviceKeyKind = classifySupabaseKey(serviceRoleKey);
+  const anonKeyKind = classifySupabaseKey(anonKey);
+
+  // Only treat SUPABASE_SERVICE_ROLE_KEY as an actual privileged key if it is a service_role JWT or sb_secret_* key
+  const hasPrivilegedServiceKey =
+    serviceKeyKind === 'service_role_jwt' || serviceKeyKind === 'sb_secret';
+  const serverKey = (hasPrivilegedServiceKey ? serviceRoleKey : '') || anonKey || serviceRoleKey;
+
+  let urlHost: string | null = null;
+  if (url) {
+    try {
+      urlHost = new URL(url).hostname;
+    } catch {
+      urlHost = null;
+    }
+  }
+
+  return {
+    url,
+    urlHost,
+    serverKey,
+    anonKey,
+    serviceRoleKey,
+    serviceKeyKind,
+    anonKeyKind,
+    hasClientConfig: Boolean(clientUrl && anonKey),
+    hasServerConfig: Boolean(url && serverKey),
+    usesServiceRole: hasPrivilegedServiceKey,
+  };
+}
+
+function createServerSupabaseClient(options?: { accessToken?: string; forceAnon?: boolean }) {
+  const { url, serverKey, anonKey, usesServiceRole } = getSupabaseConfig();
+  const keyToUse = options?.forceAnon ? anonKey || serverKey : serverKey;
+  if (!url || !keyToUse) {
+    return null;
+  }
+
+  const isPrivileged = !options?.forceAnon && usesServiceRole;
+  const isNewKey = keyToUse.startsWith('sb_secret_') || keyToUse.startsWith('sb_publishable_');
+
+  // For new-format sb_secret_/sb_publishable_ keys, Supabase recommends sending them ONLY in the
+  // `apikey` header (not as `Authorization: Bearer sb_...`) when no user JWT is attached.
+  const customFetch: typeof fetch = async (input, init) => {
+    const headers = new Headers(init?.headers);
+    if (options?.accessToken && !isPrivileged) {
+      headers.set('Authorization', `Bearer ${options.accessToken}`);
+    } else if (isNewKey && headers.get('Authorization') === `Bearer ${keyToUse}`) {
+      headers.delete('Authorization');
+    }
+    return fetch(input, { ...init, headers });
+  };
+
+  try {
+    return createClient(url, keyToUse, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+      global: {
+        fetch: customFetch,
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function requireAdminRole(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const config = getSupabaseConfig();
+  if (!config.hasServerConfig) {
+    res.status(503).json({
+      error: 'SUPABASE_NOT_CONFIGURED',
+      message: 'Supabase server configuration is missing.',
+    });
+    return;
+  }
+
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({
+      error: 'UNAUTHORIZED',
+      message: 'Authentication token is required.',
+    });
+    return;
+  }
+
+  const token = authHeader.slice('Bearer '.length).trim();
+  if (!token) {
+    res.status(401).json({
+      error: 'UNAUTHORIZED',
+      message: 'Authentication token is empty.',
+    });
+    return;
+  }
+
+  try {
+    // Verify JWT with Supabase Auth
+    const supabase = createServerSupabaseClient({ accessToken: token });
+    if (!supabase) {
+      res.status(503).json({
+        error: 'SUPABASE_NOT_CONFIGURED',
+        message: 'Supabase client could not be initialized.',
+      });
+      return;
+    }
+
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser(token);
+
+    if (authError || !user) {
+      res.status(401).json({
+        error: 'INVALID_SESSION',
+        message: 'Session is invalid or expired. Please sign in again.',
+      });
+      return;
+    }
+
+    // Verify role from authoritative profiles table in Supabase (tolerant of minimal schemas)
+    let { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    // If privileged service-role lookup failed or returned null and we have an anon key,
+    // also try reading the user's own profile row using their authenticated JWT (in case RLS allows `auth.uid() = id`).
+    if ((!profile || profileError) && config.usesServiceRole && config.anonKey) {
+      const userScopedClient = createServerSupabaseClient({
+        accessToken: token,
+        forceAnon: true,
+      });
+      if (userScopedClient) {
+        const fallbackRes = await userScopedClient
+          .from('profiles')
+          .select('*')
+          .eq('id', user.id)
+          .maybeSingle();
+        if (fallbackRes.data) {
+          profile = fallbackRes.data;
+          profileError = null;
+        }
+      }
+    }
+
+    const isMissingProfilesTable =
+      profileError && (profileError.code === 'PGRST205' || profileError.code === '42P01');
+
+    if (profileError && !isMissingProfilesTable) {
+      res.status(403).json({
+        error: 'FORBIDDEN_ROLE',
+        reason: 'PROFILE_QUERY_ERROR',
+        diagnosticCode: profileError.code || null,
+        diagnosticDetail: profileError.message || null,
+        serviceKeyKind: config.serviceKeyKind,
+        userId: user.id,
+        role: 'Unknown',
+        message: `ไม่สามารถอ่านตาราง profiles จาก Supabase ได้ (${profileError.code || 'ERROR'}: ${profileError.message})`,
+      });
+      return;
+    }
+
+    const rawProfileRole = typeof profile?.role === 'string' ? profile.role.trim() : undefined;
+    const rawAppRole =
+      typeof user.app_metadata?.role === 'string' ? user.app_metadata.role.trim() : undefined;
+    const resolvedRole = normalizeAdminRole(rawProfileRole) || normalizeAdminRole(rawAppRole);
+
+    if (!resolvedRole || !ALLOWED_ADMIN_ROLES.has(resolvedRole)) {
+      const reason = isMissingProfilesTable
+        ? 'PROFILES_TABLE_MISSING'
+        : !profile
+          ? config.usesServiceRole
+            ? 'PROFILE_NOT_FOUND'
+            : config.serviceKeyKind === 'sb_publishable' || config.serviceKeyKind === 'anon_jwt'
+              ? 'WRONG_SERVICE_KEY_TYPE'
+              : 'PROFILE_NOT_FOUND_OR_RLS'
+          : 'INSUFFICIENT_ROLE';
+
+      res.status(403).json({
+        error: 'FORBIDDEN_ROLE',
+        reason,
+        serviceKeyKind: config.serviceKeyKind,
+        userId: user.id,
+        role: rawProfileRole || rawAppRole || 'Member',
+        message: !profile
+          ? 'ไม่พบแถวข้อมูลสำหรับ User UID นี้ในตาราง profiles (หรือติดสิทธิ์ RLS)'
+          : 'Access denied. Only Admin or Super Admin accounts may access /admin.',
+      });
+      return;
+    }
+
+    req.adminUser = {
+      id: user.id,
+      email: user.email || '',
+      role: resolvedRole,
+      displayName:
+        (typeof profile?.display_name === 'string' && profile.display_name) ||
+        (typeof profile?.username === 'string' && profile.username) ||
+        user.email ||
+        'Admin User',
+      avatarUrl: typeof profile?.avatar_url === 'string' ? profile.avatar_url : null,
+    };
+
+    next();
+  } catch {
+    res.status(500).json({
+      error: 'VERIFICATION_ERROR',
+      message: 'An unexpected error occurred while verifying admin access.',
+    });
+  }
+}
+
+const ALLOWED_UPLOAD_MIME_EXT: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+};
+
+function sanitizeBaseName(rawName: string): string {
+  const withoutExt = rawName.replace(/\.[^/.]+$/, '');
+  const cleaned = withoutExt
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return cleaned || 'media';
+}
+
+const FAN_UPLOAD_MIME_EXT: Record<string, { ext: string; kind: 'image' | 'video' }> = {
+  'image/png': { ext: 'png', kind: 'image' },
+  'image/jpeg': { ext: 'jpg', kind: 'image' },
+  'image/jpg': { ext: 'jpg', kind: 'image' },
+  'image/webp': { ext: 'webp', kind: 'image' },
+  'video/mp4': { ext: 'mp4', kind: 'video' },
+  'video/webm': { ext: 'webm', kind: 'video' },
+};
+
+function matchesMediaMagicBytes(buf: Buffer, ext: string): boolean {
+  if (buf.length < 12) return false;
+  if (ext === 'png') {
+    return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  }
+  if (ext === 'jpg') {
+    return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (ext === 'webp') {
+    return (
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  if (ext === 'mp4') {
+    return buf.subarray(4, 8).toString('ascii') === 'ftyp';
+  }
+  if (ext === 'webm') {
+    return buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
+  }
+  return false;
+}
+
+const fanRateBuckets = new Map<string, number[]>();
+function checkFanUploadRateLimit(key: string, maxRequests = 20, windowMs = 15 * 60 * 1000): boolean {
+  const now = Date.now();
+  const prev = fanRateBuckets.get(key) ?? [];
+  const recent = prev.filter((ts) => now - ts < windowMs);
+  if (recent.length >= maxRequests) {
+    fanRateBuckets.set(key, recent);
+    return false;
+  }
+  recent.push(now);
+  fanRateBuckets.set(key, recent);
+  return true;
+}
+
+function sanitizeFanText(raw: unknown, maxLen: number): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[<>]/g, '').trim().slice(0, maxLen);
+}
+
+// ---------------------------------------------------------------------------
+// Member Authentication (Isolated from /api/admin Supabase RBAC)
+// ---------------------------------------------------------------------------
+
+type MemberAuthProvider = 'email' | 'google' | 'x';
+
+interface StoredFanMember {
+  id: string;
+  displayName: string;
+  email: string;
+  provider?: MemberAuthProvider;
+  googleUid?: string;
+  googleEmail?: string;
+  xUserId?: string;
+  xUsername?: string;
+  avatarUrl?: string;
+  passwordHash: string;
+  salt: string;
+  recoveryHash?: string;
+  recoverySalt?: string;
+  lastRenamedAt?: number;
+  createdAt: number;
+}
+
+interface VerifiedMemberUser {
+  id: string;
+  displayName: string;
+  email: string;
+  provider?: MemberAuthProvider;
+  googleEmail?: string;
+  xUsername?: string;
+  linkedProviders?: MemberAuthProvider[];
+  avatarUrl?: string;
+  lastRenamedAt?: number;
+  nextRenameAt?: number;
+  hasRecoveryKey?: boolean;
+  createdAt: number;
+}
+
+interface MemberRequest extends Request {
+  memberUser?: VerifiedMemberUser;
+  memberToken?: string;
+}
+
+const RUNTIME_MEMBER_SECRET =
+  (process.env.MEMBER_SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+const revokedMemberTokens = new Set<string>();
+const MEMBER_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const RENAME_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
+const MEMBER_SESSION_COOKIE = 'pfd_member_session';
+
+function toPublicMemberUser(member: StoredFanMember): VerifiedMemberUser {
+  const nextRenameAt =
+    typeof member.lastRenamedAt === 'number'
+      ? member.lastRenamedAt + RENAME_COOLDOWN_MS
+      : undefined;
+  const linkedSet = new Set<MemberAuthProvider>();
+  if (member.provider === 'x' || member.xUserId) {
+    linkedSet.add('x');
+  }
+  if (member.provider === 'google' || member.googleUid) {
+    linkedSet.add('google');
+  }
+  if (
+    member.provider === 'email' ||
+    !member.provider ||
+    Boolean(member.passwordHash && member.salt)
+  ) {
+    if (!member.email.endsWith('@x.prizefordice.local') || Boolean(member.passwordHash && member.salt)) {
+      linkedSet.add('email');
+    }
+  }
+  if (linkedSet.size === 0) {
+    linkedSet.add(member.provider || 'email');
+  }
+
+  return {
+    id: member.id,
+    displayName: member.displayName,
+    email: member.email,
+    provider: member.provider || 'email',
+    googleEmail: member.googleEmail,
+    xUsername: member.xUsername,
+    linkedProviders: Array.from(linkedSet),
+    avatarUrl: member.avatarUrl,
+    lastRenamedAt: member.lastRenamedAt,
+    nextRenameAt:
+      nextRenameAt && nextRenameAt > Date.now() ? nextRenameAt : undefined,
+    hasRecoveryKey: Boolean(member.recoveryHash && member.recoverySalt),
+    createdAt: member.createdAt,
+  };
+}
+
+function signMemberToken(user: VerifiedMemberUser): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      sub: user.id,
+      email: user.email,
+      displayName: user.displayName,
+      provider: user.provider || 'email',
+      createdAt: user.createdAt,
+      exp: Date.now() + MEMBER_TOKEN_TTL_MS,
+    }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', RUNTIME_MEMBER_SECRET)
+    .update(payload)
+    .digest('base64url');
+  return `m1.${payload}.${sig}`;
+}
+
+function verifyMemberToken(token: string): VerifiedMemberUser | null {
+  if (!token || revokedMemberTokens.has(token)) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== 'm1') return null;
+  const [, payload, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', RUNTIME_MEMBER_SECRET)
+    .update(payload)
+    .digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      sub?: string;
+      email?: string;
+      displayName?: string;
+      provider?: MemberAuthProvider;
+      createdAt?: number;
+      exp?: number;
+    };
+    if (!parsed.sub || !parsed.email || !parsed.exp || Date.now() > parsed.exp) {
+      return null;
+    }
+    return {
+      id: parsed.sub,
+      email: parsed.email,
+      displayName: parsed.displayName || parsed.email,
+      provider: parsed.provider || 'email',
+      createdAt: parsed.createdAt || Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function parseCookieHeader(cookieHeader?: string): Record<string, string> {
+  const map: Record<string, string> = {};
+  if (!cookieHeader) return map;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) {
+      try {
+        map[k] = decodeURIComponent(v);
+      } catch {
+        map[k] = v;
+      }
+    }
+  }
+  return map;
+}
+
+function extractMemberToken(req: Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const t = authHeader.slice('Bearer '.length).trim();
+    if (t) return t;
+  }
+  const cookies = parseCookieHeader(req.headers.cookie);
+  return cookies[MEMBER_SESSION_COOKIE] || null;
+}
+
+function setMemberSessionCookie(req: Request, res: Response, token: string): void {
+  const isHttps =
+    req.secure ||
+    (typeof req.headers['x-forwarded-proto'] === 'string' &&
+      req.headers['x-forwarded-proto'].includes('https'));
+  const parts = [
+    `${MEMBER_SESSION_COOKIE}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    `Max-Age=${Math.floor(MEMBER_TOKEN_TTL_MS / 1000)}`,
+    isHttps ? 'SameSite=None' : 'SameSite=Lax',
+  ];
+  if (isHttps) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function clearMemberSessionCookie(req: Request, res: Response): void {
+  const isHttps =
+    req.secure ||
+    (typeof req.headers['x-forwarded-proto'] === 'string' &&
+      req.headers['x-forwarded-proto'].includes('https'));
+  const parts = [
+    `${MEMBER_SESSION_COOKIE}=`,
+    'Path=/',
+    'HttpOnly',
+    'Max-Age=0',
+    isHttps ? 'SameSite=None' : 'SameSite=Lax',
+  ];
+  if (isHttps) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+async function readFanMembersFile(filePath: string): Promise<StoredFanMember[]> {
+  try {
+    const raw = await fs.readFile(filePath, 'utf8');
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as StoredFanMember[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeJsonAtomic(filePath: string, data: unknown): Promise<void> {
+  const tmpPath = `${filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+  await fs.rename(tmpPath, filePath);
+}
+
+function createRequireMemberSession(fanMembersFile: string) {
+  return async function requireMemberSession(
+    req: MemberRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    const token = extractMemberToken(req);
+    if (!token) {
+      res.status(401).json({
+        error: 'MEMBER_AUTH_REQUIRED',
+        message: 'กรุณาสมัครสมาชิกหรือเข้าสู่ระบบ พี่ไพรซ์ (PRIZE) ก่อนใช้งาน',
+      });
+      return;
+    }
+    const decoded = verifyMemberToken(token);
+    if (!decoded) {
+      res.status(401).json({
+        error: 'MEMBER_SESSION_INVALID',
+        message: 'เซสชันหมดอายุหรือไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่อีกครั้ง',
+      });
+      return;
+    }
+
+    const members = await readFanMembersFile(fanMembersFile);
+    const stored = members.find((m) => m.id === decoded.id);
+    if (!stored) {
+      res.status(401).json({
+        error: 'MEMBER_NOT_FOUND',
+        message: 'ไม่พบบัญชีสมาชิก กรุณาเข้าสู่ระบบใหม่อีกครั้ง',
+      });
+      return;
+    }
+
+    req.memberUser = toPublicMemberUser(stored);
+    req.memberToken = token;
+    next();
+  };
+}
+
+function generateRecoveryCode(): string {
+  return crypto.randomBytes(4).toString('hex').toUpperCase();
+}
+
+function hashSecretValue(value: string): { hash: string; salt: string } {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(value, salt, 64).toString('hex');
+  return { hash, salt };
+}
+
+function verifySecretValue(value: string, hash: string, salt: string): boolean {
+  if (!hash || !salt) return false;
+  const candidateBuf = crypto.scryptSync(value, salt, 64);
+  const storedBuf = Buffer.from(hash, 'hex');
+  return candidateBuf.length === storedBuf.length && crypto.timingSafeEqual(candidateBuf, storedBuf);
+}
+
+// Google / Firebase ID Token JWKS verification
+interface GoogleJwkEntry {
+  kid: string;
+  kty: string;
+  n: string;
+  e: string;
+  alg?: string;
+  use?: string;
+}
+
+let cachedFirebaseProjectId: string | null = null;
+async function getFirebaseProjectId(): Promise<string> {
+  if (cachedFirebaseProjectId) return cachedFirebaseProjectId;
+  try {
+    const raw = await fs.readFile(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { projectId?: string };
+    cachedFirebaseProjectId = parsed.projectId?.trim() || '';
+  } catch {
+    cachedFirebaseProjectId = '';
+  }
+  return cachedFirebaseProjectId;
+}
+
+let cachedGoogleJwks: { keys: GoogleJwkEntry[]; expiresAt: number } | null = null;
+async function fetchGoogleFirebaseJwks(): Promise<GoogleJwkEntry[]> {
+  if (cachedGoogleJwks && Date.now() < cachedGoogleJwks.expiresAt) {
+    return cachedGoogleJwks.keys;
+  }
+  const resp = await fetch(
+    'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'
+  );
+  if (!resp.ok) {
+    throw new Error('Failed to fetch Google JWKS');
+  }
+  const data = (await resp.json()) as { keys?: GoogleJwkEntry[] };
+  const cacheControl = resp.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const ttlMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 60 * 60 * 1000;
+  const keys = Array.isArray(data.keys) ? data.keys : [];
+  cachedGoogleJwks = { keys, expiresAt: Date.now() + ttlMs };
+  return keys;
+}
+
+async function verifyFirebaseGoogleIdToken(idToken: string): Promise<{
+  uid: string;
+  email: string;
+  name: string;
+  picture?: string;
+} | null> {
+  const projectId = await getFirebaseProjectId();
+  if (!projectId) return null;
+  const parts = idToken.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+  let header: { alg?: string; kid?: string };
+  let payload: {
+    iss?: string;
+    aud?: string;
+    sub?: string;
+    exp?: number;
+    iat?: number;
+    email?: string;
+    email_verified?: boolean;
+    name?: string;
+    picture?: string;
+  };
+  try {
+    header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8'));
+    payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+
+  if (header.alg !== 'RS256' || !header.kid) return null;
+  const jwks = await fetchGoogleFirebaseJwks();
+  const jwk = jwks.find((k) => k.kid === header.kid);
+  if (!jwk) return null;
+
+  const publicKey = crypto.createPublicKey({ key: jwk as unknown as crypto.JsonWebKey, format: 'jwk' });
+  const isValidSig = crypto.verify(
+    'RSA-SHA256',
+    Buffer.from(`${headerB64}.${payloadB64}`),
+    publicKey,
+    Buffer.from(sigB64, 'base64url')
+  );
+  if (!isValidSig) return null;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (
+    payload.aud !== projectId ||
+    payload.iss !== `https://securetoken.google.com/${projectId}` ||
+    !payload.sub ||
+    !payload.exp ||
+    payload.exp <= nowSec ||
+    !payload.email ||
+    payload.email_verified !== true
+  ) {
+    return null;
+  }
+
+  return {
+    uid: payload.sub,
+    email: payload.email.toLowerCase(),
+    name: payload.name || payload.email.split('@')[0] || 'PRIZE',
+    picture: payload.picture,
+  };
+}
+
+function resolveAppBaseUrl(req: Request): string {
+  const configured = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (configured && /^https?:\/\//i.test(configured) && !configured.includes('MY_APP_URL')) {
+    return configured;
+  }
+  const proto =
+    (typeof req.headers['x-forwarded-proto'] === 'string' &&
+      req.headers['x-forwarded-proto'].split(',')[0].trim()) ||
+    req.protocol ||
+    'http';
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
+  return `${proto}://${host}`;
+}
+
+const xOAuthStates = new Map<string, { codeVerifier: string; expiresAt: number }>();
+const emailOtpResetMap = new Map<string, { otpHash: string; otpSalt: string; expiresAt: number }>();
+
+const ORPHAN_UPLOAD_FALLBACK_ASSETS: Array<{ match: RegExp; target: string }> = [
+  { match: /banner-teachme/i, target: 'BANNER-TEACHME_04fa8716.png' },
+  { match: /banner-sister/i, target: 'BANNER-SISTER_d2d2decb.png' },
+  { match: /vloglightasone/i, target: 'VLOGLIGHTASONE_80dbe443.png' },
+  { match: /bts[_-]?sister/i, target: 'BTS_SISTER_fbd6989a.jpg' },
+  { match: /dicepurple/i, target: 'DICEPURPLE_1fa45834.png' },
+  { match: /diceblue/i, target: 'DICEBLUE_fa3c7675.png' },
+  { match: /dicered/i, target: 'DICERED_41e8cdc1.png' },
+  { match: /diceis10-2024/i, target: 'DICEIS10-2024_3e6124c3.png' },
+  { match: /prizefordiceposter/i, target: 'PRIZEFORDICE_00b9e014.png' },
+];
+
+
+// ---------------------------------------------------------------------------
+// Spam & NSFW / Adult Content Moderation
+// ---------------------------------------------------------------------------
+
+const SPAM_OR_EXPLICIT_PATTERNS: RegExp[] = [
+  /https?:\/\//i,
+  /www\.[a-z0-9-]+\.[a-z]{2,}/i,
+  /\b(t\.me|line\.me|bit\.ly|tinyurl|casino|betting|slot|baccarat|พนัน|บาคาร่า|เว็บตรง|สล็อต|เครดิตฟรี|ขายบริการ|18\+|nsfw|porn|xxx|hentai|onlyfans|nude)\b/i,
+  /(.)\1{9,}/,
+];
+
+function detectTextSpamOrAdultKeyword(text: string): string | null {
+  for (const rx of SPAM_OR_EXPLICIT_PATTERNS) {
+    if (rx.test(text)) {
+      return 'ข้อความหรือชื่อไฟล์มีคำต้องห้าม ลิงก์โฆษณา หรือรูปแบบสแปมที่ไม่อนุญาต';
+    }
+  }
+  return null;
+}
+
+interface ModerationRecord {
+  recentHashes: { hash: string; memberId: string; uploadedAt: number }[];
+  lastUploadByMember: Record<string, number>;
+  recentTitlesByMember: Record<string, { title: string; at: number }[]>;
+}
+
+async function readModerationFile(filePath: string): Promise<ModerationRecord> {
+  try {
+    const raw = await fs.readFile(filePath, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<ModerationRecord>;
+    return {
+      recentHashes: Array.isArray(parsed.recentHashes) ? parsed.recentHashes : [],
+      lastUploadByMember:
+        parsed.lastUploadByMember && typeof parsed.lastUploadByMember === 'object'
+          ? parsed.lastUploadByMember
+          : {},
+      recentTitlesByMember:
+        parsed.recentTitlesByMember && typeof parsed.recentTitlesByMember === 'object'
+          ? parsed.recentTitlesByMember
+          : {},
+    };
+  } catch {
+    return { recentHashes: [], lastUploadByMember: {}, recentTitlesByMember: {} };
+  }
+}
+
+async function runGeminiModeration(params: {
+  mediaBuffer?: Buffer;
+  mimeType?: string;
+  textSummary: string;
+}): Promise<{ ok: true; aiModerated: boolean } | { ok: false; status: number; error: string; message: string }> {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    return { ok: true, aiModerated: false };
+  }
+
+  try {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+
+    const parts: Array<
+      | { text: string }
+      | { inlineData: { data: string; mimeType: string } }
+    > = [
+      {
+        text:
+          'You are a strict community safety moderator for a K-POP/T-POP music fan gallery (DICE). ' +
+          'Inspect the provided media and/or text. Flag ANY nudity, sexually explicit/NSFW/pornographic/lingerie-explicit content, graphic gore/violence, self-harm, hate speech, or spam/gambling/scam advertisement. ' +
+          `Context text: ${params.textSummary}`,
+      },
+    ];
+
+    if (params.mediaBuffer && params.mimeType && params.mediaBuffer.length <= 18 * 1024 * 1024) {
+      parts.push({
+        inlineData: {
+          data: params.mediaBuffer.toString('base64'),
+          mimeType: params.mimeType,
+        },
+      });
+    }
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: [{ role: 'user', parts }],
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            isSafe: { type: Type.BOOLEAN },
+            isNsfwOrExplicit: { type: Type.BOOLEAN },
+            isSpam: { type: Type.BOOLEAN },
+            reasonTh: { type: Type.STRING },
+          },
+          required: ['isSafe', 'isNsfwOrExplicit', 'isSpam', 'reasonTh'],
+        },
+      },
+    });
+
+    const blockReason = (response as unknown as {
+      promptFeedback?: { blockReason?: string };
+      candidates?: Array<{ finishReason?: string }>;
+    }).promptFeedback?.blockReason;
+    const finishReason = (response as unknown as {
+      candidates?: Array<{ finishReason?: string }>;
+    }).candidates?.[0]?.finishReason;
+
+    if (
+      blockReason === 'SAFETY' ||
+      blockReason === 'PROHIBITED_CONTENT' ||
+      finishReason === 'SAFETY' ||
+      finishReason === 'PROHIBITED_CONTENT'
+    ) {
+      return {
+        ok: false,
+        status: 422,
+        error: 'MODERATION_NSFW_REJECTED',
+        message: 'ตรวจพบเนื้อหาหรือภาพที่ไม่เหมาะสม/อนาจาร ระบบไม่อนุญาตให้อัปโหลด',
+      };
+    }
+
+    let parsed: {
+      isSafe?: boolean;
+      isNsfwOrExplicit?: boolean;
+      isSpam?: boolean;
+      reasonTh?: string;
+    } = {};
+    try {
+      parsed = JSON.parse(response.text || '{}') as typeof parsed;
+    } catch {
+      return { ok: true, aiModerated: false };
+    }
+
+    if (parsed.isSafe === false || parsed.isNsfwOrExplicit || parsed.isSpam) {
+      const reason =
+        parsed.reasonTh?.trim() ||
+        (parsed.isNsfwOrExplicit
+          ? 'ตรวจพบเนื้อหาหรือภาพที่ไม่เหมาะสม/อนาจาร ระบบไม่อนุญาตให้อัปโหลด'
+          : 'ตรวจพบข้อความหรือสื่อที่เข้าข่ายสแปม ระบบไม่อนุญาตให้อัปโหลด');
+      return {
+        ok: false,
+        status: 422,
+        error: parsed.isNsfwOrExplicit ? 'MODERATION_NSFW_REJECTED' : 'MODERATION_SPAM_REJECTED',
+        message: reason,
+      };
+    }
+
+    return { ok: true, aiModerated: true };
+  } catch (err) {
+    console.warn('Gemini moderation fallback (upstream unavailable):', err instanceof Error ? err.message : err);
+    return { ok: true, aiModerated: false };
+  }
+}
+
+const LOCKED_SITE_COPYRIGHT = 'Copyright © 2026 prizefordice.com. All Rights Reserved.';
+
+const ALLOWED_CMS_KEYS = new Set([
+  'banners',
+  'todayUpdates',
+  'dicePicks',
+  'news',
+  'schedules',
+  'communitySchedules',
+  'works',
+  'workCategoryBlocks',
+  'diceCategoryBlocks',
+  'galleryItems',
+  'fanGalleryItems',
+  'galleryAlbums',
+  'artists',
+  'artistFacts',
+  'charts',
+  'liveCounters',
+  'trends',
+  'menus',
+  'spotlights',
+  'siteSettings',
+  'homepageSections',
+]);
+
+async function readCmsStateFile(filePath: string): Promise<Record<string, unknown>> {
+  try {
+    const raw = await fs.readFile(filePath, 'utf8');
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // No persisted file yet — return empty object
+  }
+  return {};
+}
+
+async function startServer() {
+  const app = express();
+  const PORT = Number(process.env.PORT) || 3000;
+  const uploadsDir = path.resolve(__dirname, 'public', 'uploads');
+  const fanUploadsDir = path.resolve(uploadsDir, 'fan-gallery');
+  const dataDir = path.resolve(__dirname, 'data');
+  const dataUploadsDir = path.resolve(dataDir, 'uploads');
+  const dataFanUploadsDir = path.resolve(dataUploadsDir, 'fan-gallery');
+  const aistudioAssetsDir = path.resolve(__dirname, 'public', 'assets', 'aistudio');
+  const cmsStateFile = path.resolve(dataDir, 'cms-state.json');
+  const fanMembersFile = path.resolve(dataDir, 'fan-members.json');
+  const moderationFile = path.resolve(dataDir, 'fan-moderation.json');
+  await fs.mkdir(uploadsDir, { recursive: true });
+  await fs.mkdir(fanUploadsDir, { recursive: true });
+  await fs.mkdir(dataDir, { recursive: true });
+  await fs.mkdir(dataUploadsDir, { recursive: true });
+  await fs.mkdir(dataFanUploadsDir, { recursive: true });
+
+  const requireMemberSession = createRequireMemberSession(fanMembersFile);
+
+  // Helper to mirror uploaded media durably to /data/uploads AND Supabase Storage when available
+  const persistUploadedMedia = async (relSubPath: string, buffer: Buffer, mimeType: string) => {
+    const publicTarget = path.resolve(uploadsDir, relSubPath);
+    const dataTarget = path.resolve(dataUploadsDir, relSubPath);
+    if (!publicTarget.startsWith(uploadsDir + path.sep) || !dataTarget.startsWith(dataUploadsDir + path.sep)) {
+      throw new Error('Invalid media path');
+    }
+    await fs.writeFile(publicTarget, buffer);
+    await fs.writeFile(dataTarget, buffer);
+
+    // Best-effort durable cloud backup to Supabase Storage bucket `pfd-media` if service role is present
+    try {
+      const sbConfig = getSupabaseConfig();
+      if (sbConfig.hasServerConfig && sbConfig.usesServiceRole) {
+        const sb = createServerSupabaseClient();
+        if (sb) {
+          const storagePath = relSubPath.replace(/\\/g, '/');
+          const uploadAttempt = await sb.storage
+            .from('pfd-media')
+            .upload(storagePath, buffer, { contentType: mimeType, upsert: true });
+          if (uploadAttempt.error && /not found|does not exist/i.test(uploadAttempt.error.message)) {
+            await sb.storage.createBucket('pfd-media', { public: true });
+            await sb.storage
+              .from('pfd-media')
+              .upload(storagePath, buffer, { contentType: mimeType, upsert: true });
+          }
+        }
+      }
+    } catch {
+      // Local /data/uploads + /public/uploads stay authoritative even if Supabase Storage isn't enabled
+    }
+  };
+
+  app.use(express.json({ limit: '15mb' }));
+  app.use('/uploads', express.static(uploadsDir));
+  app.use('/uploads', express.static(dataUploadsDir));
+  // Fallback lookup if file was persisted in Supabase Storage or matches an existing aistudio asset
+  app.use('/uploads', async (req: Request, res: Response, next: NextFunction) => {
+    const rel = req.path.replace(/^\/+/, '').replace(/\\/g, '/');
+    if (!rel || rel.includes('..')) {
+      next();
+      return;
+    }
+    try {
+      const sbConfig = getSupabaseConfig();
+      if (sbConfig.hasServerConfig && sbConfig.usesServiceRole) {
+        const sb = createServerSupabaseClient();
+        if (sb) {
+          const dl = await sb.storage.from('pfd-media').download(rel);
+          if (!dl.error && dl.data) {
+            const ab = await dl.data.arrayBuffer();
+            const buf = Buffer.from(ab);
+            const targetPublic = path.resolve(uploadsDir, rel);
+            const targetData = path.resolve(dataUploadsDir, rel);
+            if (targetPublic.startsWith(uploadsDir + path.sep)) {
+              await fs.mkdir(path.dirname(targetPublic), { recursive: true });
+              await fs.writeFile(targetPublic, buf);
+            }
+            if (targetData.startsWith(dataUploadsDir + path.sep)) {
+              await fs.mkdir(path.dirname(targetData), { recursive: true });
+              await fs.writeFile(targetData, buf);
+            }
+            res.type(path.extname(rel) || 'application/octet-stream').send(buf);
+            return;
+          }
+        }
+      }
+    } catch {
+      // Continue to fallback check
+    }
+
+    for (const rule of ORPHAN_UPLOAD_FALLBACK_ASSETS) {
+      if (rule.match.test(rel)) {
+        const assetPath = path.resolve(aistudioAssetsDir, rule.target);
+        if (assetPath.startsWith(aistudioAssetsDir + path.sep)) {
+          res.sendFile(assetPath, (err) => {
+            if (err) next();
+          });
+          return;
+        }
+      }
+    }
+    next();
+  });
+
+  // Public CMS read endpoint so saved Admin changes persist across sessions/devices
+  app.get('/api/cms', async (_req: Request, res: Response) => {
+    const state = await readCmsStateFile(cmsStateFile);
+    res.json(state);
+  });
+
+  // Member Auth: Register (Email & Password + Auto Recovery Key)
+  app.post('/api/member-auth/register', async (req: Request, res: Response) => {
+    try {
+      const clientIp = req.ip || 'unknown';
+      if (!checkFanUploadRateLimit(`register:${clientIp}`, 12, 15 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'RATE_LIMITED',
+          message: 'สมัครสมาชิกบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
+        });
+        return;
+      }
+
+      const body = req.body as Record<string, unknown>;
+      const displayName = sanitizeFanText(body?.displayName, 40);
+      const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+      const password = typeof body?.password === 'string' ? body.password : '';
+
+      if (displayName.length < 2) {
+        res.status(400).json({
+          error: 'INVALID_DISPLAY_NAME',
+          message: 'กรุณากรอกชื่อแสดงผล (พี่ไพรซ์) อย่างน้อย 2 ตัวอักษร',
+        });
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        res.status(400).json({
+          error: 'INVALID_EMAIL',
+          message: 'รูปแบบอีเมลไม่ถูกต้อง',
+        });
+        return;
+      }
+      if (password.length < 8 || password.length > 128) {
+        res.status(400).json({
+          error: 'WEAK_PASSWORD',
+          message: 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร',
+        });
+        return;
+      }
+
+      const spamHit = detectTextSpamOrAdultKeyword(displayName);
+      if (spamHit) {
+        res.status(400).json({ error: 'INVALID_DISPLAY_NAME', message: spamHit });
+        return;
+      }
+
+      const members = await readFanMembersFile(fanMembersFile);
+      if (members.some((m) => m.email === email)) {
+        res.status(409).json({
+          error: 'EMAIL_EXISTS',
+          message: 'อีเมลนี้ถูกสมัครสมาชิกแล้ว กรุณาเข้าสู่ระบบ',
+        });
+        return;
+      }
+
+      const { hash: passwordHash, salt } = hashSecretValue(password);
+      const recoveryKey = generateRecoveryCode();
+      const { hash: recoveryHash, salt: recoverySalt } = hashSecretValue(recoveryKey);
+      const now = Date.now();
+      const created: StoredFanMember = {
+        id: `mem-user-${now}-${crypto.randomBytes(4).toString('hex')}`,
+        displayName,
+        email,
+        provider: 'email',
+        passwordHash,
+        salt,
+        recoveryHash,
+        recoverySalt,
+        createdAt: now,
+      };
+
+      await writeJsonAtomic(fanMembersFile, [...members, created]);
+      const publicUser = toPublicMemberUser(created);
+      const token = signMemberToken(publicUser);
+      setMemberSessionCookie(req, res, token);
+      res.status(201).json({ ok: true, token, user: publicUser, recoveryKey });
+    } catch {
+      res.status(500).json({
+        error: 'REGISTER_FAILED',
+        message: 'ไม่สามารถสมัครสมาชิกได้ กรุณาลองใหม่อีกครั้ง',
+      });
+    }
+  });
+
+  // Member Auth: Login (Email & Password)
+  app.post('/api/member-auth/login', async (req: Request, res: Response) => {
+    try {
+      const clientIp = req.ip || 'unknown';
+      if (!checkFanUploadRateLimit(`login:${clientIp}`, 20, 15 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'RATE_LIMITED',
+          message: 'พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่',
+        });
+        return;
+      }
+
+      const body = req.body as Record<string, unknown>;
+      const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+      const password = typeof body?.password === 'string' ? body.password : '';
+
+      const members = await readFanMembersFile(fanMembersFile);
+      const found = members.find((m) => m.email === email);
+      if (!found) {
+        res.status(401).json({
+          error: 'INVALID_CREDENTIALS',
+          message: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง',
+        });
+        return;
+      }
+
+      if (!found.passwordHash || !found.salt) {
+        res.status(401).json({
+          error: 'SOCIAL_ONLY_ACCOUNT',
+          message: `บัญชีนี้ลงทะเบียนผ่าน ${found.provider === 'x' ? 'X' : 'Google'} กรุณากดเข้าสู่ระบบด้วยปุ่ม ${found.provider === 'x' ? 'X' : 'Google'} หรือรีเซ็ตรหัสผ่าน`,
+        });
+        return;
+      }
+
+      if (!verifySecretValue(password, found.passwordHash, found.salt)) {
+        res.status(401).json({
+          error: 'INVALID_CREDENTIALS',
+          message: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง',
+        });
+        return;
+      }
+
+      const publicUser = toPublicMemberUser(found);
+      const token = signMemberToken(publicUser);
+      setMemberSessionCookie(req, res, token);
+      res.json({ ok: true, token, user: publicUser });
+    } catch {
+      res.status(500).json({
+        error: 'LOGIN_FAILED',
+        message: 'ไม่สามารถเข้าสู่ระบบได้ กรุณาลองใหม่อีกครั้ง',
+      });
+    }
+  });
+
+  // Member Auth: Google Sign-In / Sign-Up (via Verified Firebase ID Token)
+  app.post('/api/member-auth/google', async (req: Request, res: Response) => {
+    try {
+      const clientIp = req.ip || 'unknown';
+      if (!checkFanUploadRateLimit(`google-auth:${clientIp}`, 20, 15 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'RATE_LIMITED',
+          message: 'ส่งคำขอเข้าสู่ระบบบ่อยเกินไป กรุณารอสักครู่',
+        });
+        return;
+      }
+
+      const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+      if (!idToken) {
+        res.status(400).json({ error: 'MISSING_ID_TOKEN', message: 'ไม่พบโทเค็นจาก Google' });
+        return;
+      }
+
+      const verified = await verifyFirebaseGoogleIdToken(idToken);
+      if (!verified) {
+        res.status(401).json({
+          error: 'INVALID_GOOGLE_TOKEN',
+          message: 'ไม่สามารถยืนยันบัญชี Google ได้ กรุณาลองใหม่อีกครั้ง',
+        });
+        return;
+      }
+
+      const members = await readFanMembersFile(fanMembersFile);
+      let existing = members.find(
+        (m) => m.googleUid === verified.uid || m.email === verified.email
+      );
+      const now = Date.now();
+
+      if (!existing) {
+        const cleanName = sanitizeFanText(verified.name, 40) || 'PRIZE';
+        existing = {
+          id: `mem-user-${now}-${crypto.randomBytes(4).toString('hex')}`,
+          displayName: cleanName.length >= 2 ? cleanName : 'PRIZE Member',
+          email: verified.email,
+          provider: 'google',
+          googleUid: verified.uid,
+          googleEmail: verified.email,
+          avatarUrl: verified.picture,
+          passwordHash: '',
+          salt: '',
+          createdAt: now,
+        };
+        await writeJsonAtomic(fanMembersFile, [...members, existing]);
+      } else {
+        existing = {
+          ...existing,
+          googleUid: existing.googleUid || verified.uid,
+          googleEmail: existing.googleEmail || verified.email,
+          avatarUrl: existing.avatarUrl || verified.picture,
+          provider: existing.provider || 'google',
+        };
+        await writeJsonAtomic(
+          fanMembersFile,
+          members.map((m) => (m.id === existing!.id ? existing! : m))
+        );
+      }
+
+      const publicUser = toPublicMemberUser(existing);
+      const token = signMemberToken(publicUser);
+      setMemberSessionCookie(req, res, token);
+      res.json({ ok: true, token, user: publicUser });
+    } catch {
+      res.status(500).json({
+        error: 'GOOGLE_AUTH_FAILED',
+        message: 'ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาลองใหม่อีกครั้ง',
+      });
+    }
+  });
+
+  // Member Auth: X (Twitter) OAuth 2.0 PKCE Authorization URL
+  app.get('/api/auth/x/url', (req: Request, res: Response) => {
+    const clientId = (process.env.X_CLIENT_ID || '').trim();
+    if (!clientId) {
+      res.status(503).json({
+        error: 'X_OAUTH_NOT_CONFIGURED',
+        message: 'ยังไม่ได้ตั้งค่า X_CLIENT_ID และ X_CLIENT_SECRET ใน Secrets ของระบบ',
+      });
+      return;
+    }
+
+    const baseUrl = resolveAppBaseUrl(req);
+    const redirectUri = `${baseUrl}/api/auth/x/callback`;
+    const state = crypto.randomBytes(24).toString('base64url');
+    const codeVerifier = crypto.randomBytes(32).toString('base64url');
+    const codeChallenge = crypto
+      .createHash('sha256')
+      .update(codeVerifier)
+      .digest('base64url');
+
+    // Prune expired states
+    const now = Date.now();
+    for (const [k, v] of xOAuthStates.entries()) {
+      if (v.expiresAt < now) xOAuthStates.delete(k);
+    }
+    xOAuthStates.set(state, { codeVerifier, expiresAt: now + 10 * 60 * 1000 });
+
+    const params = new URLSearchParams({
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      scope: 'users.read tweet.read offline.access',
+      state,
+      code_challenge: codeChallenge,
+      code_challenge_method: 'S256',
+    });
+
+    res.json({ url: `https://twitter.com/i/oauth2/authorize?${params.toString()}` });
+  });
+
+  // Member Auth: X (Twitter) OAuth 2.0 PKCE Callback (handles with or without trailing slash)
+  app.get(['/api/auth/x/callback', '/api/auth/x/callback/'], async (req: Request, res: Response) => {
+    const sendPopupError = (message: string) => {
+      const safeJson = JSON.stringify({ type: 'X_OAUTH_ERROR', message });
+      res.status(400).send(
+        `<!doctype html><html><body><script>if(window.opener){window.opener.postMessage(${safeJson},window.location.origin);}window.close();</script><p>${message}</p></body></html>`
+      );
+    };
+
+    try {
+      const code = typeof req.query.code === 'string' ? req.query.code : '';
+      const state = typeof req.query.state === 'string' ? req.query.state : '';
+      const oauthError = typeof req.query.error === 'string' ? req.query.error : '';
+
+      if (oauthError) {
+        sendPopupError('การเข้าสู่ระบบด้วย X ถูกยกเลิก');
+        return;
+      }
+      if (!code || !state) {
+        sendPopupError('ข้อมูลตอบกลับจาก X ไม่ครบถ้วน');
+        return;
+      }
+
+      const savedState = xOAuthStates.get(state);
+      xOAuthStates.delete(state);
+      if (!savedState || Date.now() > savedState.expiresAt) {
+        sendPopupError('เซสชันการเชื่อมต่อ X หมดอายุ กรุณาลองใหม่');
+        return;
+      }
+
+      const clientId = (process.env.X_CLIENT_ID || '').trim();
+      const clientSecret = (process.env.X_CLIENT_SECRET || '').trim();
+      const baseUrl = resolveAppBaseUrl(req);
+      const redirectUri = `${baseUrl}/api/auth/x/callback`;
+
+      const tokenHeaders: Record<string, string> = {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      };
+      if (clientSecret) {
+        const basicCreds = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+        tokenHeaders.Authorization = `Basic ${basicCreds}`;
+      }
+
+      const tokenBody = new URLSearchParams({
+        code,
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        code_verifier: savedState.codeVerifier,
+      });
+
+      const tokenResp = await fetch('https://api.x.com/2/oauth2/token', {
+        method: 'POST',
+        headers: tokenHeaders,
+        body: tokenBody.toString(),
+      });
+      const tokenData = (await tokenResp.json().catch(() => ({}))) as {
+        access_token?: string;
+      };
+      if (!tokenResp.ok || !tokenData.access_token) {
+        sendPopupError('ไม่สามารถแลกโทเค็นกับ X ได้');
+        return;
+      }
+
+      const meResp = await fetch(
+        'https://api.x.com/2/users/me?user.fields=profile_image_url,username,name',
+        {
+          headers: { Authorization: `Bearer ${tokenData.access_token}` },
+        }
+      );
+      const meData = (await meResp.json().catch(() => ({}))) as {
+        data?: { id?: string; name?: string; username?: string; profile_image_url?: string };
+      };
+      const xUser = meData.data;
+      if (!meResp.ok || !xUser?.id) {
+        sendPopupError('ไม่สามารถดึงข้อมูลผู้ใช้จาก X ได้');
+        return;
+      }
+
+      const members = await readFanMembersFile(fanMembersFile);
+      const syntheticEmail = `${xUser.username || xUser.id}@x.prizefordice.local`.toLowerCase();
+      let existing = members.find(
+        (m) => m.xUserId === xUser.id || m.email === syntheticEmail
+      );
+      const now = Date.now();
+
+      if (!existing) {
+        const rawName = xUser.name || `@${xUser.username}` || 'PRIZE';
+        const cleanName = sanitizeFanText(rawName, 40) || 'PRIZE';
+        existing = {
+          id: `mem-user-${now}-${crypto.randomBytes(4).toString('hex')}`,
+          displayName: cleanName.length >= 2 ? cleanName : 'PRIZE Member',
+          email: syntheticEmail,
+          provider: 'x',
+          xUserId: xUser.id,
+          xUsername: xUser.username || undefined,
+          avatarUrl: xUser.profile_image_url,
+          passwordHash: '',
+          salt: '',
+          createdAt: now,
+        };
+        await writeJsonAtomic(fanMembersFile, [...members, existing]);
+      } else {
+        existing = {
+          ...existing,
+          xUserId: existing.xUserId || xUser.id,
+          xUsername: xUser.username || existing.xUsername,
+          avatarUrl: existing.avatarUrl || xUser.profile_image_url,
+        };
+        await writeJsonAtomic(
+          fanMembersFile,
+          members.map((m) => (m.id === existing!.id ? existing! : m))
+        );
+      }
+
+      const publicUser = toPublicMemberUser(existing);
+      const token = signMemberToken(publicUser);
+      setMemberSessionCookie(req, res, token);
+
+      const safePayload = JSON.stringify({
+        type: 'X_OAUTH_SUCCESS',
+        token,
+        user: publicUser,
+      });
+      res.send(
+        `<!doctype html><html><body><script>if(window.opener){window.opener.postMessage(${safePayload},window.location.origin);}window.close();</script><p>เข้าสู่ระบบสำเร็จ กำลังปิดหน้าต่าง...</p></body></html>`
+      );
+    } catch {
+      sendPopupError('เกิดข้อผิดพลาดระหว่างเชื่อมต่อบัญชี X');
+    }
+  });
+
+  // Member Auth: Forgot Password (Strict Registered-Email 6-Digit OTP Delivery)
+  app.post('/api/member-auth/forgot-password', async (req: Request, res: Response) => {
+    try {
+      const clientIp = req.ip || 'unknown';
+      if (!checkFanUploadRateLimit(`forgot:${clientIp}`, 8, 15 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'RATE_LIMITED',
+          message: 'ส่งคำขอรีเซ็ตรหัสผ่านบ่อยเกินไป กรุณารอสักครู่',
+        });
+        return;
+      }
+
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        res.status(400).json({ error: 'INVALID_EMAIL', message: 'รูปแบบอีเมลไม่ถูกต้อง' });
+        return;
+      }
+
+      const members = await readFanMembersFile(fanMembersFile);
+      const found = members.find((m) => m.email === email);
+
+      // Strict check: only previously registered accounts may request OTP
+      if (!found) {
+        res.status(404).json({
+          error: 'EMAIL_NOT_REGISTERED',
+          message:
+            'ไม่พบอีเมลนี้ในระบบสมาชิก กรุณาใช้อีเมลที่เคยสมัครสมาชิกกับ PRIZE FOR DICE เท่านั้น',
+        });
+        return;
+      }
+
+      if ((found.provider === 'google' || found.provider === 'x') && !found.passwordHash) {
+        res.status(400).json({
+          error: 'SOCIAL_ONLY_ACCOUNT',
+          message: `บัญชีนี้เชื่อมต่อด้วย ${found.provider === 'x' ? 'X' : 'Google'} กรุณาเข้าสู่ระบบผ่านปุ่ม ${found.provider === 'x' ? 'X' : 'Google'}`,
+        });
+        return;
+      }
+
+      const resendKey = (process.env.RESEND_API_KEY || '').trim();
+      if (!resendKey) {
+        res.status(503).json({
+          error: 'EMAIL_SERVICE_NOT_CONFIGURED',
+          message:
+            'ระบบส่งอีเมล OTP ยังไม่ได้ตั้งค่าบนเซิร์ฟเวอร์ (RESEND_API_KEY) — หากคุณมีรหัสกู้คืนบัญชี (Recovery Key 8 หลัก) สามารถกรอกในส่วนที่ 2 เพื่อตั้งรหัสผ่านใหม่ได้ทันที',
+        });
+        return;
+      }
+
+      const otp = String(crypto.randomInt(100000, 999999));
+      const { hash: otpHash, salt: otpSalt } = hashSecretValue(otp);
+      emailOtpResetMap.set(email, {
+        otpHash,
+        otpSalt,
+        expiresAt: Date.now() + 15 * 60 * 1000,
+      });
+
+      const fromEmail =
+        (process.env.RESEND_FROM_EMAIL || '').trim() || 'PRIZE FOR DICE <onboarding@resend.dev>';
+      const mailResp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [email],
+          subject: 'รหัส OTP ตั้งรหัสผ่านใหม่ — PRIZE FOR DICE',
+          html: `
+            <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #E6E3EF;border-radius:16px">
+              <p style="font-size:12px;letter-spacing:0.12em;color:#6D4AFF;font-weight:700;margin:0 0 8px">PRIZE FOR DICE · PASSWORD RESET</p>
+              <h2 style="margin:0 0 12px;color:#22212A">รหัสยืนยันตัวตน (OTP) ของคุณ</h2>
+              <p style="color:#555264;line-height:1.6">สวัสดีพี่ไพรซ์ <strong>${found.displayName}</strong>,</p>
+              <p style="color:#555264;line-height:1.6">กรุณานำรหัส OTP 6 หลักด้านล่างไปกรอกใน <strong>ส่วนที่ 2: ยืนยัน OTP และตั้งรหัสผ่านใหม่</strong> บนเว็บไซต์ (รหัสมีอายุ 15 นาที):</p>
+              <div style="margin:20px 0;padding:16px;background:#F6F4FF;border:1px solid #D8CEFF;border-radius:12px;text-align:center">
+                <span style="font-family:monospace;font-size:28px;font-weight:700;letter-spacing:6px;color:#4930A8">${otp}</span>
+              </div>
+              <p style="font-size:12px;color:#777584">หากคุณไม่ได้เป็นผู้ส่งคำขอนี้ สามารถละเว้นอีเมลฉบับนี้ได้ทันที</p>
+            </div>
+          `,
+        }),
+      });
+      if (!mailResp.ok) {
+        emailOtpResetMap.delete(email);
+        res.status(502).json({
+          error: 'EMAIL_SEND_FAILED',
+          message:
+            'ไม่สามารถส่งอีเมล OTP ได้ในขณะนี้ กรุณาตรวจสอบอีกครั้งหรือใช้รหัสกู้คืนบัญชี (Recovery Key) แทน',
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        method: 'otp',
+        message: `ส่งรหัส OTP 6 หลักไปยัง ${email} เรียบร้อยแล้ว กรุณานำรหัสจากอีเมลมากรอกในส่วนที่ 2 ด้านล่าง (ใช้ได้ภายใน 15 นาที)`,
+      });
+    } catch {
+      res.status(500).json({
+        error: 'FORGOT_PASSWORD_FAILED',
+        message: 'ไม่สามารถดำเนินการได้ กรุณาลองใหม่อีกครั้ง',
+      });
+    }
+  });
+
+  app.post('/api/member-auth/reset-password', async (req: Request, res: Response) => {
+    try {
+      const clientIp = req.ip || 'unknown';
+      if (!checkFanUploadRateLimit(`reset-pw:${clientIp}`, 10, 15 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'RATE_LIMITED',
+          message: 'ลองตั้งรหัสผ่านใหม่บ่อยเกินไป กรุณารอสักครู่',
+        });
+        return;
+      }
+
+      const body = req.body as Record<string, unknown>;
+      const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+      const code = typeof body?.code === 'string' ? body.code.trim().toUpperCase() : '';
+      const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        res.status(400).json({ error: 'INVALID_EMAIL', message: 'รูปแบบอีเมลไม่ถูกต้อง' });
+        return;
+      }
+      if (!code || code.length < 6) {
+        res.status(400).json({
+          error: 'INVALID_RESET_CODE',
+          message: 'กรุณากรอกรหัส OTP 6 หลัก หรือ Recovery Key 8 หลักให้ครบถ้วน',
+        });
+        return;
+      }
+      if (newPassword.length < 8 || newPassword.length > 128) {
+        res.status(400).json({
+          error: 'WEAK_PASSWORD',
+          message: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 8 ตัวอักษร',
+        });
+        return;
+      }
+
+      const members = await readFanMembersFile(fanMembersFile);
+      const found = members.find((m) => m.email === email);
+      if (!found) {
+        res.status(404).json({
+          error: 'EMAIL_NOT_REGISTERED',
+          message: 'ไม่พบอีเมลนี้ในระบบสมาชิก กรุณาตรวจสอบอีเมลที่เคยสมัครไว้อีกครั้ง',
+        });
+        return;
+      }
+
+      let authorized = false;
+      const pendingOtp = emailOtpResetMap.get(email);
+      if (pendingOtp && Date.now() <= pendingOtp.expiresAt) {
+        if (verifySecretValue(code, pendingOtp.otpHash, pendingOtp.otpSalt)) {
+          authorized = true;
+          emailOtpResetMap.delete(email);
+        }
+      }
+      if (!authorized && found.recoveryHash && found.recoverySalt) {
+        if (verifySecretValue(code, found.recoveryHash, found.recoverySalt)) {
+          authorized = true;
+        }
+      }
+
+      if (!authorized) {
+        res.status(400).json({
+          error: 'RESET_CODE_MISMATCH',
+          message: 'รหัส OTP หรือ Recovery Key ไม่ถูกต้อง หรือหมดอายุแล้ว',
+        });
+        return;
+      }
+
+      const { hash: passwordHash, salt } = hashSecretValue(newPassword);
+      const nextRecoveryKey = generateRecoveryCode();
+      const { hash: recoveryHash, salt: recoverySalt } = hashSecretValue(nextRecoveryKey);
+
+      const updated: StoredFanMember = {
+        ...found,
+        passwordHash,
+        salt,
+        recoveryHash,
+        recoverySalt,
+      };
+      await writeJsonAtomic(
+        fanMembersFile,
+        members.map((m) => (m.id === found.id ? updated : m))
+      );
+
+      const publicUser = toPublicMemberUser(updated);
+      const token = signMemberToken(publicUser);
+      setMemberSessionCookie(req, res, token);
+      res.json({
+        ok: true,
+        token,
+        user: publicUser,
+        recoveryKey: nextRecoveryKey,
+      });
+    } catch {
+      res.status(500).json({
+        error: 'RESET_PASSWORD_ERROR',
+        message: 'ไม่สามารถเปลี่ยนรหัสผ่านได้ กรุณาลองใหม่อีกครั้ง',
+      });
+    }
+  });
+
+  app.get('/api/member-auth/me', requireMemberSession, (req: MemberRequest, res: Response) => {
+    res.json({ ok: true, user: req.memberUser, token: req.memberToken });
+  });
+
+  // Member Auth: Link Google Account to Current Authenticated Member (e.g. signed in via X or Email)
+  app.post('/api/member-auth/link-google', requireMemberSession, async (req: MemberRequest, res: Response) => {
+    try {
+      const clientIp = req.ip || 'unknown';
+      if (!checkFanUploadRateLimit(`link-google:${clientIp}`, 15, 15 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'RATE_LIMITED',
+          message: 'ส่งคำขอเชื่อมต่อบัญชีบ่อยเกินไป กรุณารอสักครู่',
+        });
+        return;
+      }
+
+      const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+      if (!idToken) {
+        res.status(400).json({ error: 'MISSING_ID_TOKEN', message: 'ไม่พบโทเค็นจาก Google' });
+        return;
+      }
+
+      const verified = await verifyFirebaseGoogleIdToken(idToken);
+      if (!verified) {
+        res.status(401).json({
+          error: 'INVALID_GOOGLE_TOKEN',
+          message: 'ไม่สามารถยืนยันบัญชี Google ได้ กรุณาลองใหม่อีกครั้ง',
+        });
+        return;
+      }
+
+      const members = await readFanMembersFile(fanMembersFile);
+      const currentMember = members.find((m) => m.id === req.memberUser!.id);
+      if (!currentMember) {
+        res.status(404).json({ error: 'MEMBER_NOT_FOUND', message: 'ไม่พบบัญชีสมาชิก' });
+        return;
+      }
+
+      const conflict = members.find(
+        (m) =>
+          m.id !== currentMember.id &&
+          (m.googleUid === verified.uid || m.email === verified.email)
+      );
+      if (conflict) {
+        res.status(409).json({
+          error: 'GOOGLE_ALREADY_LINKED',
+          message:
+            'บัญชี Google นี้ถูกเชื่อมโยงกับบัญชีสมาชิกอื่นในระบบแล้ว กรุณาใช้อีเมล Google อื่น',
+        });
+        return;
+      }
+
+      const updatedMember: StoredFanMember = {
+        ...currentMember,
+        googleUid: verified.uid,
+        googleEmail: verified.email,
+        avatarUrl: currentMember.avatarUrl || verified.picture,
+      };
+      await writeJsonAtomic(
+        fanMembersFile,
+        members.map((m) => (m.id === updatedMember.id ? updatedMember : m))
+      );
+
+      const publicUser = toPublicMemberUser(updatedMember);
+      const nextToken = signMemberToken(publicUser);
+      setMemberSessionCookie(req, res, nextToken);
+      res.json({ ok: true, token: nextToken, user: publicUser });
+    } catch {
+      res.status(500).json({
+        error: 'LINK_GOOGLE_FAILED',
+        message: 'ไม่สามารถเชื่อมโยงบัญชี Google ได้ กรุณาลองใหม่อีกครั้ง',
+      });
+    }
+  });
+
+  app.post('/api/member-auth/logout', (req: Request, res: Response) => {
+    const token = extractMemberToken(req);
+    if (token) {
+      revokedMemberTokens.add(token);
+    }
+    clearMemberSessionCookie(req, res);
+    res.json({ ok: true });
+  });
+
+  // Member Account Dashboard: Rename Display Name (7-Day Cooldown Enforced)
+  app.patch('/api/member-auth/profile', requireMemberSession, async (req: MemberRequest, res: Response) => {
+    try {
+      const nextName = sanitizeFanText(req.body?.displayName, 40);
+      if (nextName.length < 2) {
+        res.status(400).json({
+          error: 'INVALID_DISPLAY_NAME',
+          message: 'กรุณากรอกชื่อแสดงผลอย่างน้อย 2 ตัวอักษร',
+        });
+        return;
+      }
+
+      const spamHit = detectTextSpamOrAdultKeyword(nextName);
+      if (spamHit) {
+        res.status(400).json({ error: 'INVALID_DISPLAY_NAME', message: spamHit });
+        return;
+      }
+
+      const members = await readFanMembersFile(fanMembersFile);
+      const currentMember = members.find((m) => m.id === req.memberUser!.id);
+      if (!currentMember) {
+        res.status(404).json({ error: 'MEMBER_NOT_FOUND', message: 'ไม่พบบัญชีสมาชิก' });
+        return;
+      }
+
+      if (nextName === currentMember.displayName) {
+        res.json({
+          ok: true,
+          token: req.memberToken,
+          user: toPublicMemberUser(currentMember),
+        });
+        return;
+      }
+
+      const now = Date.now();
+      if (
+        typeof currentMember.lastRenamedAt === 'number' &&
+        now - currentMember.lastRenamedAt < RENAME_COOLDOWN_MS
+      ) {
+        const nextAllowedAt = currentMember.lastRenamedAt + RENAME_COOLDOWN_MS;
+        const nextDateLabel = new Date(nextAllowedAt).toLocaleDateString('th-TH', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        });
+        res.status(429).json({
+          error: 'RENAME_COOLDOWN',
+          nextRenameAt: nextAllowedAt,
+          message: `สามารถเปลี่ยนชื่อได้ 1 ครั้งทุก 7 วัน (เปลี่ยนได้อีกครั้งวันที่ ${nextDateLabel})`,
+        });
+        return;
+      }
+
+      const updatedMember: StoredFanMember = {
+        ...currentMember,
+        displayName: nextName,
+        lastRenamedAt: now,
+      };
+      await writeJsonAtomic(
+        fanMembersFile,
+        members.map((m) => (m.id === updatedMember.id ? updatedMember : m))
+      );
+
+      // Update display name on member's existing community gallery posts cleanly
+      const cmsState = await readCmsStateFile(cmsStateFile);
+      if (Array.isArray(cmsState.fanGalleryItems)) {
+        const nextFanItems = cmsState.fanGalleryItems.map((item) => {
+          if (
+            item &&
+            typeof item === 'object' &&
+            (item as Record<string, unknown>).uploadedById === updatedMember.id
+          ) {
+            return {
+              ...(item as Record<string, unknown>),
+              uploadedByName: nextName,
+              exifMeta: `Verified PRIZE · ${nextName}`,
+            };
+          }
+          return item;
+        });
+        const currentMeta =
+          cmsState._meta && typeof cmsState._meta === 'object' && !Array.isArray(cmsState._meta)
+            ? { ...(cmsState._meta as Record<string, number>) }
+            : {};
+        currentMeta.fanGalleryItems = now;
+        await writeJsonAtomic(cmsStateFile, {
+          ...cmsState,
+          fanGalleryItems: nextFanItems,
+          _meta: currentMeta,
+          _updatedAt: now,
+        });
+      }
+
+      const publicUser = toPublicMemberUser(updatedMember);
+      const nextToken = signMemberToken(publicUser);
+      setMemberSessionCookie(req, res, nextToken);
+      res.json({ ok: true, token: nextToken, user: publicUser });
+    } catch {
+      res.status(500).json({
+        error: 'PROFILE_UPDATE_FAILED',
+        message: 'ไม่สามารถเปลี่ยนชื่อได้ กรุณาลองใหม่อีกครั้ง',
+      });
+    }
+  });
+
+  // Member Account Dashboard: Regenerate Recovery Key
+  app.post('/api/member-auth/recovery-key', requireMemberSession, async (req: MemberRequest, res: Response) => {
+    try {
+      const members = await readFanMembersFile(fanMembersFile);
+      const found = members.find((m) => m.id === req.memberUser!.id);
+      if (!found) {
+        res.status(404).json({ error: 'MEMBER_NOT_FOUND', message: 'ไม่พบบัญชีสมาชิก' });
+        return;
+      }
+      const nextRecoveryKey = generateRecoveryCode();
+      const { hash: recoveryHash, salt: recoverySalt } = hashSecretValue(nextRecoveryKey);
+      const updated: StoredFanMember = { ...found, recoveryHash, recoverySalt };
+      await writeJsonAtomic(
+        fanMembersFile,
+        members.map((m) => (m.id === found.id ? updated : m))
+      );
+      res.json({ ok: true, recoveryKey: nextRecoveryKey, user: toPublicMemberUser(updated) });
+    } catch {
+      res.status(500).json({
+        error: 'RECOVERY_KEY_ERROR',
+        message: 'ไม่สามารถสร้างรหัสกู้คืนใหม่ได้',
+      });
+    }
+  });
+
+  // Member Account Dashboard: List My Posted Gallery Media
+  app.get('/api/member-auth/my-posts', requireMemberSession, async (req: MemberRequest, res: Response) => {
+    try {
+      const cmsState = await readCmsStateFile(cmsStateFile);
+      const fanItems = Array.isArray(cmsState.fanGalleryItems) ? cmsState.fanGalleryItems : [];
+      const memberId = req.memberUser!.id;
+      const myPosts = fanItems.filter(
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          (item as Record<string, unknown>).uploadedById === memberId
+      );
+      res.json({ ok: true, items: myPosts });
+    } catch {
+      res.status(500).json({ error: 'LOAD_POSTS_FAILED', message: 'ไม่สามารถโหลดรายการโพสต์ได้' });
+    }
+  });
+
+  // Member Account Dashboard: Delete Own Posted Gallery Media
+  app.delete('/api/gallery/items/:id', requireMemberSession, async (req: MemberRequest, res: Response) => {
+    try {
+      const targetId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+      if (!targetId) {
+        res.status(400).json({ error: 'INVALID_ID', message: 'ไม่พบรหัสรายการ' });
+        return;
+      }
+
+      const cmsState = await readCmsStateFile(cmsStateFile);
+      const fanItems = Array.isArray(cmsState.fanGalleryItems) ? cmsState.fanGalleryItems : [];
+      const match = fanItems.find(
+        (item) => item && typeof item === 'object' && (item as Record<string, unknown>).id === targetId
+      ) as Record<string, unknown> | undefined;
+
+      if (!match) {
+        res.status(404).json({ error: 'POST_NOT_FOUND', message: 'ไม่พบโพสต์ที่ต้องการลบ' });
+        return;
+      }
+
+      if (match.uploadedById !== req.memberUser!.id) {
+        res.status(403).json({
+          error: 'FORBIDDEN_DELETE',
+          message: 'คุณสามารถลบได้เฉพาะรูปภาพหรือวิดีโอที่ตนเองโพสต์เท่านั้น',
+        });
+        return;
+      }
+
+      const now = Date.now();
+      const nextFanItems = fanItems.filter(
+        (item) => !(item && typeof item === 'object' && (item as Record<string, unknown>).id === targetId)
+      );
+      const currentMeta =
+        cmsState._meta && typeof cmsState._meta === 'object' && !Array.isArray(cmsState._meta)
+          ? { ...(cmsState._meta as Record<string, number>) }
+          : {};
+      currentMeta.fanGalleryItems = now;
+
+      await writeJsonAtomic(cmsStateFile, {
+        ...cmsState,
+        fanGalleryItems: nextFanItems,
+        _meta: currentMeta,
+        _updatedAt: now,
+      });
+
+      // Safely unlink uploaded media file if stored locally
+      if (typeof match.image === 'string' && match.image.startsWith('/uploads/fan-gallery/')) {
+        const fileName = path.basename(match.image);
+        for (const dir of [fanUploadsDir, dataFanUploadsDir]) {
+          const candidate = path.resolve(dir, fileName);
+          if (candidate.startsWith(dir + path.sep)) {
+            await fs.unlink(candidate).catch(() => {});
+          }
+        }
+      }
+
+      res.json({ ok: true, deletedId: targetId, updatedAt: now });
+    } catch {
+      res.status(500).json({
+        error: 'DELETE_POST_FAILED',
+        message: 'ไม่สามารถลบโพสต์ได้ กรุณาลองใหม่อีกครั้ง',
+      });
+    }
+  });
+
+  // Member Account Dashboard: Delete Account & Owned Community Posts
+  app.delete('/api/member-auth/account', requireMemberSession, async (req: MemberRequest, res: Response) => {
+    try {
+      const memberId = req.memberUser!.id;
+      const members = await readFanMembersFile(fanMembersFile);
+      const remaining = members.filter((m) => m.id !== memberId);
+      await writeJsonAtomic(fanMembersFile, remaining);
+
+      const cmsState = await readCmsStateFile(cmsStateFile);
+      if (Array.isArray(cmsState.fanGalleryItems)) {
+        const removedItems = cmsState.fanGalleryItems.filter(
+          (item) =>
+            item &&
+            typeof item === 'object' &&
+            (item as Record<string, unknown>).uploadedById === memberId
+        ) as Array<Record<string, unknown>>;
+
+        for (const item of removedItems) {
+          if (typeof item.image === 'string' && item.image.startsWith('/uploads/fan-gallery/')) {
+            const fileName = path.basename(item.image);
+            for (const dir of [fanUploadsDir, dataFanUploadsDir]) {
+              const candidate = path.resolve(dir, fileName);
+              if (candidate.startsWith(dir + path.sep)) {
+                await fs.unlink(candidate).catch(() => {});
+              }
+            }
+          }
+        }
+
+        const now = Date.now();
+        const nextFanItems = cmsState.fanGalleryItems.filter(
+          (item) =>
+            !(
+              item &&
+              typeof item === 'object' &&
+              (item as Record<string, unknown>).uploadedById === memberId
+            )
+        );
+        const currentMeta =
+          cmsState._meta && typeof cmsState._meta === 'object' && !Array.isArray(cmsState._meta)
+            ? { ...(cmsState._meta as Record<string, number>) }
+            : {};
+        currentMeta.fanGalleryItems = now;
+        await writeJsonAtomic(cmsStateFile, {
+          ...cmsState,
+          fanGalleryItems: nextFanItems,
+          _meta: currentMeta,
+          _updatedAt: now,
+        });
+      }
+
+      if (req.memberToken) {
+        revokedMemberTokens.add(req.memberToken);
+      }
+      clearMemberSessionCookie(req, res);
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({
+        error: 'DELETE_ACCOUNT_FAILED',
+        message: 'ไม่สามารถลบบัญชีได้ กรุณาลองใหม่อีกครั้ง',
+      });
+    }
+  });
+
+  // Public Engagement Metrics Persistence (Likes & Read/View Counts for TODAY UPDATE & News)
+  app.post('/api/engagement', async (req: Request, res: Response) => {
+    try {
+      const clientIp = req.ip || 'unknown';
+      if (!checkFanUploadRateLimit(`engage:${clientIp}`, 180, 5 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'RATE_LIMITED',
+          message: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่',
+        });
+        return;
+      }
+
+      const body = req.body as Record<string, unknown>;
+      const scope = body?.scope;
+      const id = typeof body?.id === 'string' ? body.id.trim().slice(0, 80) : '';
+      const action = body?.action;
+      const baselineLikes =
+        typeof body?.baselineLikes === 'number' && Number.isFinite(body.baselineLikes)
+          ? Math.max(0, Math.floor(body.baselineLikes))
+          : 0;
+      const baselineViews =
+        typeof body?.baselineViews === 'number' && Number.isFinite(body.baselineViews)
+          ? Math.max(0, Math.floor(body.baselineViews))
+          : 0;
+
+      if ((scope !== 'today-update' && scope !== 'news') || !id) {
+        res.status(400).json({ error: 'INVALID_ENGAGEMENT_PAYLOAD' });
+        return;
+      }
+      if (action !== 'like' && action !== 'unlike' && action !== 'view') {
+        res.status(400).json({ error: 'INVALID_ENGAGEMENT_ACTION' });
+        return;
+      }
+
+      const current = await readCmsStateFile(cmsStateFile);
+      const metricsBucket =
+        current.engagementMetrics &&
+        typeof current.engagementMetrics === 'object' &&
+        !Array.isArray(current.engagementMetrics)
+          ? { ...(current.engagementMetrics as Record<string, Record<string, { likesCount: number; viewsCount: number }>>) }
+          : {};
+
+      const scopeKey = scope === 'today-update' ? 'todayUpdates' : 'news';
+      const scopeMap =
+        metricsBucket[scopeKey] && typeof metricsBucket[scopeKey] === 'object'
+          ? { ...metricsBucket[scopeKey] }
+          : {};
+
+      const listKey = scope === 'today-update' ? 'todayUpdates' : 'news';
+      const existingList = Array.isArray(current[listKey])
+        ? ([...current[listKey]] as Array<Record<string, unknown>>)
+        : null;
+      const matchedItem = existingList?.find((item) => item && item.id === id);
+
+      const prevEntry = scopeMap[id] ?? {
+        likesCount:
+          typeof matchedItem?.likesCount === 'number' ? matchedItem.likesCount : baselineLikes,
+        viewsCount:
+          typeof matchedItem?.viewsCount === 'number' ? matchedItem.viewsCount : baselineViews,
+      };
+
+      const nextEntry = {
+        likesCount:
+          action === 'like'
+            ? prevEntry.likesCount + 1
+            : action === 'unlike'
+              ? Math.max(0, prevEntry.likesCount - 1)
+              : prevEntry.likesCount,
+        viewsCount: action === 'view' ? prevEntry.viewsCount + 1 : prevEntry.viewsCount,
+      };
+
+      scopeMap[id] = nextEntry;
+      metricsBucket[scopeKey] = scopeMap;
+
+      const nextState: Record<string, unknown> = {
+        ...current,
+        engagementMetrics: metricsBucket,
+      };
+
+      if (existingList) {
+        nextState[listKey] = existingList.map((item) =>
+          item && item.id === id
+            ? {
+                ...item,
+                likesCount: nextEntry.likesCount,
+                viewsCount: nextEntry.viewsCount,
+              }
+            : item
+        );
+      }
+
+      await writeJsonAtomic(cmsStateFile, nextState);
+      res.json({
+        ok: true,
+        scope,
+        id,
+        likesCount: nextEntry.likesCount,
+        viewsCount: nextEntry.viewsCount,
+      });
+    } catch {
+      res.status(500).json({ error: 'ENGAGEMENT_SAVE_FAILED' });
+    }
+  });
+
+  // Public Community Schedule Event Creation (Anyone can add to calendar with validation & rate limit)
+  app.post('/api/schedule/events', async (req: Request, res: Response) => {
+    try {
+      const clientIp = req.ip || 'unknown';
+      if (!checkFanUploadRateLimit(`schedule:${clientIp}`, 12, 15 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'RATE_LIMITED',
+          message: 'ส่งข้อมูลตารางงานถี่เกินไป กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
+        });
+        return;
+      }
+
+      const body = req.body as Record<string, unknown>;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        res.status(400).json({ error: 'INVALID_BODY', message: 'ข้อมูลไม่ถูกต้อง' });
+        return;
+      }
+
+      const title = sanitizeFanText(body.title, 120);
+      const dateStr = typeof body.date === 'string' ? body.date.trim() : '';
+      const startTime = typeof body.startTime === 'string' ? body.startTime.trim() : '';
+      const endTimeRaw = typeof body.endTime === 'string' ? body.endTime.trim() : '';
+      const location = sanitizeFanText(body.location, 140) || '-';
+      const description = sanitizeFanText(body.description, 400);
+      const unitRaw = typeof body.unit === 'string' ? body.unit.trim().toUpperCase() : 'DICE';
+      const eventTypeRaw = typeof body.eventType === 'string' ? body.eventType.trim() : 'Event';
+      const accessTypeRaw = typeof body.accessType === 'string' ? body.accessType.trim() : 'Open Event';
+      const officialLinkRaw = typeof body.officialLink === 'string' ? body.officialLink.trim() : '';
+
+      if (title.length < 2) {
+        res.status(400).json({ error: 'INVALID_TITLE', message: 'กรุณากรอกชื่องานอย่างน้อย 2 ตัวอักษร' });
+        return;
+      }
+
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || dateStr < '2026-11-01') {
+        res.status(400).json({ error: 'INVALID_DATE', message: 'รูปแบบวันที่ไม่ถูกต้อง (ต้องเป็น YYYY-MM-DD ตั้งแต่ 2026-11-01 เป็นต้นไป)' });
+        return;
+      }
+
+      const [yrStr, moStr, dyStr] = dateStr.split('-');
+      const yr = Number(yrStr);
+      const mo = Number(moStr);
+      const dy = Number(dyStr);
+      const parsedDate = new Date(yr, mo - 1, dy);
+      if (
+        parsedDate.getFullYear() !== yr ||
+        parsedDate.getMonth() !== mo - 1 ||
+        parsedDate.getDate() !== dy
+      ) {
+        res.status(400).json({ error: 'INVALID_CALENDAR_DATE', message: 'วันที่ที่ระบุไม่มีอยู่จริงในปฏิทิน' });
+        return;
+      }
+
+      if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime)) {
+        res.status(400).json({ error: 'INVALID_START_TIME', message: 'รูปแบบเวลาเริ่มต้นไม่ถูกต้อง (HH:MM)' });
+        return;
+      }
+
+      let endTime: string | undefined;
+      if (endTimeRaw) {
+        if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(endTimeRaw)) {
+          res.status(400).json({ error: 'INVALID_END_TIME', message: 'รูปแบบเวลาสิ้นสุดไม่ถูกต้อง (HH:MM)' });
+          return;
+        }
+        endTime = endTimeRaw;
+      }
+
+      const allowedUnits = new Set(['DICE', 'DICERED', 'DICEBLUE']);
+      const unit = allowedUnits.has(unitRaw) ? (unitRaw as 'DICE' | 'DICERED' | 'DICEBLUE') : 'DICE';
+
+      const allowedEventTypes = new Set([
+        'Event',
+        'Broadcast',
+        'Online',
+        'Concert',
+        'Fan Meeting',
+        'Performance',
+      ]);
+      const eventType = allowedEventTypes.has(eventTypeRaw)
+        ? (eventTypeRaw as 'Event' | 'Broadcast' | 'Online' | 'Concert' | 'Fan Meeting' | 'Performance')
+        : 'Event';
+
+      const allowedAccessTypes = new Set(['Open Event', 'Ticket / Closed', 'Broadcast / Online']);
+      const accessType = allowedAccessTypes.has(accessTypeRaw)
+        ? (accessTypeRaw as 'Open Event' | 'Ticket / Closed' | 'Broadcast / Online')
+        : 'Open Event';
+
+      let officialLink: string | undefined;
+      if (officialLinkRaw) {
+        try {
+          const parsedUrl = new URL(officialLinkRaw);
+          if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+            res.status(400).json({ error: 'INVALID_URL_PROTOCOL', message: 'ลิงก์ต้องขึ้นต้นด้วย https:// หรือ http://' });
+            return;
+          }
+          officialLink = parsedUrl.toString().slice(0, 300);
+        } catch {
+          res.status(400).json({ error: 'INVALID_URL', message: 'รูปแบบลิงก์ไม่ถูกต้อง' });
+          return;
+        }
+      }
+
+      const spamHit = detectTextSpamOrAdultKeyword(`${title} ${location} ${description}`);
+      if (spamHit) {
+        res.status(422).json({ error: 'SPAM_REJECTED', message: spamHit });
+        return;
+      }
+
+      const allowedMemberTokens = new Set([
+        'ALL MEMBERS',
+        'MIN',
+        'ALEX',
+        'JAY',
+        'APO',
+        'JISANG',
+        'OBO',
+        'CHEESE',
+        'MADDOC',
+        'OTTO',
+        'FRAME',
+      ]);
+      const rawMembers = Array.isArray(body.members)
+        ? body.members
+            .filter((m): m is string => typeof m === 'string')
+            .map((m) => m.trim().toUpperCase())
+            .filter((m) => allowedMemberTokens.has(m))
+        : [];
+
+      const artistTokens = Array.from(new Set([unit, ...rawMembers]));
+      const relatedArtist =
+        rawMembers.length > 0 ? `${unit} (${rawMembers.join(', ')})` : unit === 'DICE' ? 'DICE' : `${unit} ALL MEMBERS`;
+
+      const SHORT_MONTHS_EN = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      const WEEKDAYS_EN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
+      const now = Date.now();
+      const newEvent = {
+        id: `sch-comm-${now}-${crypto.randomBytes(3).toString('hex')}`,
+        title,
+        date: dateStr,
+        dayOfMonth: dy,
+        dayNumber: String(dy).padStart(2, '0'),
+        monthShort: `${SHORT_MONTHS_EN[mo - 1]} ${yr}`,
+        weekdayShort: WEEKDAYS_EN[parsedDate.getDay()],
+        startTime,
+        endTime,
+        timeDisplay: endTime ? `${startTime} – ${endTime}` : `${startTime} น.`,
+        timezone: 'ICT (GMT+7)',
+        location,
+        eventType,
+        accessType,
+        description: description || `${title}${location !== '-' ? ` ณ ${location}` : ''}`,
+        relatedArtist,
+        artistTokens,
+        posterTheme: unit === 'DICERED' ? 'plum' : unit === 'DICEBLUE' ? 'midnight' : 'purple',
+        officialLink,
+        status: 'upcoming',
+        timeBucket: 'upcoming',
+      };
+
+      const current = await readCmsStateFile(cmsStateFile);
+      const existingCommunity = Array.isArray(current.communitySchedules)
+        ? current.communitySchedules
+        : [];
+      const currentMeta =
+        current._meta && typeof current._meta === 'object' && !Array.isArray(current._meta)
+          ? { ...(current._meta as Record<string, number>) }
+          : {};
+
+      const nextCommunity = [newEvent, ...existingCommunity].slice(0, 250);
+      currentMeta.communitySchedules = now;
+
+      await writeJsonAtomic(cmsStateFile, {
+        ...current,
+        communitySchedules: nextCommunity,
+        _meta: currentMeta,
+        _updatedAt: now,
+      });
+
+      res.status(201).json({ ok: true, event: newEvent });
+    } catch {
+      res.status(500).json({
+        error: 'SCHEDULE_SAVE_FAILED',
+        message: 'ไม่สามารถเพิ่มตารางงานได้ กรุณาลองใหม่อีกครั้ง',
+      });
+    }
+  });
+
+  // Member-Verified Gallery Media Upload (Image PNG/JPG/WEBP <= 10MB & Video MP4/WEBM <= 25MB + Spam & NSFW check)
+  app.post(
+    '/api/gallery/upload',
+    requireMemberSession,
+    express.raw({
+      type: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'video/mp4', 'video/webm'],
+      limit: '25mb',
+    }),
+    async (req: MemberRequest, res: Response) => {
+      try {
+        const clientIp = req.ip || 'unknown';
+        const memberId = req.memberUser!.id;
+        if (
+          !checkFanUploadRateLimit(`upload-ip:${clientIp}`, 15, 15 * 60 * 1000) ||
+          !checkFanUploadRateLimit(`upload-user:${memberId}`, 10, 15 * 60 * 1000)
+        ) {
+          res.status(429).json({
+            error: 'RATE_LIMITED',
+            message: 'อัปโหลดบ่อยเกินไป เพื่อป้องกันสแปมกรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
+          });
+          return;
+        }
+
+        const rawMime = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        const mediaSpec = FAN_UPLOAD_MIME_EXT[rawMime];
+        if (!mediaSpec) {
+          res.status(400).json({
+            error: 'UNSUPPORTED_MEDIA_TYPE',
+            message: 'รองรับเฉพาะไฟล์รูปภาพ (PNG, JPG, WEBP) และวิดีโอ (MP4, WEBM) เท่านั้น',
+          });
+          return;
+        }
+
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+          res.status(400).json({ error: 'EMPTY_FILE', message: 'ไม่พบข้อมูลไฟล์ที่อัปโหลด' });
+          return;
+        }
+
+        if (mediaSpec.kind === 'image' && req.body.length > 10 * 1024 * 1024) {
+          res.status(400).json({
+            error: 'IMAGE_TOO_LARGE',
+            message: 'ขนาดไฟล์รูปภาพต้องไม่เกิน 10 MB',
+          });
+          return;
+        }
+
+        if (!matchesMediaMagicBytes(req.body, mediaSpec.ext)) {
+          res.status(400).json({
+            error: 'INVALID_MEDIA_SIGNATURE',
+            message: 'ไฟล์ไม่ถูกต้องหรือไม่ตรงกับนามสกุลไฟล์',
+          });
+          return;
+        }
+
+        const headerName =
+          typeof req.headers['x-file-name'] === 'string'
+            ? decodeURIComponent(req.headers['x-file-name'])
+            : 'fan-media';
+
+        const filenameSpam = detectTextSpamOrAdultKeyword(headerName);
+        if (filenameSpam) {
+          res.status(422).json({
+            error: 'MODERATION_REJECTED',
+            message: filenameSpam,
+          });
+          return;
+        }
+
+        // Anti-spam cooldown & SHA-256 duplicate detection
+        const modState = await readModerationFile(moderationFile);
+        const now = Date.now();
+        const lastAt = modState.lastUploadByMember[memberId] ?? 0;
+        if (now - lastAt < 8000) {
+          res.status(429).json({
+            error: 'UPLOAD_COOLDOWN',
+            message: 'กรุณารออย่างน้อย 8 วินาทีก่อนอัปโหลดไฟล์ถัดไป เพื่อป้องกันสแปม',
+          });
+          return;
+        }
+
+        const sha256 = crypto.createHash('sha256').update(req.body).digest('hex');
+        const duplicate = modState.recentHashes.some((entry) => entry.hash === sha256);
+        if (duplicate) {
+          res.status(422).json({
+            error: 'SPAM_DUPLICATE_FILE',
+            message: 'ไฟล์นี้ถูกอัปโหลดแล้ว กรุณาหลีกเลี่ยงการอัปโหลดซ้ำเพื่อป้องกันสแปม',
+          });
+          return;
+        }
+
+        // Multimodal NSFW / Adult & Spam check via Gemini when GEMINI_API_KEY is configured
+        const modCheck = await runGeminiModeration({
+          mediaBuffer: req.body,
+          mimeType: rawMime === 'image/jpg' ? 'image/jpeg' : rawMime,
+          textSummary: `Uploaded filename: ${headerName} by member ${req.memberUser!.displayName}`,
+        });
+        if (!modCheck.ok) {
+          res.status(modCheck.status).json({
+            error: modCheck.error,
+            message: modCheck.message,
+          });
+          return;
+        }
+
+        const safeBase = sanitizeBaseName(headerName);
+        const uniqueSuffix = crypto.randomBytes(5).toString('hex');
+        const filename = `${now}-${safeBase}-${uniqueSuffix}.${mediaSpec.ext}`;
+        await persistUploadedMedia(
+          `fan-gallery/${filename}`,
+          req.body,
+          rawMime === 'image/jpg' ? 'image/jpeg' : rawMime
+        );
+
+        modState.recentHashes = [
+          { hash: sha256, memberId, uploadedAt: now },
+          ...modState.recentHashes,
+        ].slice(0, 300);
+        modState.lastUploadByMember[memberId] = now;
+        await writeJsonAtomic(moderationFile, modState);
+
+        res.json({
+          url: `/uploads/fan-gallery/${filename}`,
+          mediaKind: mediaSpec.kind,
+          size: req.body.length,
+          aiModerated: modCheck.aiModerated,
+        });
+      } catch {
+        res.status(500).json({
+          error: 'FAN_UPLOAD_FAILED',
+          message: 'ไม่สามารถอัปโหลดสื่อได้ กรุณาลองใหม่อีกครั้ง',
+        });
+      }
+    }
+  );
+
+  // Member-Verified Gallery Entry Submission (Only Image / Video categories + Spam & NSFW text check)
+  app.post('/api/gallery/items', requireMemberSession, async (req: MemberRequest, res: Response) => {
+    try {
+      const clientIp = req.ip || 'unknown';
+      const member = req.memberUser!;
+      if (!checkFanUploadRateLimit(`post:${member.id}:${clientIp}`, 12, 15 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'RATE_LIMITED',
+          message: 'ส่งข้อมูลบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
+        });
+        return;
+      }
+
+      const body = req.body as Record<string, unknown>;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        res.status(400).json({ error: 'INVALID_BODY', message: 'ข้อมูลไม่ถูกต้อง' });
+        return;
+      }
+
+      const title = sanitizeFanText(body.title, 120);
+      const caption = sanitizeFanText(body.caption, 280);
+      const relatedArtist = sanitizeFanText(body.relatedArtist, 80) || 'DICE';
+      const sourceCredit = sanitizeFanText(body.sourceCredit, 80) || member.displayName;
+      const rawImageUrl = typeof body.image === 'string' ? body.image.trim() : '';
+      const rawTags = Array.isArray(body.tags)
+        ? body.tags
+            .filter((t): t is string => typeof t === 'string')
+            .map((t) => sanitizeFanText(t, 40))
+            .filter(Boolean)
+            .slice(0, 8)
+        : [];
+
+      const isSafeUploadedUrl =
+        rawImageUrl.startsWith('/uploads/fan-gallery/') && !rawImageUrl.includes('..');
+      if (!isSafeUploadedUrl) {
+        res.status(400).json({
+          error: 'INVALID_MEDIA_URL',
+          message: 'กรุณาอัปโหลดไฟล์รูปภาพหรือวิดีโอก่อนบันทึก',
+        });
+        return;
+      }
+
+      if (!title) {
+        res.status(400).json({ error: 'MISSING_TITLE', message: 'กรุณากรอกชื่อรายการ' });
+        return;
+      }
+
+      const combinedText = `${title} ${caption} ${sourceCredit} ${rawTags.join(' ')}`;
+      const textSpamReason = detectTextSpamOrAdultKeyword(combinedText);
+      if (textSpamReason) {
+        res.status(422).json({
+          error: 'MODERATION_SPAM_REJECTED',
+          message: textSpamReason,
+        });
+        return;
+      }
+
+      // Duplicate title spam check within last 30 mins
+      const modState = await readModerationFile(moderationFile);
+      const now = Date.now();
+      const recentTitles = (modState.recentTitlesByMember[member.id] ?? []).filter(
+        (t) => now - t.at < 30 * 60 * 1000
+      );
+      if (recentTitles.some((t) => t.title.toLowerCase() === title.toLowerCase())) {
+        res.status(422).json({
+          error: 'SPAM_DUPLICATE_TITLE',
+          message: 'คุณเพิ่งโพสต์หัวข้อนี้ไปแล้ว กรุณาไม่ส่งข้อความซ้ำ',
+        });
+        return;
+      }
+
+      const geminiTextCheck = await runGeminiModeration({
+        textSummary: `Gallery title: "${title}", caption: "${caption}", credit: "${sourceCredit}", tags: "${rawTags.join(' ')}"`,
+      });
+      if (!geminiTextCheck.ok) {
+        res.status(geminiTextCheck.status).json({
+          error: geminiTextCheck.error,
+          message: geminiTextCheck.message,
+        });
+        return;
+      }
+
+      const lowerUrl = rawImageUrl.toLowerCase();
+      const isVideo = lowerUrl.endsWith('.mp4') || lowerUrl.endsWith('.webm');
+      const mediaKind: 'image' | 'video' =
+        body.mediaKind === 'video' || isVideo ? 'video' : 'image';
+      const albumId = mediaKind === 'video' ? 'alb-video' : 'alb-image';
+      const albumTitle = mediaKind === 'video' ? 'Video' : 'Image';
+
+      const newItem = {
+        id: `fan-gal-${now}-${crypto.randomBytes(3).toString('hex')}`,
+        albumId,
+        albumTitle,
+        mediaKind,
+        title,
+        caption: caption || title,
+        date: new Date(now).toLocaleDateString('th-TH', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        }),
+        category: albumTitle,
+        relatedArtist,
+        tags: rawTags.length > 0 ? rawTags : ['#DICE_SONRAY'],
+        image: rawImageUrl,
+        aspectClass: 'wide' as const,
+        sourceCredit,
+        exifMeta: `Verified PRIZE · ${member.displayName}`,
+        isFanUpload: true,
+        uploadedById: member.id,
+        uploadedByName: member.displayName,
+        uploadedAt: now,
+      };
+
+      const current = await readCmsStateFile(cmsStateFile);
+      const existingFanItems = Array.isArray(current.fanGalleryItems) ? current.fanGalleryItems : [];
+      const currentMeta =
+        current._meta && typeof current._meta === 'object' && !Array.isArray(current._meta)
+          ? { ...(current._meta as Record<string, number>) }
+          : {};
+
+      const nextFanItems = [newItem, ...existingFanItems].slice(0, 300);
+      currentMeta.fanGalleryItems = now;
+
+      const nextState: Record<string, unknown> = {
+        ...current,
+        fanGalleryItems: nextFanItems,
+        _meta: currentMeta,
+        _updatedAt: now,
+      };
+
+      await writeJsonAtomic(cmsStateFile, nextState);
+
+      modState.recentTitlesByMember[member.id] = [{ title, at: now }, ...recentTitles].slice(0, 15);
+      await writeJsonAtomic(moderationFile, modState);
+
+      res.status(201).json({ ok: true, item: newItem });
+    } catch {
+      res.status(500).json({
+        error: 'FAN_SAVE_FAILED',
+        message: 'ไม่สามารถบันทึกรายการลงคลังสื่อได้ กรุณาลองใหม่อีกครั้ง',
+      });
+    }
+  });
+
+  // Protected Admin CMS sync endpoint
+  app.put('/api/admin/cms', requireAdminRole, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const incoming = req.body;
+      if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+        res.status(400).json({ error: 'INVALID_PAYLOAD', message: 'Invalid CMS payload.' });
+        return;
+      }
+
+      const current = await readCmsStateFile(cmsStateFile);
+      const currentMeta =
+        current._meta && typeof current._meta === 'object' && !Array.isArray(current._meta)
+          ? { ...(current._meta as Record<string, number>) }
+          : {};
+
+      const incomingMeta =
+        incoming._meta && typeof incoming._meta === 'object' && !Array.isArray(incoming._meta)
+          ? (incoming._meta as Record<string, unknown>)
+          : {};
+
+      const nextState: Record<string, unknown> = { ...current };
+      const now = Date.now();
+      let updatedCount = 0;
+
+      for (const [key, value] of Object.entries(incoming as Record<string, unknown>)) {
+        if (!ALLOWED_CMS_KEYS.has(key)) continue;
+        if (key === 'siteSettings' && value && typeof value === 'object' && !Array.isArray(value)) {
+          nextState[key] = { ...(value as Record<string, unknown>), copyright: LOCKED_SITE_COPYRIGHT };
+        } else {
+          nextState[key] = value;
+        }
+        const tsCandidate = incomingMeta[key];
+        currentMeta[key] = typeof tsCandidate === 'number' && Number.isFinite(tsCandidate) ? tsCandidate : now;
+        updatedCount += 1;
+      }
+
+      nextState._meta = currentMeta;
+      nextState._updatedBy = req.adminUser?.email || 'admin';
+      nextState._updatedAt = now;
+
+      const tmpPath = `${cmsStateFile}.tmp`;
+      await fs.writeFile(tmpPath, JSON.stringify(nextState, null, 2), 'utf8');
+      await fs.rename(tmpPath, cmsStateFile);
+
+      res.json({ ok: true, updatedCount, _updatedAt: now });
+    } catch {
+      res.status(500).json({ error: 'CMS_SAVE_FAILED', message: 'ไม่สามารถบันทึกข้อมูล CMS ลงเซิร์ฟเวอร์ได้' });
+    }
+  });
+
+  // Public health & non-sensitive Supabase configuration status
+  app.get('/api/admin/config-status', async (_req: Request, res: Response) => {
+    const config = getSupabaseConfig();
+    let profilesAccessible: boolean | null = null;
+    let profilesErrorCode: string | null = null;
+
+    if (config.hasServerConfig && config.url && config.serverKey) {
+      const probeClient = createServerSupabaseClient();
+      if (probeClient) {
+        const { error } = await probeClient
+          .from('profiles')
+          .select('id', { count: 'exact', head: true });
+        profilesAccessible = !error;
+        profilesErrorCode = error?.code || null;
+      }
+    }
+
+    res.json({
+      configured: config.hasClientConfig && config.hasServerConfig,
+      hasClientConfig: config.hasClientConfig,
+      hasServerConfig: config.hasServerConfig,
+      usesServiceRole: config.usesServiceRole,
+      profilesAccessible,
+      profilesErrorCode,
+    });
+  });
+
+  // Protected endpoint verifying Supabase JWT + 'Admin' / 'Super Admin' role
+  app.get('/api/admin/session', requireAdminRole, (req: AuthenticatedRequest, res: Response) => {
+    res.json({
+      authorized: true,
+      user: req.adminUser,
+    });
+  });
+
+  // List all uploaded media files so AdminMediaUploader preserves uploaded library across sessions
+  app.get('/api/admin/uploads', requireAdminRole, async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const seen = new Set<string>();
+      const files: { url: string; label: string; type: 'image' | 'video'; mtimeMs: number }[] = [];
+      for (const dir of [dataUploadsDir, uploadsDir]) {
+        const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+        for (const ent of entries) {
+          if (!ent.isFile()) continue;
+          const url = `/uploads/${ent.name}`;
+          if (seen.has(url)) continue;
+          seen.add(url);
+          const stat = await fs.stat(path.join(dir, ent.name)).catch(() => null);
+          const lower = ent.name.toLowerCase();
+          const isVideo = lower.endsWith('.mp4') || lower.endsWith('.webm') || lower.endsWith('.mov');
+          files.push({
+            url,
+            label: ent.name.replace(/^\d+-/, ''),
+            type: isVideo ? 'video' : 'image',
+            mtimeMs: stat?.mtimeMs ?? 0,
+          });
+        }
+      }
+      files.sort((a, b) => b.mtimeMs - a.mtimeMs);
+      res.json({ ok: true, files });
+    } catch {
+      res.json({ ok: true, files: [] });
+    }
+  });
+
+  // Protected direct file upload endpoint for images and silent videos (MP4/WebM/MOV)
+  app.post(
+    '/api/admin/upload',
+    requireAdminRole,
+    express.raw({
+      type: ['image/*', 'video/mp4', 'video/webm', 'video/quicktime'],
+      limit: '25mb',
+    }),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const rawMime = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        const ext = ALLOWED_UPLOAD_MIME_EXT[rawMime];
+        if (!ext) {
+          res.status(400).json({
+            error: 'UNSUPPORTED_MEDIA_TYPE',
+            message: 'รองรับเฉพาะไฟล์รูปภาพ (PNG, JPG, WEBP, GIF) และวิดีโอ (MP4, WEBM, MOV)',
+          });
+          return;
+        }
+
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+          res.status(400).json({
+            error: 'EMPTY_FILE',
+            message: 'ไม่พบข้อมูลไฟล์ที่อัปโหลด',
+          });
+          return;
+        }
+
+        const headerName =
+          typeof req.headers['x-file-name'] === 'string'
+            ? decodeURIComponent(req.headers['x-file-name'])
+            : 'upload';
+        const safeBase = sanitizeBaseName(headerName);
+        const uniqueSuffix = crypto.randomBytes(4).toString('hex');
+        const filename = `${Date.now()}-${safeBase}-${uniqueSuffix}.${ext}`;
+
+        await persistUploadedMedia(filename, req.body, rawMime);
+
+        res.json({
+          url: `/uploads/${filename}`,
+          mediaType: rawMime.startsWith('video/') ? 'video' : 'image',
+          size: req.body.length,
+        });
+      } catch {
+        res.status(500).json({
+          error: 'UPLOAD_FAILED',
+          message: 'เกิดข้อผิดพลาดในการบันทึกไฟล์ กรุณาลองใหม่อีกครั้ง',
+        });
+      }
+    }
+  );
+
+  // Protected dashboard overview stats endpoint
+  app.get('/api/admin/overview', requireAdminRole, async (req: AuthenticatedRequest, res: Response) => {
+    res.json({
+      verifiedBy: req.adminUser?.role,
+      stats: {
+        totalNews: 5,
+        upcomingEvents: 13,
+        totalWorks: 6,
+        totalGalleryImages: 6,
+        totalQuestions: 0,
+        pendingContent: 2,
+      },
+      permissions: {
+        canManageContent: true,
+        canManageUsers: true,
+        canManageMenus: true,
+        canManageSettings: req.adminUser?.role === 'Super Admin',
+        canManagePermissions: req.adminUser?.role === 'Super Admin',
+      },
+    });
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR !== 'true',
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    const publicPath = path.resolve(__dirname, 'public');
+    app.use(express.static(distPath));
+    app.use(express.static(publicPath));
+    app.get('*', (_req: Request, res: Response) => {
+      const indexPath = path.join(distPath, 'index.html');
+      if (!existsSync(indexPath)) {
+        res
+          .status(503)
+          .send('Application build not found. Run "npm run build" before starting production server.');
+        return;
+      }
+      res.sendFile(indexPath);
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`PRIZE FOR DICE server running on http://localhost:${PORT}`);
+  });
+}
+
+startServer();

@@ -1,0 +1,2739 @@
+import {
+  ArrowLeft,
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  ExternalLink,
+  FileText,
+  Film,
+  FolderHeart,
+  Globe,
+  Hash,
+  HelpCircle,
+  Home,
+  Image as ImageIcon,
+  LayoutDashboard,
+  LayoutGrid,
+  Loader2,
+  LogIn,
+  Maximize2,
+  Menu,
+  Moon,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  Upload,
+  UserCheck,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLanguage } from '../context/LanguageContext';
+import { useMemberAuth } from '../context/MemberAuthContext';
+import { artistMembers } from '../data/artists';
+import { cmsStore, resolveGalleryMediaKind } from '../services/cmsStore';
+import { resolveAppAssetUrl } from '../utils/assetUrl';
+import {
+  GalleryAlbum,
+  GalleryItem,
+  MEMBER_HASHTAGS,
+  OFFICIAL_DICE_TAGS,
+} from '../types/cms';
+import { DiceMark } from './DiceMark';
+import { ModalPortal, useBodyScrollLock } from './ModalPortal';
+import { SmartMedia } from './SmartMedia';
+
+interface GallerySectionProps {
+  albums: GalleryAlbum[];
+  items: GalleryItem[];
+  selectedPhoto: GalleryItem | null;
+  onSelectPhoto: (photo: GalleryItem | null) => void;
+  isFullPage?: boolean;
+  initialUploadMode?: boolean;
+  uploaderKeyFromRoute?: string | null;
+  isDark?: boolean;
+  onToggleTheme?: () => void;
+  onOpenFullPage?: () => void;
+  onNavigate?: (path: string) => void;
+}
+
+const ARTIST_OPTIONS = [
+  'DICE',
+  'MIN',
+  'ALEX',
+  'JAY',
+  'APO',
+  'JISANG',
+  'OBO',
+  'CHEESE',
+  'MADDOC',
+  'OTTO',
+  'FRAME',
+  'DICEBLUE',
+  'DICERED',
+];
+
+const GROUP_TAG_FILTERS = [
+  { id: 'ALL', label: 'ทั้งหมด', englishLabel: 'All', matchTokens: [] as string[] },
+  { id: 'DICE', label: 'DICE', englishLabel: 'DICE', matchTokens: ['#DICE_SONRAY', 'DICE'] },
+  { id: 'DICERED', label: 'DICERED', englishLabel: 'DICERED', matchTokens: ['#DICERED', 'DICERED'] },
+  { id: 'DICEBLUE', label: 'DICEBLUE', englishLabel: 'DICEBLUE', matchTokens: ['#DICEBLUE', 'DICEBLUE'] },
+];
+
+const HOT_SEARCH_TAGS = [
+  '#DICE_SONRAY',
+  '#DICERED',
+  '#DICEBLUE',
+  '#MINthanakrit',
+  '#ALEXbuckland',
+  '#JAYkansopon',
+  '#APOwachirakon',
+  '#JISANGakira',
+  '#OBOaphinat',
+  '#CHEESEchayapol',
+  '#MADDOCdavies',
+  '#OTTOsippavich',
+  '#FRAMEthanapat',
+];
+
+function deterministicShuffleWeight(id: string, seed: number): number {
+  let h = (seed ^ 0x9e3779b9) >>> 0;
+  for (let i = 0; i < id.length; i += 1) {
+    h = Math.imul(h ^ id.charCodeAt(i), 0x85ebca6b) >>> 0;
+    h = (h ^ (h >>> 13)) >>> 0;
+  }
+  return h / 0xffffffff;
+}
+
+const MEMBER_TAG_CHIPS = artistMembers.map((member) => {
+  const shortName = member.stageName.split(' ')[0].toUpperCase();
+  const hashtag = member.hashtag || MEMBER_HASHTAGS[member.id] || `#${shortName}`;
+  return {
+    id: member.id,
+    shortName,
+    hashtag,
+    photo: member.photo || '',
+    unit: member.unit || 'DICE',
+  };
+});
+
+function safeDecodeUri(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function getUploaderKey(item: GalleryItem): string {
+  if (item.uploadedById) {
+    return `member:${item.uploadedById}`;
+  }
+  const credit = (item.sourceCredit || item.uploadedByName || 'PRIZE FOR DICE Archive').trim();
+  return `credit:${credit}`;
+}
+
+function getUploaderDisplayName(item: GalleryItem): string {
+  return (item.uploadedByName || item.sourceCredit || 'PRIZE FOR DICE Archive').trim();
+}
+
+function itemMatchesTagOrMember(item: GalleryItem, selectedFilterId: string): boolean {
+  if (selectedFilterId === 'ALL') return true;
+  const tagsLower = (item.tags || []).map((t) => t.toLowerCase());
+  const artistLower = (item.relatedArtist || '').toLowerCase();
+  const titleLower = (item.title || '').toLowerCase();
+  const captionLower = (item.caption || '').toLowerCase();
+
+  const groupDef = GROUP_TAG_FILTERS.find((g) => g.id === selectedFilterId);
+  if (groupDef) {
+    return groupDef.matchTokens.some((tok) => {
+      const low = tok.toLowerCase();
+      return (
+        tagsLower.some((t) => t === low || t.includes(low.replace('#', ''))) ||
+        artistLower.includes(low.replace('#', ''))
+      );
+    });
+  }
+
+  const memberChip = MEMBER_TAG_CHIPS.find(
+    (m) => m.id === selectedFilterId || m.hashtag.toLowerCase() === selectedFilterId.toLowerCase()
+  );
+  if (memberChip) {
+    const hLow = memberChip.hashtag.toLowerCase();
+    const sLow = memberChip.shortName.toLowerCase();
+    return (
+      tagsLower.some((t) => t === hLow || t.includes(sLow)) ||
+      artistLower.includes(sLow) ||
+      titleLower.includes(sLow) ||
+      captionLower.includes(sLow)
+    );
+  }
+
+  return true;
+}
+
+const GALLERY_INTEREST_STORAGE_KEY = 'pfd_gallery_interest_profile_v1';
+
+interface GalleryInterestProfile {
+  artists: Record<string, number>;
+  tags: Record<string, number>;
+  kinds: Record<'image' | 'video', number>;
+  keywords: Record<string, number>;
+  recentIds: string[];
+}
+
+const EMPTY_INTEREST_PROFILE: GalleryInterestProfile = {
+  artists: {},
+  tags: {},
+  kinds: { image: 0, video: 0 },
+  keywords: {},
+  recentIds: [],
+};
+
+function readInterestProfile(): GalleryInterestProfile {
+  try {
+    const raw = window.localStorage.getItem(GALLERY_INTEREST_STORAGE_KEY);
+    if (!raw) return EMPTY_INTEREST_PROFILE;
+    const parsed = JSON.parse(raw) as Partial<GalleryInterestProfile>;
+    return {
+      artists: parsed.artists && typeof parsed.artists === 'object' ? parsed.artists : {},
+      tags: parsed.tags && typeof parsed.tags === 'object' ? parsed.tags : {},
+      kinds: {
+        image: typeof parsed.kinds?.image === 'number' ? parsed.kinds.image : 0,
+        video: typeof parsed.kinds?.video === 'number' ? parsed.kinds.video : 0,
+      },
+      keywords: parsed.keywords && typeof parsed.keywords === 'object' ? parsed.keywords : {},
+      recentIds: Array.isArray(parsed.recentIds) ? parsed.recentIds.slice(0, 20) : [],
+    };
+  } catch {
+    return EMPTY_INTEREST_PROFILE;
+  }
+}
+
+function saveInterestProfile(profile: GalleryInterestProfile): void {
+  try {
+    window.localStorage.setItem(GALLERY_INTEREST_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function extractInterestKeywords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[#.,!?()[\]{}:;"'/\\|<>]+/g, ' ')
+    .split(/\s+/)
+    .filter((tok) => tok.length >= 2 && tok.length <= 28)
+    .slice(0, 8);
+}
+
+function scoreRecommendedGalleryItems(
+  activeItem: GalleryItem,
+  allItems: GalleryItem[],
+  profile: GalleryInterestProfile
+): GalleryItem[] {
+  const activeKind = resolveGalleryMediaKind(activeItem);
+  const activeArtist = (activeItem.relatedArtist || '').toLowerCase();
+  const activeTags = new Set((activeItem.tags || []).map((t) => t.toLowerCase()));
+  const activeUploader = getUploaderKey(activeItem);
+  const activeKeywords = new Set(
+    extractInterestKeywords(`${activeItem.title || ''} ${activeItem.caption || ''}`)
+  );
+
+  return allItems
+    .filter((candidate) => candidate.id !== activeItem.id && Boolean(candidate.image))
+    .map((candidate, index) => {
+      let score = 0;
+      const candArtist = (candidate.relatedArtist || '').toLowerCase();
+      const candKind = resolveGalleryMediaKind(candidate);
+      const candTags = (candidate.tags || []).map((t) => t.toLowerCase());
+      const candKeywords = extractInterestKeywords(
+        `${candidate.title || ''} ${candidate.caption || ''}`
+      );
+
+      // Contextual similarity to currently open media
+      if (candArtist && candArtist === activeArtist) score += 36;
+      for (const t of candTags) {
+        if (activeTags.has(t)) score += 24;
+      }
+      if (candKind === activeKind) score += 10;
+      if (getUploaderKey(candidate) === activeUploader) score += 12;
+      for (const kw of candKeywords) {
+        if (activeKeywords.has(kw)) score += 6;
+      }
+
+      // Personal interest affinity learned from user views, filters, searches & downloads
+      if (candArtist && profile.artists[candArtist]) {
+        score += Math.min(28, profile.artists[candArtist] * 1.4);
+      }
+      for (const t of candTags) {
+        if (profile.tags[t]) {
+          score += Math.min(20, profile.tags[t] * 1.2);
+        }
+      }
+      if (profile.kinds[candKind]) {
+        score += Math.min(12, profile.kinds[candKind] * 0.8);
+      }
+      for (const kw of candKeywords) {
+        if (profile.keywords[kw]) {
+          score += Math.min(10, profile.keywords[kw] * 0.9);
+        }
+      }
+
+      // Slight novelty boost so immediately previous item isn't pinned #1
+      if (profile.recentIds[1] === candidate.id) {
+        score -= 8;
+      }
+
+      return { item: candidate, score, index };
+    })
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.index - b.index;
+    })
+    .slice(0, 15)
+    .map((entry) => entry.item);
+}
+
+export function GallerySection({
+  albums,
+  items,
+  selectedPhoto,
+  onSelectPhoto,
+  isFullPage = false,
+  initialUploadMode = false,
+  uploaderKeyFromRoute = null,
+  isDark = false,
+  onToggleTheme,
+  onOpenFullPage,
+  onNavigate,
+}: GallerySectionProps) {
+  const { lang, toggleLang, isEn } = useLanguage();
+  const { memberUser, memberToken, openPortalModal, closePortalModal } = useMemberAuth();
+
+  const [activeAlbumId, setActiveAlbumId] = useState<string>('alb-all');
+  const [galleryViewMode, setGalleryViewMode] = useState<'home' | 'search'>('home');
+  const [forYouMode, setForYouMode] = useState(false);
+  const [shuffleSeed, setShuffleSeed] = useState<number>(
+    () => Math.floor(Math.random() * 1_000_000) + Date.now()
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedArtistOrTag, setSelectedArtistOrTag] = useState<string>('ALL');
+  const [activeUploaderKey, setActiveUploaderKey] = useState<string | null>(uploaderKeyFromRoute || null);
+  const [showMyArchiveGuest, setShowMyArchiveGuest] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [pendingUploadAfterSignIn, setPendingUploadAfterSignIn] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
+
+  const [interestProfile, setInterestProfile] = useState<GalleryInterestProfile>(() =>
+    readInterestProfile()
+  );
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const lightboxScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setActiveUploaderKey(uploaderKeyFromRoute || null);
+    if (uploaderKeyFromRoute) {
+      setShowMyArchiveGuest(false);
+    }
+  }, [uploaderKeyFromRoute]);
+
+  useEffect(() => {
+    if (isFullPage && !initialUploadMode && !uploaderKeyFromRoute) {
+      setShuffleSeed((prev) => prev + Math.floor(Math.random() * 997) + 1);
+    }
+  }, [isFullPage, initialUploadMode, uploaderKeyFromRoute]);
+
+  useBodyScrollLock(Boolean(selectedPhoto) || (!initialUploadMode && isUploadOpen) || mobileSidebarOpen);
+
+  // Fan upload form state
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewIsVideo, setPreviewIsVideo] = useState(false);
+  const [uploadTitle, setUploadTitle] = useState('');
+  const [uploadArtist, setUploadArtist] = useState('DICE');
+  const [uploadCaption, setUploadCaption] = useState('');
+  const [uploadCredit, setUploadCredit] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>(['#DICE_SONRAY']);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
+
+  const normalizedAlbums = useMemo(() => {
+    const base =
+      albums.length >= 3
+        ? albums.filter((a) => a.id === 'alb-all' || a.id === 'alb-image' || a.id === 'alb-video')
+        : [
+            {
+              id: 'alb-all',
+              title: isEn ? 'All' : 'ทั้งหมด',
+              slug: 'all',
+              date: '2026',
+              photoCount: items.length,
+            },
+            { id: 'alb-image', title: 'Image', slug: 'image', date: '2026', photoCount: 0 },
+            { id: 'alb-video', title: 'Video', slug: 'video', date: '2026', photoCount: 0 },
+          ];
+    const imageCount = items.filter((i) => resolveGalleryMediaKind(i) === 'image').length;
+    const videoCount = items.filter((i) => resolveGalleryMediaKind(i) === 'video').length;
+    return base.map((alb) => ({
+      ...alb,
+      photoCount:
+        alb.id === 'alb-all'
+          ? items.length
+          : alb.id === 'alb-video'
+            ? videoCount
+            : imageCount,
+    }));
+  }, [albums, items, isEn]);
+
+  const uploaderProfileInfo = useMemo(() => {
+    if (!activeUploaderKey) return null;
+    const matching = items.filter((it) => getUploaderKey(it) === activeUploaderKey);
+    const isCurrentUser = Boolean(memberUser && activeUploaderKey === `member:${memberUser.id}`);
+    const displayName =
+      (isCurrentUser && memberUser?.displayName) ||
+      (matching[0]
+        ? getUploaderDisplayName(matching[0])
+        : safeDecodeUri(activeUploaderKey.replace(/^(member:|credit:)/, '')));
+    const safeDisplayName = (displayName || 'PRIZE Member').trim();
+    const imageCount = matching.filter((it) => resolveGalleryMediaKind(it) === 'image').length;
+    const videoCount = matching.filter((it) => resolveGalleryMediaKind(it) === 'video').length;
+    return {
+      key: activeUploaderKey,
+      displayName: safeDisplayName,
+      isCurrentUser,
+      avatarUrl: isCurrentUser ? memberUser?.avatarUrl : undefined,
+      totalCount: matching.length,
+      imageCount,
+      videoCount,
+      items: matching,
+    };
+  }, [activeUploaderKey, items, memberUser]);
+
+  const filteredItems = useMemo(() => {
+    const sourceList = activeUploaderKey ? items.filter((it) => getUploaderKey(it) === activeUploaderKey) : items;
+    const q = searchQuery.trim().toLowerCase();
+
+    const matched = sourceList.filter((item) => {
+      if (activeAlbumId === 'alb-image' && resolveGalleryMediaKind(item) !== 'image') return false;
+      if (activeAlbumId === 'alb-video' && resolveGalleryMediaKind(item) !== 'video') return false;
+
+      if (selectedArtistOrTag !== 'ALL' && !itemMatchesTagOrMember(item, selectedArtistOrTag)) {
+        return false;
+      }
+
+      if (q) {
+        const hay = [
+          item.title,
+          item.caption,
+          item.relatedArtist,
+          item.sourceCredit,
+          item.uploadedByName || '',
+          ...(item.tags || []),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (activeUploaderKey || q) {
+      return matched;
+    }
+
+    if (forYouMode) {
+      return [...matched].sort((a, b) => {
+        const scoreFor = (candidate: GalleryItem) => {
+          let score = 0;
+          const candArtist = (candidate.relatedArtist || '').toLowerCase();
+          const candKind = resolveGalleryMediaKind(candidate);
+          const candTags = (candidate.tags || []).map((t) => t.toLowerCase());
+          const candKeywords = extractInterestKeywords(
+            `${candidate.title || ''} ${candidate.caption || ''}`
+          );
+          if (candArtist && interestProfile.artists[candArtist]) {
+            score += Math.min(35, interestProfile.artists[candArtist] * 1.6);
+          }
+          for (const t of candTags) {
+            if (interestProfile.tags[t]) score += Math.min(24, interestProfile.tags[t] * 1.4);
+          }
+          if (interestProfile.kinds[candKind]) {
+            score += Math.min(14, interestProfile.kinds[candKind] * 0.8);
+          }
+          for (const kw of candKeywords) {
+            if (interestProfile.keywords[kw]) score += Math.min(12, interestProfile.keywords[kw]);
+          }
+          return score;
+        };
+        const diff = scoreFor(b) - scoreFor(a);
+        if (Math.abs(diff) > 0.01) return diff;
+        return (
+          deterministicShuffleWeight(a.id, shuffleSeed) -
+          deterministicShuffleWeight(b.id, shuffleSeed)
+        );
+      });
+    }
+
+    if (galleryViewMode === 'home') {
+      return [...matched].sort(
+        (a, b) =>
+          deterministicShuffleWeight(a.id, shuffleSeed) -
+          deterministicShuffleWeight(b.id, shuffleSeed)
+      );
+    }
+
+    return matched;
+  }, [
+    items,
+    activeUploaderKey,
+    activeAlbumId,
+    selectedArtistOrTag,
+    searchQuery,
+    forYouMode,
+    interestProfile,
+    galleryViewMode,
+    shuffleSeed,
+  ]);
+
+  const currentIndex = selectedPhoto
+    ? filteredItems.findIndex((item) => item.id === selectedPhoto.id)
+    : -1;
+
+  const recordInterestForItem = useCallback((item: GalleryItem, weight = 2) => {
+    setInterestProfile((prev) => {
+      const nextArtists = { ...prev.artists };
+      const artistKey = (item.relatedArtist || '').trim().toLowerCase();
+      if (artistKey) {
+        nextArtists[artistKey] = Math.min(80, (nextArtists[artistKey] || 0) + weight * 1.5);
+      }
+
+      const nextTags = { ...prev.tags };
+      for (const rawTag of item.tags || []) {
+        const tagKey = rawTag.trim().toLowerCase();
+        if (tagKey) {
+          nextTags[tagKey] = Math.min(80, (nextTags[tagKey] || 0) + weight);
+        }
+      }
+
+      const kind = resolveGalleryMediaKind(item);
+      const nextKinds = {
+        ...prev.kinds,
+        [kind]: Math.min(120, (prev.kinds[kind] || 0) + weight),
+      };
+
+      const nextKeywords = { ...prev.keywords };
+      for (const kw of extractInterestKeywords(`${item.title || ''} ${item.caption || ''}`)) {
+        nextKeywords[kw] = Math.min(40, (nextKeywords[kw] || 0) + weight * 0.6);
+      }
+
+      const nextRecentIds = [item.id, ...prev.recentIds.filter((id) => id !== item.id)].slice(0, 20);
+      const updated: GalleryInterestProfile = {
+        artists: nextArtists,
+        tags: nextTags,
+        kinds: nextKinds,
+        keywords: nextKeywords,
+        recentIds: nextRecentIds,
+      };
+      saveInterestProfile(updated);
+      return updated;
+    });
+  }, []);
+
+  const recordFilterInterest = useCallback((filterId: string) => {
+    if (!filterId || filterId === 'ALL') return;
+    setInterestProfile((prev) => {
+      const nextArtists = { ...prev.artists };
+      const nextTags = { ...prev.tags };
+      const memberChip = MEMBER_TAG_CHIPS.find((m) => m.id === filterId);
+      if (memberChip) {
+        const artistKey = memberChip.shortName.toLowerCase();
+        const tagKey = memberChip.hashtag.toLowerCase();
+        nextArtists[artistKey] = Math.min(80, (nextArtists[artistKey] || 0) + 2);
+        nextTags[tagKey] = Math.min(80, (nextTags[tagKey] || 0) + 2);
+      } else {
+        const key = filterId.toLowerCase();
+        nextArtists[key] = Math.min(80, (nextArtists[key] || 0) + 2);
+      }
+      const updated: GalleryInterestProfile = {
+        ...prev,
+        artists: nextArtists,
+        tags: nextTags,
+      };
+      saveInterestProfile(updated);
+      return updated;
+    });
+  }, []);
+
+  // Track user view & scroll lightbox smoothly back to top whenever selectedPhoto switches
+  useEffect(() => {
+    if (!selectedPhoto) return;
+    recordInterestForItem(selectedPhoto, 2);
+    if (lightboxScrollRef.current) {
+      lightboxScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [selectedPhoto?.id, recordInterestForItem]);
+
+  const recommendedItems = useMemo(() => {
+    if (!selectedPhoto) return [];
+    return scoreRecommendedGalleryItems(selectedPhoto, items, interestProfile);
+  }, [selectedPhoto, items, interestProfile]);
+
+  useEffect(() => {
+    if (!selectedPhoto) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onSelectPhoto(null);
+      if (e.key === 'ArrowRight' && filteredItems.length > 0 && currentIndex >= 0) {
+        const nextIdx = (currentIndex + 1 + filteredItems.length) % filteredItems.length;
+        onSelectPhoto(filteredItems[nextIdx]);
+      }
+      if (e.key === 'ArrowLeft' && filteredItems.length > 0 && currentIndex >= 0) {
+        const prevIdx = (currentIndex - 1 + filteredItems.length) % filteredItems.length;
+        onSelectPhoto(filteredItems[prevIdx]);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [selectedPhoto, currentIndex, filteredItems, onSelectPhoto]);
+
+  useEffect(() => {
+    if (memberUser && pendingUploadAfterSignIn) {
+      setPendingUploadAfterSignIn(false);
+      if (initialUploadMode) {
+        closePortalModal();
+      } else {
+        setIsUploadOpen(true);
+      }
+    }
+  }, [memberUser, pendingUploadAfterSignIn, initialUploadMode, closePortalModal]);
+
+  useEffect(() => {
+    if (initialUploadMode) return;
+    try {
+      if (window.sessionStorage.getItem('pfd_gallery_upload_success') === '1') {
+        window.sessionStorage.removeItem('pfd_gallery_upload_success');
+        setUploadSuccess(
+          isEn
+            ? 'Your media passed safety checks and has been published to the PRIZE Community Gallery!'
+            : 'สื่อของคุณผ่านการตรวจสอบความปลอดภัยและเผยแพร่ลงในคลังภาพ PRIZE เรียบร้อยแล้ว'
+        );
+        window.setTimeout(() => setUploadSuccess(null), 5000);
+      }
+    } catch {
+      // Ignore sessionStorage error
+    }
+  }, [initialUploadMode, isEn]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  const toggleTag = (tag: string) => {
+    setSelectedTags((prev) => {
+      if (prev.includes(tag)) {
+        return prev.length > 1 ? prev.filter((t) => t !== tag) : prev;
+      }
+      if (prev.length >= 8) return prev;
+      return [...prev, tag];
+    });
+  };
+
+  const handleSelectFile = (file: File | null) => {
+    setUploadError(null);
+    if (!file) {
+      setUploadFile(null);
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(null);
+      setPreviewIsVideo(false);
+      return;
+    }
+
+    const allowedImageTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+    const allowedVideoTypes = ['video/mp4', 'video/webm'];
+    const isImage = allowedImageTypes.includes(file.type);
+    const isVideo = allowedVideoTypes.includes(file.type);
+
+    if (!isImage && !isVideo) {
+      setUploadError(
+        isEn
+          ? 'Only PNG, JPG, WEBP images or MP4, WEBM videos are supported.'
+          : 'รองรับเฉพาะไฟล์รูปภาพ (PNG, JPG, WEBP) และวิดีโอ (MP4, WEBM) เท่านั้น'
+      );
+      return;
+    }
+
+    if (isImage && file.size > 10 * 1024 * 1024) {
+      setUploadError(
+        isEn ? 'Image size must not exceed 10 MB.' : 'ขนาดไฟล์รูปภาพต้องไม่เกิน 10 MB'
+      );
+      return;
+    }
+    if (isVideo && file.size > 25 * 1024 * 1024) {
+      setUploadError(
+        isEn ? 'Video size must not exceed 25 MB.' : 'ขนาดไฟล์วิดีโอต้องไม่เกิน 25 MB'
+      );
+      return;
+    }
+
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setUploadFile(file);
+    setPreviewIsVideo(isVideo);
+    setPreviewUrl(URL.createObjectURL(file));
+  };
+
+  const resetUploadForm = () => {
+    setUploadFile(null);
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(null);
+    setPreviewIsVideo(false);
+    setUploadTitle('');
+    setUploadArtist('DICE');
+    setUploadCaption('');
+    setUploadCredit('');
+    setSelectedTags(['#DICE_SONRAY']);
+    setUploadError(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleFanUploadSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setUploadError(null);
+
+    if (!memberUser) {
+      setUploadError(
+        isEn
+          ? 'Please sign in as a verified PRIZE member before uploading.'
+          : 'กรุณาเข้าสู่ระบบยืนยันตัวตนสมาชิกพี่ไพรซ์ก่อนอัปโหลดสื่อ'
+      );
+      return;
+    }
+
+    if (!uploadFile) {
+      setUploadError(
+        isEn
+          ? 'Please select an image or video file.'
+          : 'กรุณาเลือกไฟล์รูปภาพหรือวิดีโอที่ต้องการแบ่งปัน'
+      );
+      return;
+    }
+    if (!uploadTitle.trim()) {
+      setUploadError(
+        isEn ? 'Please enter a title.' : 'กรุณากรอกชื่อรายการหรือเหตุการณ์'
+      );
+      return;
+    }
+
+    setIsUploading(true);
+    try {
+      const uploadHeaders: Record<string, string> = {
+        'Content-Type': uploadFile.type,
+        'x-file-name': encodeURIComponent(uploadFile.name),
+      };
+      if (memberToken) {
+        uploadHeaders.Authorization = `Bearer ${memberToken}`;
+      }
+
+      const uploadRes = await fetch('/api/gallery/upload', {
+        method: 'POST',
+        credentials: 'include',
+        headers: uploadHeaders,
+        body: uploadFile,
+      });
+
+      const uploadJson = (await uploadRes.json().catch(() => ({}))) as {
+        url?: string;
+        mediaKind?: 'image' | 'video';
+        message?: string;
+        error?: string;
+      };
+
+      if (!uploadRes.ok || !uploadJson.url) {
+        if (uploadRes.status === 401) {
+          openPortalModal('signin');
+        }
+        throw new Error(uploadJson.message || uploadJson.error || 'อัปโหลดไม่สำเร็จ');
+      }
+
+      const detectedKind: 'image' | 'video' =
+        uploadJson.mediaKind === 'video' || previewIsVideo ? 'video' : 'image';
+      const targetAlbumId = detectedKind === 'video' ? 'alb-video' : 'alb-image';
+      const targetAlbumTitle = detectedKind === 'video' ? 'Video' : 'Image';
+
+      const itemHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (memberToken) {
+        itemHeaders.Authorization = `Bearer ${memberToken}`;
+      }
+
+      const itemRes = await fetch('/api/gallery/items', {
+        method: 'POST',
+        credentials: 'include',
+        headers: itemHeaders,
+        body: JSON.stringify({
+          albumId: targetAlbumId,
+          albumTitle: targetAlbumTitle,
+          mediaKind: detectedKind,
+          title: uploadTitle.trim(),
+          caption: uploadCaption.trim(),
+          relatedArtist: uploadArtist,
+          tags: selectedTags,
+          image: uploadJson.url,
+          sourceCredit: uploadCredit.trim() || memberUser.displayName,
+        }),
+      });
+
+      const itemJson = (await itemRes.json().catch(() => ({}))) as {
+        item?: GalleryItem;
+        message?: string;
+        error?: string;
+      };
+
+      if (!itemRes.ok || !itemJson.item) {
+        if (itemRes.status === 401) {
+          openPortalModal('signin');
+        }
+        throw new Error(itemJson.message || itemJson.error || 'ไม่สามารถบันทึกรายการได้');
+      }
+
+      cmsStore.addFanGalleryItem(itemJson.item);
+      setActiveAlbumId(targetAlbumId);
+      setIsUploadOpen(false);
+      resetUploadForm();
+      if (initialUploadMode && onNavigate) {
+        try {
+          window.sessionStorage.setItem('pfd_gallery_upload_success', '1');
+        } catch {
+          // Ignore
+        }
+        onNavigate('/gallery');
+        return;
+      }
+      setUploadSuccess(
+        isEn
+          ? 'Your media passed safety checks and has been published to the PRIZE Community Gallery!'
+          : 'สื่อของคุณผ่านการตรวจสอบความปลอดภัยและเผยแพร่ลงในคลังภาพ PRIZE เรียบร้อยแล้ว'
+      );
+      window.setTimeout(() => setUploadSuccess(null), 5000);
+    } catch (err) {
+      setUploadError(
+        err instanceof Error
+          ? err.message
+          : isEn
+            ? 'Upload failed. Please try again.'
+            : 'อัปโหลดไม่สำเร็จ กรุณาลองใหม่อีกครั้ง'
+      );
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const openUploadExperience = () => {
+    setUploadError(null);
+    setShowMyArchiveGuest(false);
+    setMobileSidebarOpen(false);
+    if (onNavigate) {
+      onNavigate('/gallery/upload');
+      return;
+    }
+    setIsUploadOpen(true);
+  };
+
+  const openUploaderProfile = (itemOrKey: GalleryItem | string) => {
+    const key = typeof itemOrKey === 'string' ? itemOrKey : getUploaderKey(itemOrKey);
+    onSelectPhoto(null);
+    setShowMyArchiveGuest(false);
+    setMobileSidebarOpen(false);
+    setActiveUploaderKey(key);
+    if (onNavigate) {
+      onNavigate(`/gallery/uploader/${encodeURIComponent(key)}`);
+    }
+  };
+
+  const goToLoginWithReturn = (modePath: '/login' | '/signup' | '/forgot-password', returnTo: string) => {
+    try {
+      window.sessionStorage.setItem('pfd_login_return', returnTo);
+    } catch {
+      // Ignore storage error
+    }
+    setMobileSidebarOpen(false);
+    if (onNavigate) {
+      onNavigate(modePath);
+      return;
+    }
+    openPortalModal(modePath === '/signup' ? 'signup' : modePath === '/forgot-password' ? 'forgot' : 'signin');
+  };
+
+  const handleGoHomeInGallery = () => {
+    setActiveUploaderKey(null);
+    setShowMyArchiveGuest(false);
+    setGalleryViewMode('home');
+    setSearchQuery('');
+    setSelectedArtistOrTag('ALL');
+    setActiveAlbumId('alb-all');
+    setShuffleSeed((prev) => prev + Math.floor(Math.random() * 997) + 1);
+    setMobileSidebarOpen(false);
+    if (isFullPage && onNavigate) {
+      onNavigate('/gallery');
+    }
+  };
+
+  const handleOpenGallerySearch = () => {
+    setActiveUploaderKey(null);
+    setShowMyArchiveGuest(false);
+    setGalleryViewMode('search');
+    setMobileSidebarOpen(false);
+    if (initialUploadMode && onNavigate) {
+      onNavigate('/gallery');
+    }
+    window.setTimeout(() => searchInputRef.current?.focus(), 80);
+  };
+
+  const handleSaveMediaToDevice = async (photo: GalleryItem) => {
+    if (!photo.image || isDownloading) return;
+    setIsDownloading(true);
+    recordInterestForItem(photo, 4);
+    const kind = resolveGalleryMediaKind(photo);
+    const fallbackExt = kind === 'video' ? 'mp4' : 'jpg';
+    const rawExtMatch = photo.image.split('?')[0].match(/\.([a-z0-9]{2,5})$/i);
+    const ext = rawExtMatch ? rawExtMatch[1].toLowerCase() : fallbackExt;
+    const safeTitle = (photo.title || 'dice-gallery')
+      .replace(/[^\w\u0E00-\u0E7F-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48);
+    const filename = `${safeTitle || 'prize-for-dice'}.${ext}`;
+
+    const resolvedImageUrl = resolveAppAssetUrl(photo.image);
+    try {
+      const response = await fetch(resolvedImageUrl);
+      if (!response.ok) throw new Error('Fetch failed');
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+    } catch {
+      const link = document.createElement('a');
+      link.href = resolvedImageUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  const openMemberDashboard = () => {
+    setMobileSidebarOpen(false);
+    if (onNavigate) {
+      onNavigate('/dashboard');
+      return;
+    }
+    openPortalModal('dashboard');
+  };
+
+  // Shared Separated Hashtag Selector UI (Group/Official vs Individual Member Portraits)
+  const renderHashtagSelector = () => (
+    <div className="space-y-3">
+      <label className="inline-flex items-center gap-1 font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+        <Hash className="w-3.5 h-3.5 text-[#6D4AFF]" />
+        <span>
+          {isEn
+            ? 'Select Group & Individual Member Tags (up to 8)'
+            : 'เลือกแท็กวง / ยูนิต และแท็กศิลปินแต่ละคน (สูงสุด 8 แท็ก)'}
+        </span>
+      </label>
+
+      <div className="rounded-xl bg-[#F7F7FA] dark:bg-[#1A162B] border border-[#E6E3EF] dark:border-[#282438] p-3 space-y-3">
+        {/* Group & Official Tags */}
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-semibold text-[#6D4AFF] dark:text-[#B9A7FF]">
+            {isEn ? 'Group & Official Units (DICE / DICERED / DICEBLUE)' : 'แท็กวง & ยูนิต (DICE / DICERED / DICEBLUE)'}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {OFFICIAL_DICE_TAGS.map((tag) => {
+              const active = selectedTags.includes(tag);
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => toggleTag(tag)}
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
+                    active
+                      ? 'bg-[#6D4AFF]/90 text-white shadow-xs'
+                      : 'bg-[#F4F0FF]/80 dark:bg-[#231C3E]/75 text-[#4930A8] dark:text-[#D5C9FF] border border-[#DFD6FF]/80 dark:border-[#392E63] hover:bg-[#EAE3FF] dark:hover:bg-[#2E2552]'
+                  }`}
+                >
+                  {active && <Check className="w-3 h-3" />}
+                  <span>{tag}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Individual Member Tags with Circular Portraits */}
+        <div className="space-y-1.5 pt-2 border-t border-[#E6E3EF] dark:border-[#282438]">
+          <p className="text-[11px] font-semibold text-[#6D4AFF] dark:text-[#B9A7FF]">
+            {isEn ? 'Individual Members (Select Artist Tags)' : 'แท็กศิลปินแต่ละคน (เลือกเมมเบอร์)'}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {MEMBER_TAG_CHIPS.map((member) => {
+              const active = selectedTags.includes(member.hashtag);
+              return (
+                <button
+                  key={member.id}
+                  type="button"
+                  onClick={() => toggleTag(member.hashtag)}
+                  className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#6D4AFF] text-white'
+                      : 'bg-white dark:bg-[#15131E] text-[#454156] dark:text-[#C5C1D6] border border-[#E6E3EF] dark:border-[#282438] hover:border-[#6D4AFF]'
+                  }`}
+                >
+                  {member.photo ? (
+                    <img
+                      src={resolveAppAssetUrl(member.photo)}
+                      alt={member.shortName}
+                      className="w-5 h-5 rounded-full object-cover object-top shrink-0"
+                    />
+                  ) : (
+                    <span className="w-5 h-5 rounded-full bg-[#6D4AFF]/20 text-[9px] font-bold inline-flex items-center justify-center shrink-0">
+                      {member.shortName.charAt(0)}
+                    </span>
+                  )}
+                  <span>{member.hashtag}</span>
+                  {active && <Check className="w-3 h-3 shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // Moderation & verification notice banner shown on upload form & active upload
+  const renderModerationNotice = () => (
+    <div className="rounded-xl border border-amber-300/80 dark:border-amber-700/60 bg-amber-50/85 dark:bg-amber-950/35 px-3.5 py-2.5 flex items-start gap-2.5 text-[11px] text-amber-900 dark:text-amber-200">
+      <ShieldCheck className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+      <div className="space-y-0.5 leading-relaxed">
+        <p className="font-bold">
+          {isEn
+            ? 'This may take a moment — our system is verifying your media.'
+            : 'อาจใช้เวลาสักครู่ ระบบกำลังตรวจสอบสื่อของคุณ'}
+        </p>
+        <p className="opacity-90">
+          {isEn
+            ? 'Files are automatically sorted into Image or Video and screened against spam, duplicates, and inappropriate content before publishing.'
+            : 'ระบบคัดแยก Image / Video อัตโนมัติ พร้อมตรวจสอบสแปม ไฟล์ซ้ำ และความเหมาะสมของสื่อก่อนเผยแพร่จริง'}
+        </p>
+      </div>
+    </div>
+  );
+
+  // Standalone Upload Page Content (reused cleanly inside standalone sidebar shell)
+  const renderUploadScreenContent = () => (
+    <div className="max-w-3xl mx-auto py-4 sm:py-6 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigate?.('/gallery')}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#EFEAFF]/75 dark:bg-[#261E42]/75 backdrop-blur-md border border-[#DFD6FF]/75 dark:border-[#3A2F63] text-xs font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E5DCFF] transition-colors cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{isEn ? 'Back to DICE Gallery' : 'กลับสู่คลังสื่อ DICE'}</span>
+        </button>
+
+        {memberUser && (
+          <button
+            type="button"
+            onClick={openMemberDashboard}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#DFD6FF]/80 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#261E42]/80 backdrop-blur-md text-xs font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:border-[#6D4AFF] cursor-pointer"
+          >
+            <LayoutDashboard className="w-3.5 h-3.5" />
+            <span>{isEn ? 'My Dashboard' : 'แดชบอร์ดของฉัน'}</span>
+          </button>
+        )}
+      </div>
+
+      <div className="rounded-3xl bg-white/78 dark:bg-[#15131E]/78 backdrop-blur-xl border border-white/70 dark:border-[#2D2744]/80 shadow-[0_24px_60px_-28px_rgba(109,74,255,0.22)] overflow-hidden">
+        <div className="px-6 py-5 border-b border-[#E6E3EF]/70 dark:border-[#282438]/80 space-y-1">
+          <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-[#6D4AFF] dark:text-[#B9A7FF]">
+            <Camera className="w-4 h-4" />
+            <span>PRIZE COMMUNITY GALLERY UPLOAD</span>
+          </p>
+          <h1 className="text-xl sm:text-2xl font-bold text-[#22212A] dark:text-[#F4F3F8]">
+            {!memberUser
+              ? isEn
+                ? 'Verify PRIZE Account to Upload Media'
+                : 'ยืนยันตัวตน พี่ไพรซ์ ก่อนเพิ่มสื่อเข้าคลัง'
+              : isEn
+                ? 'Share DICE Image or Video'
+                : 'แบ่งปันรูปภาพและวิดีโอ DICE'}
+          </h1>
+        </div>
+
+        {!memberUser ? (
+          <div className="p-6 sm:p-8 space-y-5 text-xs">
+            <div className="rounded-2xl border border-[#DFD6FF]/80 dark:border-[#392E63] bg-[#F4F0FF]/80 dark:bg-[#1E1736]/80 p-5 flex items-start gap-3.5 text-[#4930A8] dark:text-[#D5C9FF]">
+              <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5 text-[#6D4AFF]" />
+              <div className="space-y-1.5 leading-relaxed">
+                <p className="font-bold text-sm">
+                  {isEn
+                    ? 'PRIZE Account Verification & Safety Screening'
+                    : 'ระบบยืนยันตัวตนสมาชิก พี่ไพรซ์ & ตรวจคัดกรองความปลอดภัย'}
+                </p>
+                <p className="text-xs opacity-90">
+                  {isEn
+                    ? 'Sign in with Email, Google, or X before sharing photos or videos. Automated screening blocks spam, duplicate files, and explicit content.'
+                    : 'กรุณาเข้าสู่ระบบหรือสมัครสมาชิกบัญชี พี่ไพรซ์ (รองรับอีเมล, Google และ X) ก่อนอัปโหลดรูปภาพหรือวิดีโอ ระบบจะคัดกรองสแปม ไฟล์ซ้ำ และภาพอนาจารอัตโนมัติ'}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => goToLoginWithReturn('/login', '/gallery/upload')}
+                className="inline-flex items-center justify-center gap-2 py-3 px-5 rounded-full bg-[#6D4AFF]/88 hover:bg-[#5B35F0] text-white font-semibold shadow-[0_12px_26px_-10px_rgba(109,74,255,0.65)] backdrop-blur-md transition-all cursor-pointer"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>{isEn ? 'Sign In (Email / Google / X)' : 'เข้าสู่ระบบ (Email / Google / X)'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => goToLoginWithReturn('/signup', '/gallery/upload')}
+                className="inline-flex items-center justify-center gap-2 py-3 px-5 rounded-full border border-[#DFD6FF]/80 dark:border-[#392E63] bg-[#EFEAFF]/78 dark:bg-[#261E42]/78 hover:bg-[#E4DBFF] dark:hover:bg-[#312755] text-[#4930A8] dark:text-[#EFEAFF] font-semibold backdrop-blur-md transition-all cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4 text-[#6D4AFF] dark:text-[#C5B6FF]" />
+                <span>{isEn ? 'Create PRIZE Account' : 'สมัครสมาชิกพี่ไพรซ์ใหม่'}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center justify-end pt-2 border-t border-[#ECE9F4]/70 dark:border-[#262236]">
+              <button
+                type="button"
+                onClick={() => onNavigate?.('/gallery')}
+                className="px-4 py-2 rounded-full bg-[#EFEAFF]/75 dark:bg-[#241D3D]/75 border border-[#DFD6FF]/75 dark:border-[#382D60] text-[#4930A8] dark:text-[#D5C9FF] font-semibold cursor-pointer"
+              >
+                {isEn ? 'Back to Gallery' : 'กลับคลังสื่อ'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleFanUploadSubmit} className="p-6 sm:p-8 space-y-5 text-xs">
+            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-4 py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0 text-emerald-800 dark:text-emerald-200">
+                <UserCheck className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <div className="min-w-0">
+                  <p className="font-bold truncate">{memberUser.displayName}</p>
+                  <p className="text-[11px] opacity-80 truncate">{memberUser.email}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={openMemberDashboard}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-emerald-300 dark:border-emerald-700 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 cursor-pointer shrink-0"
+              >
+                <span>{isEn ? 'Manage My Posts' : 'จัดการโพสต์ / บัญชี'}</span>
+              </button>
+            </div>
+
+            {renderModerationNotice()}
+
+            <div>
+              <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
+                {isEn
+                  ? 'Select Image (PNG/JPG/WEBP ≤ 10MB) or Video (MP4/WEBM ≤ 25MB) *'
+                  : 'เลือกไฟล์รูปภาพ (PNG/JPG/WEBP ≤ 10MB) หรือ วิดีโอ (MP4/WEBM ≤ 25MB) *'}
+              </label>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+                onChange={(e) => handleSelectFile(e.target.files?.[0] ?? null)}
+                className="hidden"
+              />
+              {previewUrl ? (
+                <div className="relative rounded-2xl overflow-hidden border border-[#E6E3EF] dark:border-[#282438] bg-[#0D0C12] aspect-video">
+                  {previewIsVideo ? (
+                    <video
+                      src={previewUrl}
+                      controls
+                      playsInline
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <img
+                      src={previewUrl}
+                      alt="Preview"
+                      className="w-full h-full object-contain"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="absolute top-3 right-3 px-3.5 py-1.5 rounded-xl bg-black/75 text-white text-xs font-semibold hover:bg-black cursor-pointer"
+                  >
+                    {isEn ? 'Change File' : 'เปลี่ยนไฟล์'}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full py-10 px-4 rounded-2xl border-2 border-dashed border-[#D6D1E6] dark:border-[#302B45] hover:border-[#6D4AFF] bg-[#F8F5FF]/60 dark:bg-[#1A162B]/60 flex flex-col items-center justify-center gap-2.5 text-[#777584] dark:text-[#A19DB2] transition-colors cursor-pointer"
+                >
+                  <Upload className="w-7 h-7 text-[#6D4AFF]" />
+                  <span className="font-semibold text-sm text-[#22212A] dark:text-[#F4F3F8]">
+                    {isEn
+                      ? 'Click to select an image or video from your device'
+                      : 'กดเพื่อเลือกรูปภาพหรือวิดีโอจากเครื่องของคุณ'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
+                  {isEn ? 'Title / Moment *' : 'ชื่อภาพ / เหตุการณ์ *'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={uploadTitle}
+                  onChange={(e) => setUploadTitle(e.target.value)}
+                  placeholder={
+                    isEn ? 'e.g. DICE Soundcheck Moment' : 'เช่น บรรยากาศงาน DICE Event'
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7FA] dark:bg-[#1E1933] border border-[#E6E3EF] dark:border-[#282438] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
+                  {isEn ? 'Member / Group' : 'ศิลปิน / เมมเบอร์'}
+                </label>
+                <select
+                  value={uploadArtist}
+                  onChange={(e) => setUploadArtist(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7FA] dark:bg-[#1E1933] border border-[#E6E3EF] dark:border-[#282438] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
+                >
+                  {ARTIST_OPTIONS.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
+                {isEn ? 'Credit / Your Handle' : 'เครดิตผู้ถ่าย / ชื่อของคุณ'}
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={uploadCredit}
+                onChange={(e) => setUploadCredit(e.target.value)}
+                placeholder={memberUser.displayName}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7FA] dark:bg-[#1E1933] border border-[#E6E3EF] dark:border-[#282438] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
+              />
+            </div>
+
+            {renderHashtagSelector()}
+
+            <div>
+              <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
+                {isEn ? 'Caption / Story' : 'คำบรรยายเพิ่มเติม'}
+              </label>
+              <textarea
+                rows={3}
+                maxLength={280}
+                value={uploadCaption}
+                onChange={(e) => setUploadCaption(e.target.value)}
+                placeholder={
+                  isEn
+                    ? 'Share a short memory about this moment...'
+                    : 'เล่าความประทับใจสั้น ๆ เกี่ยวกับภาพหรือวิดีโอนี้...'
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7FA] dark:bg-[#1E1933] border border-[#E6E3EF] dark:border-[#282438] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
+              />
+            </div>
+
+            {isUploading && (
+              <div className="rounded-xl border border-[#6D4AFF]/40 bg-[#F4F1FF] dark:bg-[#221B3D] px-4 py-3 flex items-center gap-2.5 text-[#4930A8] dark:text-[#D5C9FF] font-semibold">
+                <Loader2 className="w-4 h-4 animate-spin shrink-0 text-[#6D4AFF]" />
+                <span>
+                  {isEn
+                    ? 'This may take a moment — our system is verifying your media...'
+                    : 'อาจใช้เวลาสักครู่ ระบบกำลังตรวจสอบสื่อของคุณ...'}
+                </span>
+              </div>
+            )}
+
+            {uploadError && (
+              <p className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-rose-600 dark:text-rose-300 font-medium">
+                {uploadError}
+              </p>
+            )}
+
+            <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-[#EFEBF7]/80 dark:border-[#242034]">
+              <button
+                type="button"
+                disabled={isUploading}
+                onClick={() => onNavigate?.('/gallery')}
+                className="px-5 py-2.5 rounded-full bg-[#EFEAFF]/75 dark:bg-[#261E42]/75 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] font-semibold cursor-pointer"
+              >
+                {isEn ? 'Cancel' : 'ยกเลิก'}
+              </button>
+              <button
+                type="submit"
+                disabled={isUploading}
+                className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] disabled:opacity-60 text-white font-semibold shadow-[0_12px_26px_-10px_rgba(109,74,255,0.6)] cursor-pointer"
+              >
+                {isUploading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>{isEn ? 'Verifying media...' : 'อาจใช้เวลาสักครู่ ระบบกำลังตรวจสอบสื่อ...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4" />
+                    <span>{isEn ? 'Publish Media' : 'เผยแพร่ลงคลังสื่อ'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+
+  // Masonry card component used inside both main Gallery & Uploader Profile
+  const renderMasonryGrid = () => {
+    if (filteredItems.length === 0) {
+      return (
+        <div className="rounded-3xl border border-dashed border-[#DFD6FF]/80 dark:border-[#342A5B] bg-white/75 dark:bg-[#15131E]/75 backdrop-blur-xl p-12 text-center space-y-3">
+          <Camera className="w-8 h-8 mx-auto text-[#6D4AFF]" />
+          <p className="text-sm font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+            {isEn ? 'No matching images or videos yet' : 'ยังไม่มีสื่อที่ตรงกับตัวกรองในขณะนี้'}
+          </p>
+          <p className="text-xs text-[#777584] dark:text-[#A19DB2]">
+            {isEn
+              ? 'Try another member tag, reset your filter, or upload your own DICE moment!'
+              : 'ลองสลับแท็กเมมเบอร์ รีเซ็ตตัวกรอง หรืออัปโหลดภาพและวิดีโอของ DICE เพิ่มเติมได้เลย'}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {(searchQuery || selectedArtistOrTag !== 'ALL' || activeAlbumId !== 'alb-all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSelectedArtistOrTag('ALL');
+                  setActiveAlbumId('alb-all');
+                }}
+                className="px-4 py-2 rounded-full border border-[#DFD6FF]/80 dark:border-[#382D60] bg-[#EFEAFF]/75 dark:bg-[#261E42]/75 text-xs font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF] cursor-pointer"
+              >
+                {isEn ? 'Reset Filters' : 'ล้างตัวกรอง'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openUploadExperience}
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-sm cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Upload Image / Video' : 'เพิ่มรูปภาพ / วิดีโอ'}</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="columns-1 sm:columns-2 md:columns-3 xl:columns-4 2xl:columns-5 gap-4 space-y-4">
+        {filteredItems.map((photo, idx) => {
+          const kind = resolveGalleryMediaKind(photo);
+          const uploaderName = getUploaderDisplayName(photo);
+          const displayTags =
+            photo.tags && photo.tags.length > 0 ? photo.tags.slice(0, 2) : ['#DICE_SONRAY'];
+
+          return (
+            <motion.figure
+              key={`${photo.id}-${shuffleSeed}`}
+              initial={{ opacity: 0, y: 14, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{
+                duration: 0.28,
+                delay: Math.min(idx, 12) * 0.025,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+              whileHover={{ y: -4 }}
+              onClick={() => onSelectPhoto(photo)}
+              className="break-inside-avoid group rounded-3xl overflow-hidden bg-white/76 dark:bg-[#15131E]/76 backdrop-blur-md border border-white/70 dark:border-[#2C2642]/80 hover:border-[#6D4AFF]/70 shadow-[0_14px_34px_-18px_rgba(34,33,42,0.16)] hover:shadow-[0_20px_44px_-16px_rgba(109,74,255,0.3)] transition-all cursor-pointer flex flex-col"
+            >
+              <div className="relative w-full overflow-hidden bg-[#161224]">
+                {photo.image && (
+                  <SmartMedia
+                    src={photo.image}
+                    alt={photo.title}
+                    className={`w-full object-cover object-center group-hover:scale-[1.04] transition-transform duration-300 ${
+                      photo.aspectClass === 'tall'
+                        ? 'aspect-[3/4]'
+                        : photo.aspectClass === 'wide'
+                          ? 'aspect-[16/10]'
+                          : 'aspect-square'
+                    }`}
+                  />
+                )}
+                <div
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/15"
+                  aria-hidden="true"
+                />
+
+                {/* Top Left Kind Badge */}
+                <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-semibold backdrop-blur-xs">
+                    {kind === 'video' ? (
+                      <Film className="w-3 h-3 text-sky-300" />
+                    ) : (
+                      <ImageIcon className="w-3 h-3 text-amber-300" />
+                    )}
+                    <span>{kind === 'video' ? 'Video' : 'Image'}</span>
+                  </span>
+                </div>
+
+                {/* Hover Maximize */}
+                <div className="absolute top-2.5 right-2.5 w-7 h-7 rounded-lg bg-black/50 backdrop-blur-xs text-white inline-flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </div>
+
+                {/* Bottom Right Tag Badge */}
+                <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1">
+                  <span className="px-2 py-0.5 rounded-md bg-black/65 backdrop-blur-xs text-white text-[10px] font-semibold">
+                    {photo.relatedArtist}
+                  </span>
+                </div>
+              </div>
+
+              <figcaption className="p-3 space-y-2">
+                <h3 className="text-[13px] font-bold text-[#22212A] dark:text-[#F4F3F8] leading-snug line-clamp-2 group-hover:text-[#6D4AFF] dark:group-hover:text-[#B9A7FF] transition-colors">
+                  {photo.title}
+                </h3>
+
+                <div className="flex items-center justify-between gap-2">
+                  {/* Clickable Uploader Profile Link */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openUploaderProfile(photo);
+                    }}
+                    className="inline-flex items-center gap-1.5 min-w-0 text-[11px] font-medium text-[#676378] dark:text-[#A8A3BD] hover:text-[#6D4AFF] dark:hover:text-[#C5B6FF] cursor-pointer text-left"
+                    title={isEn ? `View profile of ${uploaderName}` : `ดูคลังรูปภาพของ ${uploaderName}`}
+                  >
+                    <span className="w-4 h-4 rounded-full bg-[#6D4AFF]/15 text-[#6D4AFF] dark:text-[#C5B6FF] text-[9px] font-bold inline-flex items-center justify-center shrink-0">
+                      {uploaderName.charAt(0).toUpperCase()}
+                    </span>
+                    <span className="truncate underline-offset-2 hover:underline">{uploaderName}</span>
+                  </button>
+
+                  <span className="text-[10px] text-[#8E89A3] tabular-nums shrink-0">{photo.date}</span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-[#F2EFF8] dark:border-[#242034]">
+                  {displayTags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#F6F4FF] dark:bg-[#211B38] text-[#5B3DF5] dark:text-[#C5B6FF]"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              </figcaption>
+            </motion.figure>
+          );
+        })}
+      </div>
+    );
+  };
+
+  // Lightbox + Upload Fallback Modal (shared across standalone & embedded modes)
+  const renderModals = () => (
+    <>
+      {isUploadOpen && (
+        <ModalPortal isLocked={isUploadOpen}>
+          <div
+            className="fixed inset-0 z-[120] bg-[#0D0C12]/70 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => !isUploading && setIsUploadOpen(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-label={isEn ? 'Community Media Upload' : 'อัปโหลดสื่อเข้าสู่คลัง'}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] shadow-2xl overflow-hidden"
+            >
+              <div className="px-6 py-4 border-b border-[#E6E3EF] dark:border-[#282438] flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2">
+                  <Camera className="w-4 h-4 text-[#6D4AFF]" />
+                  <h2 className="text-base font-bold text-[#22212A] dark:text-[#F4F3F8]">
+                    {!memberUser
+                      ? isEn
+                        ? 'PRIZE Member Verification'
+                        : 'ยืนยันตัวตนพี่ไพรซ์ก่อนเพิ่มสื่อ'
+                      : isEn
+                        ? 'Share Artist Media (Image & Video)'
+                        : 'อัปโหลดรูปภาพและวิดีโอศิลปิน'}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  disabled={isUploading}
+                  onClick={() => setIsUploadOpen(false)}
+                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#777584] hover:text-[#22212A] dark:hover:text-[#F4F3F8] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {!memberUser ? (
+                <div className="p-6 space-y-5 overflow-y-auto text-xs">
+                  <div className="rounded-xl border border-[#E0D9FF] dark:border-[#342A5B] bg-[#F8F5FF] dark:bg-[#1D1733] p-4 flex items-start gap-3 text-[#4930A8] dark:text-[#D5C9FF]">
+                    <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5 text-[#6D4AFF]" />
+                    <div className="space-y-1 leading-relaxed">
+                      <p className="font-bold text-sm">
+                        {isEn
+                          ? 'PRIZE Account Verification & Safety Screening'
+                          : 'ระบบยืนยันตัวตนบัญชีพี่ไพรซ์ & คัดกรองความปลอดภัย'}
+                      </p>
+                      <p className="text-[11px] opacity-90">
+                        {isEn
+                          ? 'Sign in with Email, Google, or X before uploading images or videos. Automated screening protects the gallery from spam and inappropriate content.'
+                          : 'กรุณาเข้าสู่ระบบหรือสมัครสมาชิกบัญชีพี่ไพรซ์ (รองรับอีเมล, Google และ X รวมถึงปุ่มลืมรหัสผ่าน) ก่อนแบ่งปันรูปภาพและวิดีโอ เพื่อป้องกันสแปมและเนื้อหาไม่เหมาะสม'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsUploadOpen(false);
+                        goToLoginWithReturn('/login', '/gallery/upload');
+                      }}
+                      className="inline-flex items-center justify-center gap-2 py-3 px-4 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white font-semibold transition-all cursor-pointer"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>{isEn ? 'Sign In (Email / Google / X)' : 'เข้าสู่ระบบ (Email / Google / X)'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsUploadOpen(false);
+                        goToLoginWithReturn('/signup', '/gallery/upload');
+                      }}
+                      className="inline-flex items-center justify-center gap-2 py-3 px-4 rounded-full border border-[#DFD6FF]/80 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#261E42]/80 hover:bg-[#E4DBFF] text-[#4930A8] dark:text-[#EFEAFF] font-semibold transition-all cursor-pointer"
+                    >
+                      <UserPlus className="w-4 h-4 text-[#6D4AFF] dark:text-[#C5B6FF]" />
+                      <span>{isEn ? 'Create PRIZE Account' : 'สมัครสมาชิกพี่ไพรซ์ใหม่'}</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-end pt-2 border-t border-[#ECE9F4] dark:border-[#262236]">
+                    <button
+                      type="button"
+                      onClick={() => setIsUploadOpen(false)}
+                      className="px-4 py-2 rounded-full bg-[#EFEAFF]/75 dark:bg-[#261E42]/75 border border-[#DFD6FF]/75 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] font-semibold cursor-pointer"
+                    >
+                      {isEn ? 'Cancel' : 'ปิดหน้าต่าง'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleFanUploadSubmit} className="p-6 space-y-4 overflow-y-auto text-xs">
+                  {renderModerationNotice()}
+
+                  <div>
+                    <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
+                      {isEn
+                        ? 'Select Image (PNG/JPG/WEBP ≤ 10MB) or Video (MP4/WEBM ≤ 25MB) *'
+                        : 'เลือกไฟล์รูปภาพ (PNG/JPG/WEBP ≤ 10MB) หรือ วิดีโอ (MP4/WEBM ≤ 25MB) *'}
+                    </label>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+                      onChange={(e) => handleSelectFile(e.target.files?.[0] ?? null)}
+                      className="hidden"
+                    />
+                    {previewUrl ? (
+                      <div className="relative rounded-xl overflow-hidden border border-[#E6E3EF] dark:border-[#282438] bg-[#0D0C12] aspect-video">
+                        {previewIsVideo ? (
+                          <video src={previewUrl} controls playsInline className="w-full h-full object-contain" />
+                        ) : (
+                          <img src={previewUrl} alt="Preview" className="w-full h-full object-contain" />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="absolute top-2.5 right-2.5 px-3 py-1.5 rounded-lg bg-black/75 text-white text-[11px] font-semibold hover:bg-black cursor-pointer"
+                        >
+                          {isEn ? 'Change File' : 'เปลี่ยนไฟล์'}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="w-full py-7 px-4 rounded-xl border-2 border-dashed border-[#D6D1E6] dark:border-[#302B45] hover:border-[#6D4AFF] bg-[#F8F5FF]/60 dark:bg-[#1A162B]/60 flex flex-col items-center justify-center gap-2 text-[#777584] dark:text-[#A19DB2] transition-colors cursor-pointer"
+                      >
+                        <Upload className="w-6 h-6 text-[#6D4AFF]" />
+                        <span className="font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+                          {isEn
+                            ? 'Click to select an image or video from your device'
+                            : 'กดเพื่อเลือกรูปภาพหรือวิดีโอจากเครื่องของคุณ'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1">
+                        {isEn ? 'Title / Moment *' : 'ชื่อภาพ / เหตุการณ์ *'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={120}
+                        value={uploadTitle}
+                        onChange={(e) => setUploadTitle(e.target.value)}
+                        placeholder={isEn ? 'e.g. DICE Soundcheck Moment' : 'เช่น บรรยากาศงาน DICE Event'}
+                        className="w-full px-3 py-2 rounded-xl bg-[#F7F7FA] dark:bg-[#1E1933] border border-[#E6E3EF] dark:border-[#282438] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1">
+                        {isEn ? 'Member / Group' : 'ศิลปิน / เมมเบอร์'}
+                      </label>
+                      <select
+                        value={uploadArtist}
+                        onChange={(e) => setUploadArtist(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl bg-[#F7F7FA] dark:bg-[#1E1933] border border-[#E6E3EF] dark:border-[#282438] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
+                      >
+                        {ARTIST_OPTIONS.map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {renderHashtagSelector()}
+
+                  {uploadError && (
+                    <p className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3 py-2 text-rose-600 dark:text-rose-300 font-medium">
+                      {uploadError}
+                    </p>
+                  )}
+
+                  <div className="pt-2 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={isUploading}
+                      onClick={() => setIsUploadOpen(false)}
+                      className="px-4 py-2 rounded-xl border border-[#E6E3EF] dark:border-[#282438] text-[#777584] dark:text-[#A19DB2] font-semibold cursor-pointer"
+                    >
+                      {isEn ? 'Cancel' : 'ยกเลิก'}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isUploading}
+                      className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#6D4AFF] hover:bg-[#4930A8] disabled:opacity-60 text-white font-semibold cursor-pointer"
+                    >
+                      {isUploading ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>{isEn ? 'Verifying...' : 'อาจใช้เวลาสักครู่ ระบบกำลังตรวจสอบสื่อ...'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{isEn ? 'Publish Media' : 'เผยแพร่ลงคลังสื่อ'}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* Scrollable Lightbox Viewer with Save/Download, Clickable Uploader Profile & Interest-Based Recommended Feed */}
+      <AnimatePresence>
+        {selectedPhoto && (
+          <ModalPortal isLocked={Boolean(selectedPhoto)}>
+            <motion.div
+              ref={lightboxScrollRef}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="fixed inset-0 z-[120] bg-[#0D0C12]/95 backdrop-blur-md overflow-y-auto"
+              onClick={() => onSelectPhoto(null)}
+              role="dialog"
+              aria-modal="true"
+              aria-label={selectedPhoto.title}
+            >
+              {/* Sticky Top Action Bar */}
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="sticky top-0 z-20 bg-[#0D0C12]/88 backdrop-blur-md border-b border-white/10 px-4 sm:px-6 py-3.5"
+              >
+                <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 text-white">
+                  <div className="text-xs text-white/75 flex items-center gap-2 min-w-0">
+                    <span className="text-[#B9A7FF] font-semibold shrink-0">
+                      {resolveGalleryMediaKind(selectedPhoto) === 'video' ? 'Video' : 'Image'}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums shrink-0">{selectedPhoto.date}</span>
+                    {selectedPhoto.exifMeta && (
+                      <>
+                        <span aria-hidden="true" className="hidden sm:inline">·</span>
+                        <span className="hidden sm:inline truncate">{selectedPhoto.exifMeta}</span>
+                      </>
+                    )}
+                    {selectedPhoto.isFanUpload && (
+                      <span className="px-2 py-0.5 rounded-md bg-[#6D4AFF] text-white text-[10px] font-semibold shrink-0">
+                        PRIZE Share
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {selectedPhoto.image && (
+                      <button
+                        type="button"
+                        disabled={isDownloading}
+                        onClick={() => void handleSaveMediaToDevice(selectedPhoto)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#6D4AFF]/88 hover:bg-[#5734E6] disabled:opacity-60 text-white text-xs font-semibold shadow-sm backdrop-blur-md transition-colors cursor-pointer"
+                      >
+                        {isDownloading ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Download className="w-4 h-4" />
+                        )}
+                        <span>{isEn ? 'Save to Device' : 'บันทึกลงอุปกรณ์'}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => onSelectPhoto(null)}
+                      aria-label={isEn ? 'Close lightbox' : 'ปิด Lightbox'}
+                      className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md text-white inline-flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Active Media Showcase + Metadata */}
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-14 space-y-10">
+                <motion.div
+                  key={selectedPhoto.id}
+                  initial={{ opacity: 0, y: 12, scale: 0.985 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="space-y-5"
+                >
+                  <div className="relative max-w-5xl w-full mx-auto flex items-center justify-center gap-3 sm:gap-5">
+                    {filteredItems.length > 1 && currentIndex >= 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const prevIdx =
+                            (currentIndex - 1 + filteredItems.length) % filteredItems.length;
+                          onSelectPhoto(filteredItems[prevIdx]);
+                        }}
+                        aria-label={isEn ? 'Previous item' : 'รายการก่อนหน้า'}
+                        className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                      >
+                        <ChevronLeft className="w-5 h-5" />
+                      </button>
+                    )}
+
+                    <div className="max-h-[78vh] overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
+                      {selectedPhoto.image &&
+                        (resolveGalleryMediaKind(selectedPhoto) === 'video' ? (
+                          <video
+                            src={resolveAppAssetUrl(selectedPhoto.image)}
+                            controls
+                            autoPlay
+                            playsInline
+                            className="max-h-[78vh] w-auto object-contain mx-auto"
+                          />
+                        ) : (
+                          <SmartMedia
+                            src={selectedPhoto.image}
+                            alt={selectedPhoto.title}
+                            className="max-h-[78vh] w-auto object-contain mx-auto"
+                          />
+                        ))}
+                    </div>
+
+                    {filteredItems.length > 1 && currentIndex >= 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextIdx = (currentIndex + 1) % filteredItems.length;
+                          onSelectPhoto(filteredItems[nextIdx]);
+                        }}
+                        aria-label={isEn ? 'Next item' : 'รายการถัดไป'}
+                        className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                      >
+                        <ChevronRight className="w-5 h-5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Minimal Subtle Action Strip Below Enlarged Media */}
+                  <div className="max-w-3xl w-full mx-auto flex flex-wrap items-center justify-center gap-2 text-xs text-white/80">
+                    <span className="font-semibold text-white">{selectedPhoto.title}</span>
+                    <span aria-hidden="true" className="text-white/40">·</span>
+                    <button
+                      type="button"
+                      onClick={() => openUploaderProfile(selectedPhoto)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[#D5C9FF] hover:text-white font-semibold transition-colors cursor-pointer"
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>{getUploaderDisplayName(selectedPhoto)}</span>
+                    </button>
+                  </div>
+                </motion.div>
+
+                {/* Scroll Down Discovery Cue + Interest-Based Recommended Feed */}
+                {recommendedItems.length > 0 && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="pt-8 border-t border-white/12 space-y-5"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 text-white">
+                      <div className="space-y-1">
+                        <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-[#B9A7FF] uppercase">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>
+                            {isEn
+                              ? 'Picked From Your Interests'
+                              : 'คัดสรรจากความสนใจของคุณ'}
+                          </span>
+                        </p>
+                        <h4 className="text-base sm:text-lg font-bold">
+                          {isEn
+                            ? 'More DICE Photos & Videos You Might Like'
+                            : 'สื่อแนะนำเพิ่มเติมที่ตรงกับความสนใจของคุณ'}
+                        </h4>
+                      </div>
+
+                      <div className="inline-flex items-center gap-1.5 text-xs text-white/60">
+                        <ChevronDown className="w-4 h-4 animate-bounce text-[#B9A7FF]" />
+                        <span>
+                          {isEn
+                            ? 'Click any card to explore'
+                            : 'กดที่การ์ดเพื่อเปิดดูต่อทันที'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="columns-2 sm:columns-3 md:columns-4 lg:columns-5 gap-3.5 space-y-3.5">
+                      {recommendedItems.map((rec, rIdx) => {
+                        const recKind = resolveGalleryMediaKind(rec);
+                        const recUploader = getUploaderDisplayName(rec);
+                        return (
+                          <motion.div
+                            key={rec.id}
+                            initial={{ opacity: 0, y: 12 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{
+                              duration: 0.25,
+                              delay: Math.min(rIdx, 10) * 0.025,
+                            }}
+                            whileHover={{ y: -3 }}
+                            onClick={() => onSelectPhoto(rec)}
+                            className="break-inside-avoid group rounded-2xl overflow-hidden bg-[#181523] border border-white/10 hover:border-[#6D4AFF]/80 cursor-pointer transition-colors"
+                          >
+                            <div className="relative overflow-hidden bg-black">
+                              {rec.image && (
+                                <SmartMedia
+                                  src={rec.image}
+                                  alt={rec.title}
+                                  className={`w-full object-cover object-center group-hover:scale-[1.04] transition-transform duration-300 ${
+                                    rec.aspectClass === 'tall'
+                                      ? 'aspect-[3/4]'
+                                      : rec.aspectClass === 'wide'
+                                        ? 'aspect-[16/10]'
+                                        : 'aspect-square'
+                                  }`}
+                                />
+                              )}
+                              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/15" />
+                              <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-semibold">
+                                {recKind === 'video' ? (
+                                  <Film className="w-2.5 h-2.5 text-sky-300" />
+                                ) : (
+                                  <ImageIcon className="w-2.5 h-2.5 text-amber-300" />
+                                )}
+                                <span>{recKind === 'video' ? 'Video' : 'Image'}</span>
+                              </span>
+                              <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-semibold">
+                                {rec.relatedArtist}
+                              </span>
+                            </div>
+
+                            <div className="p-2.5 space-y-1 text-white">
+                              <p className="text-xs font-bold line-clamp-2 group-hover:text-[#B9A7FF] transition-colors">
+                                {rec.title}
+                              </p>
+                              <p className="text-[10px] text-white/55 truncate">
+                                {recUploader}
+                              </p>
+                            </div>
+                          </motion.div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </ModalPortal>
+        )}
+      </AnimatePresence>
+    </>
+  );
+
+  // STANDALONE FULL-PAGE GALLERY SHELL (NO GLOBAL TOP NAV / NO FOOTER)
+  if (isFullPage) {
+    const sidebarContent = (
+      <div className="flex flex-col h-full justify-between p-4">
+        <div className="space-y-5">
+          {/* PRIZE FOR DICE | GALLERY Official Logo (Enlarged) */}
+          <div className="flex items-center justify-between gap-2 px-1 pt-1">
+            <button
+              type="button"
+              onClick={handleGoHomeInGallery}
+              className="text-left cursor-pointer focus:outline-none group"
+              aria-label="PRIZE FOR DICE GALLERY"
+            >
+              <img
+                src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYBK-Photoroom_61b5153e.png')}
+                alt="PRIZE FOR DICE | GALLERY"
+                className="block dark:hidden h-12 xl:h-14 w-auto max-w-[220px] object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+              />
+              <img
+                src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYWT-Photoroom_35bede9d.png')}
+                alt="PRIZE FOR DICE | GALLERY"
+                className="hidden dark:block h-12 xl:h-14 w-auto max-w-[220px] object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+              />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(false)}
+              className="lg:hidden w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#777584] hover:text-[#22212A] dark:hover:text-white cursor-pointer"
+              aria-label="ปิดเมนู"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Primary Sidebar Navigation */}
+          <nav className="space-y-1.5 text-xs" aria-label="Gallery navigation">
+            <button
+              type="button"
+              onClick={handleGoHomeInGallery}
+              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full font-semibold transition-all cursor-pointer ${
+                !initialUploadMode && !activeUploaderKey && !showMyArchiveGuest && galleryViewMode === 'home'
+                  ? 'bg-[#EFEAFF]/90 dark:bg-[#2A214B]/90 text-[#4930A8] dark:text-[#EFEAFF] border border-[#DFD6FF]/85 dark:border-[#3D316B] shadow-xs'
+                  : 'text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65'
+              }`}
+            >
+              <Home className="w-4 h-4 shrink-0" />
+              <span>{isEn ? 'Home' : 'หน้าแรก'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenGallerySearch}
+              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full font-semibold transition-all cursor-pointer ${
+                !initialUploadMode && !activeUploaderKey && !showMyArchiveGuest && galleryViewMode === 'search'
+                  ? 'bg-[#EFEAFF]/90 dark:bg-[#2A214B]/90 text-[#4930A8] dark:text-[#EFEAFF] border border-[#DFD6FF]/85 dark:border-[#3D316B] shadow-xs'
+                  : 'text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65'
+              }`}
+            >
+              <Search className="w-4 h-4 shrink-0" />
+              <span>{isEn ? 'Search' : 'ค้นหา'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSidebarOpen(false);
+                if (memberUser) {
+                  openUploaderProfile(`member:${memberUser.id}`);
+                } else {
+                  setActiveUploaderKey(null);
+                  setGalleryViewMode('home');
+                  setShowMyArchiveGuest(true);
+                  if (initialUploadMode && onNavigate) {
+                    onNavigate('/gallery');
+                  }
+                }
+              }}
+              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full font-semibold transition-all cursor-pointer ${
+                showMyArchiveGuest || (memberUser && activeUploaderKey === `member:${memberUser.id}`)
+                  ? 'bg-[#EFEAFF]/90 dark:bg-[#2A214B]/90 text-[#4930A8] dark:text-[#EFEAFF] border border-[#DFD6FF]/85 dark:border-[#3D316B] shadow-xs'
+                  : 'text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65'
+              }`}
+            >
+              <FolderHeart className="w-4 h-4 shrink-0" />
+              <span>{isEn ? 'My Archive' : 'คลังของฉัน'}</span>
+            </button>
+          </nav>
+
+          {/* Primary Upload CTA */}
+          <button
+            type="button"
+            onClick={openUploadExperience}
+            className="w-full py-2.5 px-4 rounded-full bg-[#6D4AFF]/88 hover:bg-[#5A34EC] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-[0_12px_26px_-10px_rgba(109,74,255,0.65)] backdrop-blur-md transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{isEn ? 'Upload Media' : 'เพิ่มรูปภาพ / วิดีโอ'}</span>
+          </button>
+        </div>
+
+        {/* Bottom Utility Links */}
+        <div className="space-y-1.5 pt-4 border-t border-[#E6E3EF]/70 dark:border-[#242034] text-xs">
+          {memberUser ? (
+            <button
+              type="button"
+              onClick={openMemberDashboard}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-[#EFEAFF]/80 dark:bg-[#241D3D]/80 border border-[#DFD6FF]/75 dark:border-[#382D60] text-[#4930A8] dark:text-[#D5C9FF] font-semibold cursor-pointer"
+            >
+              <UserCheck className="w-4 h-4 shrink-0 text-[#6D4AFF]" />
+              <span className="truncate">{memberUser.displayName}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => goToLoginWithReturn('/login', '/gallery')}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-[#EFEAFF]/65 dark:bg-[#241D3D]/65 border border-[#DFD6FF]/70 dark:border-[#382D60] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF] dark:hover:bg-[#2F2552] font-semibold transition-colors cursor-pointer"
+            >
+              <LogIn className="w-4 h-4 shrink-0" />
+              <span>{isEn ? 'Sign In' : 'เข้าสู่ระบบ'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileSidebarOpen(false);
+              onNavigate?.('/terms');
+            }}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-full text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65 font-medium transition-colors cursor-pointer"
+          >
+            <FileText className="w-4 h-4 shrink-0" />
+            <span>{isEn ? 'Terms of Service' : 'เงื่อนไขการใช้งาน'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileSidebarOpen(false);
+              onNavigate?.('/help');
+            }}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-full text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65 font-medium transition-colors cursor-pointer"
+          >
+            <HelpCircle className="w-4 h-4 shrink-0" />
+            <span>{isEn ? 'Help' : 'ช่วยเหลือ'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileSidebarOpen(false);
+              onNavigate?.('/');
+            }}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-full text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65 font-medium transition-colors cursor-pointer"
+          >
+            <ExternalLink className="w-4 h-4 shrink-0" />
+            <span>{isEn ? 'Back to Main Site' : 'กลับสู่เว็บไซต์หลัก'}</span>
+          </button>
+
+          <div className="flex items-center justify-between gap-2 pt-2 px-1">
+            <button
+              type="button"
+              onClick={toggleLang}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EFEAFF]/70 dark:bg-[#231C3E]/70 border border-[#DFD6FF]/75 dark:border-[#392E63] text-[11px] font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:border-[#6D4AFF] cursor-pointer"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>{lang}</span>
+            </button>
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label={isDark ? 'โหมดสว่าง' : 'โหมดมืด'}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EFEAFF]/70 dark:bg-[#231C3E]/70 border border-[#DFD6FF]/75 dark:border-[#392E63] text-[11px] font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:border-[#6D4AFF] cursor-pointer"
+              >
+                {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                <span>{isDark ? 'Light' : 'Dark'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+
+    return (
+      <div className="relative min-h-screen bg-[#F5F3FC] dark:bg-[#0D0B14] text-[#22212A] dark:text-[#F4F3F8] flex overflow-x-hidden">
+        {/* Soft Ambient Frosted Backdrop Gradient */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 overflow-hidden"
+        >
+          <div className="absolute -top-28 -left-24 w-[420px] h-[420px] rounded-full bg-[#6D4AFF]/14 dark:bg-[#6D4AFF]/22 blur-[110px]" />
+          <div className="absolute top-1/3 right-[-120px] w-[460px] h-[460px] rounded-full bg-[#B9A7FF]/22 dark:bg-[#4930A8]/24 blur-[120px]" />
+          <div className="absolute -bottom-24 left-1/3 w-[380px] h-[380px] rounded-full bg-rose-300/14 dark:bg-sky-500/10 blur-[110px]" />
+        </div>
+
+        {/* Desktop Left Frosted Translucent Sidebar */}
+        <aside className="hidden lg:block w-64 xl:w-72 shrink-0 bg-white/74 dark:bg-[#13111C]/74 backdrop-blur-xl border-r border-white/70 dark:border-[#2C2642]/75 sticky top-0 h-screen overflow-y-auto z-20">
+          {sidebarContent}
+        </aside>
+
+        {/* Mobile Drawer Sidebar */}
+        <AnimatePresence>
+          {mobileSidebarOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="fixed inset-0 z-[110] bg-black/50 backdrop-blur-sm lg:hidden"
+              onClick={() => setMobileSidebarOpen(false)}
+            >
+              <motion.aside
+                initial={{ x: '-100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '-100%' }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-72 max-w-[84vw] h-full bg-white/85 dark:bg-[#13111C]/88 backdrop-blur-xl border-r border-white/60 dark:border-[#2C2642] shadow-2xl overflow-y-auto"
+              >
+                {sidebarContent}
+              </motion.aside>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Right Main Content Area */}
+        <div className="relative z-10 flex-1 min-w-0 flex flex-col">
+          {/* Mobile Top Bar */}
+          <div className="lg:hidden sticky top-0 z-30 bg-white/76 dark:bg-[#13111C]/78 backdrop-blur-xl border-b border-white/70 dark:border-[#2A253F] px-4 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(true)}
+                aria-label="เปิดเมนู Gallery"
+                className="w-9 h-9 rounded-full bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] inline-flex items-center justify-center cursor-pointer"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+              <button type="button" onClick={handleGoHomeInGallery} className="cursor-pointer">
+                <img
+                  src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYBK-Photoroom_61b5153e.png')}
+                  alt="PRIZE FOR DICE | GALLERY"
+                  className="block dark:hidden h-9 sm:h-10 w-auto object-contain"
+                />
+                <img
+                  src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYWT-Photoroom_35bede9d.png')}
+                  alt="PRIZE FOR DICE | GALLERY"
+                  className="hidden dark:block h-9 sm:h-10 w-auto object-contain"
+                />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={openUploadExperience}
+              className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#6D4AFF]/88 text-white text-xs font-bold shadow-xs cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Upload' : 'เพิ่มรูป'}</span>
+            </button>
+          </div>
+
+          <div className="flex-1 p-4 sm:p-6 space-y-5">
+            {initialUploadMode ? (
+              renderUploadScreenContent()
+            ) : showMyArchiveGuest && !memberUser ? (
+              /* IN-GALLERY MY ARCHIVE PROMPT (AVOIDS BLANK WHITE ROUTE TRANSITIONS) */
+              <motion.div
+                key="my-archive-guest"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22 }}
+                className="max-w-xl mx-auto py-8 sm:py-12"
+              >
+                <div className="rounded-3xl bg-white/80 dark:bg-[#15131E]/85 backdrop-blur-xl border border-white/75 dark:border-[#322B4A] shadow-[0_24px_56px_-22px_rgba(109,74,255,0.25)] p-6 sm:p-8 text-center space-y-5">
+                  <div className="w-16 h-16 rounded-full bg-[#EFEAFF] dark:bg-[#261E42] text-[#6D4AFF] dark:text-[#C5B6FF] mx-auto flex items-center justify-center">
+                    <FolderHeart className="w-8 h-8" />
+                  </div>
+                  <div className="space-y-2">
+                    <h2 className="text-xl sm:text-2xl font-bold text-[#22212A] dark:text-[#F4F3F8]">
+                      {isEn ? 'My Archive (PRIZE Profile)' : 'คลังของฉัน (PRIZE Profile)'}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-[#777584] dark:text-[#A19DB2] leading-relaxed">
+                      {isEn
+                        ? 'Sign in with your PRIZE account to view all photos & videos you have shared in the Gallery.'
+                        : 'เข้าสู่ระบบบัญชี พี่ไพรซ์ เพื่อเปิดดูคลังรูปภาพและวิดีโอทั้งหมดที่คุณเคยแบ่งปันไว้ในแกลเลอรี'}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => goToLoginWithReturn('/login', '/gallery')}
+                      className="w-full py-3 px-4 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>{isEn ? 'Sign In' : 'เข้าสู่ระบบ'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => goToLoginWithReturn('/signup', '/gallery')}
+                      className="w-full py-3 px-4 rounded-full border border-[#DFD6FF] dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-all"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      <span>{isEn ? 'Sign Up' : 'สมัครสมาชิก'}</span>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleGoHomeInGallery}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6D4AFF] dark:text-[#B9A7FF] hover:underline cursor-pointer pt-1"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>{isEn ? 'Back to Gallery Feed' : 'กลับไปดูฟีดรูปภาพทั้งหมด'}</span>
+                  </button>
+                </div>
+              </motion.div>
+            ) : uploaderProfileInfo ? (
+              /* PINTEREST-STYLE UPLOADER & OWN PROFILE PAGE */
+              <motion.div
+                key={uploaderProfileInfo.key}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                className="space-y-6"
+              >
+                {/* Top-Left Circular Back Button + Optional Dashboard Shortcut */}
+                <div className="flex items-center justify-between gap-3">
+                  <motion.button
+                    whileHover={{ scale: 1.06 }}
+                    whileTap={{ scale: 0.94 }}
+                    type="button"
+                    onClick={handleGoHomeInGallery}
+                    aria-label={isEn ? 'Back to Gallery' : 'กลับสู่คลังสื่อหลัก'}
+                    className="w-10 h-10 rounded-full bg-white/80 dark:bg-[#15131E]/80 backdrop-blur-md border border-[#DFD6FF]/80 dark:border-[#382D60] shadow-xs hover:border-[#6D4AFF] text-[#4930A8] dark:text-[#EFEAFF] inline-flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </motion.button>
+
+                  {uploaderProfileInfo.isCurrentUser && (
+                    <button
+                      type="button"
+                      onClick={openMemberDashboard}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF]/85 dark:bg-[#261E42]/85 backdrop-blur-md border border-[#DFD6FF]/80 dark:border-[#392E63] hover:border-[#6D4AFF] text-xs font-semibold text-[#4930A8] dark:text-[#D5C9FF] transition-colors cursor-pointer"
+                    >
+                      <LayoutDashboard className="w-3.5 h-3.5 text-[#6D4AFF]" />
+                      <span>{isEn ? 'Manage Account & Posts' : 'จัดการบัญชี / โพสต์'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Centered Pinterest Profile Identity Header */}
+                <div className="flex flex-col items-center text-center space-y-2.5 pt-1 pb-2">
+                  {uploaderProfileInfo.avatarUrl ? (
+                    <motion.img
+                      initial={{ scale: 0.9, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      transition={{ duration: 0.25 }}
+                      src={resolveAppAssetUrl(uploaderProfileInfo.avatarUrl)}
+                      alt={uploaderProfileInfo.displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover border-4 border-white/85 dark:border-[#1E1A2E] shadow-md"
+                    />
+                  ) : (
+                    <motion.div
+                      initial={{ scale: 0.9, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      transition={{ duration: 0.25 }}
+                      className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-gradient-to-br from-[#6D4AFF] to-[#987CFF] text-white text-3xl sm:text-4xl font-bold flex items-center justify-center border-4 border-white/85 dark:border-[#1E1A2E] shadow-md"
+                    >
+                      {uploaderProfileInfo.displayName.charAt(0).toUpperCase()}
+                    </motion.div>
+                  )}
+
+                  <div className="space-y-1">
+                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
+                      {uploaderProfileInfo.displayName}
+                    </h1>
+                    <p className="inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm text-[#777584] dark:text-[#A19DB2] tabular-nums">
+                      <ImageIcon className="w-3.5 h-3.5 text-[#8E89A3]" />
+                      <span>
+                        {isEn
+                          ? `${uploaderProfileInfo.totalCount} items`
+                          : `${uploaderProfileInfo.totalCount} รายการ`}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {isEn
+                          ? `${uploaderProfileInfo.imageCount} Images · ${uploaderProfileInfo.videoCount} Videos`
+                          : `รูปภาพ ${uploaderProfileInfo.imageCount} · วิดีโอ ${uploaderProfileInfo.videoCount}`}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                {/* Centered Underlined Pinterest Navigation Tabs */}
+                <div className="border-b border-[#E6E3EF]/75 dark:border-[#282438]">
+                  <div
+                    role="tablist"
+                    aria-label={isEn ? 'Profile media tabs' : 'แท็บสื่อในโปรไฟล์'}
+                    className="flex items-center justify-center gap-6 sm:gap-10"
+                  >
+                    {[
+                      {
+                        id: 'alb-all',
+                        label: isEn ? 'All' : 'ทั้งหมด',
+                        count: uploaderProfileInfo.totalCount,
+                        icon: <LayoutGrid className="w-4 h-4" />,
+                      },
+                      {
+                        id: 'alb-image',
+                        label: isEn ? 'Images' : 'รูปภาพ',
+                        count: uploaderProfileInfo.imageCount,
+                        icon: <ImageIcon className="w-4 h-4" />,
+                      },
+                      {
+                        id: 'alb-video',
+                        label: isEn ? 'Videos' : 'วิดีโอ',
+                        count: uploaderProfileInfo.videoCount,
+                        icon: <Film className="w-4 h-4" />,
+                      },
+                    ].map((tab) => {
+                      const active = activeAlbumId === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setActiveAlbumId(tab.id)}
+                          className={`relative pb-3.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                            active
+                              ? 'text-[#6D4AFF] dark:text-[#B9A7FF]'
+                              : 'text-[#777584] dark:text-[#A19DB2] hover:text-[#22212A] dark:hover:text-[#F4F3F8]'
+                          }`}
+                        >
+                          {tab.icon}
+                          <span>{tab.label}</span>
+                          <span className="text-[11px] opacity-75 tabular-nums">({tab.count})</span>
+                          {active && (
+                            <motion.span
+                              layoutId="pinterest-profile-tab-underline"
+                              className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-[#6D4AFF] dark:bg-[#B9A7FF]"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {renderMasonryGrid()}
+              </motion.div>
+            ) : galleryViewMode === 'search' ? (
+              /* DEDICATED TRANSLUCENT GALLERY SEARCH PAGE */
+              <motion.div
+                key="gallery-search-view"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                className="space-y-5"
+              >
+                <div className="rounded-3xl bg-white/75 dark:bg-[#14111E]/78 backdrop-blur-xl border border-white/75 dark:border-[#2F284A]/80 p-5 sm:p-6 shadow-[0_18px_45px_-22px_rgba(109,74,255,0.2)] space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6D4AFF] dark:text-[#C5B6FF]">
+                        <Search className="w-3.5 h-3.5" />
+                        <span>PRIZE GALLERY SEARCH</span>
+                      </p>
+                      <h1 className="text-xl sm:text-2xl font-bold text-[#22212A] dark:text-[#F4F3F8]">
+                        {isEn ? 'Search DICE Photos & Videos' : 'ค้นหารูปภาพและวิดีโอ DICE'}
+                      </h1>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleGoHomeInGallery}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF]/80 dark:bg-[#261E42]/80 border border-[#DFD6FF]/80 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF] transition-colors cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>{isEn ? 'Back to Home Feed' : 'กลับหน้าแรก Gallery'}</span>
+                    </button>
+                  </div>
+
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-[#6D4AFF] absolute left-4 top-1/2 -translate-y-1/2" />
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={
+                        isEn
+                          ? 'Type member name, event title, hashtag, or photographer...'
+                          : 'พิมพ์ชื่อเมมเบอร์ ชื่องาน แฮชแท็ก หรือชื่อผู้ถ่าย...'
+                      }
+                      className="w-full h-12 pl-11 pr-10 rounded-full bg-white/85 dark:bg-[#1B172B]/85 border border-[#DFD6FF] dark:border-[#392E63] text-sm text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF] shadow-xs"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="ล้างคำค้นหา"
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#8E89A3] hover:text-[#22212A] dark:hover:text-white cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {HOT_SEARCH_TAGS.map((tag) => {
+                        const active = searchQuery.trim().toLowerCase() === tag.toLowerCase();
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery(active ? '' : tag);
+                              recordFilterInterest(tag);
+                            }}
+                            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer border ${
+                              active
+                                ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white'
+                                : 'bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
+                            }`}
+                          >
+                            {tag}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#EFEAFF]/70 dark:bg-[#1F1A36]/70 border border-[#DFD6FF]/75 dark:border-[#382D60]">
+                      {normalizedAlbums.map((album) => {
+                        const active = activeAlbumId === album.id;
+                        return (
+                          <button
+                            key={album.id}
+                            type="button"
+                            onClick={() => setActiveAlbumId(album.id)}
+                            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
+                              active
+                                ? 'bg-[#6D4AFF] text-white shadow-xs'
+                                : 'text-[#4930A8] dark:text-[#D5C9FF]'
+                            }`}
+                          >
+                            {album.title}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-[#777584] dark:text-[#A19DB2] tabular-nums">
+                    {isEn
+                      ? `Showing ${filteredItems.length} matching items`
+                      : `พบสื่อที่ตรงกัน ${filteredItems.length} รายการ`}
+                  </p>
+                </div>
+
+                {renderMasonryGrid()}
+              </motion.div>
+            ) : (
+              <>
+                {/* Sticky Frosted Translucent Search + "สำหรับคุณ" Pill + Member Circular Chips */}
+                <div className="sticky top-0 lg:top-3 z-20 rounded-3xl bg-white/70 dark:bg-[#14111E]/74 backdrop-blur-xl border border-white/75 dark:border-[#2E2747]/80 p-3 sm:p-4 shadow-[0_14px_38px_-20px_rgba(109,74,255,0.22)] space-y-3">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-[#6D4AFF] absolute left-4 top-1/2 -translate-y-1/2" />
+                      <input
+                        ref={searchInputRef}
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder={
+                          isEn
+                            ? 'Search members, events, tags, or uploader credits...'
+                            : 'ค้นหาเมมเบอร์ งาน แท็ก หรือคำอธิบาย...'
+                        }
+                        className="w-full h-11 pl-10 pr-9 rounded-full bg-white/78 dark:bg-[#1B172B]/80 border border-[#E4DDFB] dark:border-[#342B59] text-xs sm:text-sm text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          aria-label="ล้างคำค้นหา"
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#8E89A3] hover:text-[#22212A] dark:hover:text-white cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={() => setForYouMode((prev) => !prev)}
+                        className={`inline-flex items-center gap-1.5 h-11 px-4 rounded-full text-xs font-semibold border transition-all cursor-pointer whitespace-nowrap ${
+                          forYouMode
+                            ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white shadow-[0_10px_24px_-10px_rgba(109,74,255,0.65)]'
+                            : 'bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border-[#DFD6FF]/85 dark:border-[#3B3066] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]'
+                        }`}
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <span>{isEn ? 'For You' : 'สำหรับคุณ'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setShuffleSeed((prev) => prev + Math.floor(Math.random() * 997) + 1)
+                        }
+                        title={isEn ? 'Refresh gallery feed' : 'รีเฟรชรูปภาพหน้าแรก'}
+                        aria-label={isEn ? 'Refresh gallery feed' : 'รีเฟรชรูปภาพหน้าแรก'}
+                        className="w-11 h-11 rounded-full bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border border-[#DFD6FF]/85 dark:border-[#3B3066] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Wrapped Filter Rows Below Search — No Horizontal Scroll Needed */}
+                  <div className="space-y-2 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {normalizedAlbums.map((album) => {
+                        const active = activeAlbumId === album.id;
+                        return (
+                          <button
+                            key={album.id}
+                            type="button"
+                            onClick={() => setActiveAlbumId(album.id)}
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                              active
+                                ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white shadow-xs'
+                                : 'bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
+                            }`}
+                          >
+                            {album.id === 'alb-video' && <Film className="w-3.5 h-3.5" />}
+                            {album.id === 'alb-image' && <ImageIcon className="w-3.5 h-3.5" />}
+                            <span>{album.title}</span>
+                            <span className="tabular-nums opacity-80">({album.photoCount})</span>
+                          </button>
+                        );
+                      })}
+
+                      <span className="hidden sm:inline-block h-5 w-px bg-[#DFDCEB] dark:bg-[#2E2945] mx-0.5 shrink-0" />
+
+                      {GROUP_TAG_FILTERS.map((grp) => {
+                        const active = selectedArtistOrTag === grp.id;
+                        return (
+                          <button
+                            key={grp.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedArtistOrTag(grp.id);
+                              recordFilterInterest(grp.id);
+                            }}
+                            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                              active
+                                ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white shadow-xs'
+                                : 'bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
+                            }`}
+                          >
+                            {isEn ? grp.englishLabel : grp.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {MEMBER_TAG_CHIPS.map((member) => {
+                        const active = selectedArtistOrTag === member.id;
+                        return (
+                          <button
+                            key={member.id}
+                            type="button"
+                            onClick={() => {
+                              const nextId = selectedArtistOrTag === member.id ? 'ALL' : member.id;
+                              setSelectedArtistOrTag(nextId);
+                              if (nextId !== 'ALL') recordFilterInterest(nextId);
+                            }}
+                            className={`inline-flex items-center gap-1.5 pl-1 pr-3 py-1 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                              active
+                                ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white shadow-xs'
+                                : 'bg-white/75 dark:bg-[#1B172C]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:border-[#6D4AFF]'
+                            }`}
+                          >
+                            {member.photo ? (
+                              <img
+                                src={resolveAppAssetUrl(member.photo)}
+                                alt={member.shortName}
+                                className="w-5 h-5 rounded-full object-cover object-top shrink-0"
+                              />
+                            ) : (
+                              <span className="w-5 h-5 rounded-full bg-[#6D4AFF]/15 text-[10px] font-bold inline-flex items-center justify-center shrink-0">
+                                {member.shortName.charAt(0)}
+                              </span>
+                            )}
+                            <span>{member.shortName}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <AnimatePresence>
+                  {uploadSuccess && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      className="rounded-2xl border border-emerald-300/80 dark:border-emerald-800 bg-emerald-50/85 dark:bg-emerald-950/50 backdrop-blur-md px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-3"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 shrink-0" />
+                        <span>{uploadSuccess}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setUploadSuccess(null)}
+                        className="text-emerald-700 dark:text-emerald-300 hover:opacity-70 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {renderMasonryGrid()}
+              </>
+            )}
+          </div>
+        </div>
+
+        {renderModals()}
+      </div>
+    );
+  }
+
+  // EMBEDDED HOMEPAGE SECTION PREVIEW MODE (fallback)
+  return (
+    <section
+      id="gallery"
+      className="py-12 sm:py-16 border-t border-[#E6E3EF] dark:border-[#282438] bg-[#F7F7FA] dark:bg-[#110F19]"
+    >
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+          <div className="space-y-1.5 max-w-2xl">
+            <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-amber-600 dark:text-amber-400">
+              <DiceMark className="w-4 h-4" pips={5} colorful />
+              <span>VISUAL ARCHIVE &amp; PRIZE COMMUNITY GALLERY</span>
+            </p>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
+              {isEn ? 'DICE Gallery — Image & Video' : 'คลังสื่อ DICE (Image & Video)'}
+            </h1>
+            <p className="text-sm text-[#777584] dark:text-[#A19DB2]">
+              {isEn
+                ? 'Explore live moments and fan-shared Image & Video uploads.'
+                : 'รวมรูปภาพและวิดีโอโมเมนต์ของ DICE แบ่งหมวดหมู่ Image และ Video'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={openUploadExperience}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF]/88 hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-sm backdrop-blur-md transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Upload Media' : 'เพิ่มรูปภาพ / วิดีโอ'}</span>
+            </button>
+            {onOpenFullPage && (
+              <button
+                type="button"
+                onClick={onOpenFullPage}
+                className="px-5 py-2.5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] transition-all cursor-pointer whitespace-nowrap"
+              >
+                {isEn ? 'Open Full Gallery →' : 'เปิดหน้าต่างแกลเลอรีเต็ม →'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {renderMasonryGrid()}
+      </div>
+
+      {renderModals()}
+    </section>
+  );
+}

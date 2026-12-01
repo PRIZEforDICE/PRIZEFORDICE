@@ -1,0 +1,422 @@
+import {
+  Activity,
+  BarChart3,
+  Calendar,
+  CheckCircle2,
+  Dices,
+  ExternalLink,
+  Image as ImageIcon,
+  Layers,
+  LayoutList,
+  LogOut,
+  Menu,
+  Moon,
+  Newspaper,
+  Settings,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  TrendingUp,
+  Users,
+  Video,
+  X,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useAdminAuth } from '../../context/AdminAuthContext';
+import { resolveAppAssetUrl } from '../../utils/assetUrl';
+import {
+  AdminArtistsManager,
+  AdminDiceChartManager,
+  AdminDiceLiveCountManager,
+  AdminDiceStageManager,
+  AdminDiceTrendsManager,
+  AdminGalleryManager,
+  AdminHeroBannersManager,
+  AdminHomepageSectionsManager,
+  AdminMenusManager,
+  AdminNewsManager,
+  AdminScheduleManager,
+  AdminSiteSettingsManager,
+  AdminSpotlightsManager,
+  AdminTodayUpdateManager,
+  AdminWorksManager,
+} from './AdminBlockManagers';
+import {
+  AdminDirtyProvider,
+  AdminUnsavedLeaveDialog,
+  useAdminDirtyStatus,
+} from './AdminSaveControls';
+
+interface AdminDashboardPageProps {
+  isDark: boolean;
+  onToggleTheme: () => void;
+  onNavigateHome: () => void;
+}
+
+type AdminSectionId =
+  | 'sections'
+  | 'banners'
+  | 'today-update'
+  | 'dice-stage'
+  | 'news'
+  | 'schedule'
+  | 'works'
+  | 'gallery'
+  | 'artists'
+  | 'ext-chart'
+  | 'ext-live'
+  | 'ext-trends'
+  | 'menus'
+  | 'spotlights'
+  | 'settings';
+
+interface SidebarItem {
+  id: AdminSectionId;
+  label: string;
+  icon: typeof Layers;
+}
+
+interface SidebarGroup {
+  groupLabel: string;
+  items: SidebarItem[];
+}
+
+const SIDEBAR_GROUPS: SidebarGroup[] = [
+  {
+    groupLabel: 'หน้าแรก & โครงสร้าง',
+    items: [
+      { id: 'sections', label: 'ลำดับบล็อกหน้าแรก', icon: LayoutList },
+      { id: 'banners', label: 'แบนเนอร์หลัก (Hero)', icon: Layers },
+      { id: 'today-update', label: 'Today Update', icon: Sparkles },
+      { id: 'dice-stage', label: 'Interactive Dice Stage', icon: Dices },
+    ],
+  },
+  {
+    groupLabel: 'เนื้อหาเว็บไซต์',
+    items: [
+      { id: 'news', label: 'ข่าวสาร & ประกาศ', icon: Newspaper },
+      { id: 'schedule', label: 'ตารางงาน (#DICESCHEDULE)', icon: Calendar },
+      { id: 'works', label: 'ผลงานของ DICE', icon: Video },
+      { id: 'gallery', label: 'คลังภาพ (Gallery)', icon: ImageIcon },
+      { id: 'artists', label: 'ข้อมูลศิลปิน & เมมเบอร์', icon: Users },
+    ],
+  },
+  {
+    groupLabel: 'Extension Tools',
+    items: [
+      { id: 'ext-chart', label: 'DICE Chart', icon: BarChart3 },
+      { id: 'ext-live', label: 'DICE Live Count', icon: Activity },
+      { id: 'ext-trends', label: 'DICE Trends', icon: TrendingUp },
+    ],
+  },
+  {
+    groupLabel: 'ตั้งค่าระบบ',
+    items: [
+      { id: 'menus', label: 'เมนู & ลำดับเมนู', icon: SlidersHorizontal },
+      { id: 'spotlights', label: 'ไฮไลท์เมนู (Spotlights)', icon: Sparkles },
+      { id: 'settings', label: 'ข้อมูลเว็บ & ช่องทางติดต่อ', icon: Settings },
+    ],
+  },
+];
+
+const ALL_SIDEBAR_ITEMS = SIDEBAR_GROUPS.flatMap((g) => g.items);
+
+export function AdminDashboardPage(props: AdminDashboardPageProps) {
+  return (
+    <AdminDirtyProvider>
+      <AdminDashboardShell {...props} />
+    </AdminDirtyProvider>
+  );
+}
+
+function AdminDashboardShell({
+  isDark,
+  onToggleTheme,
+  onNavigateHome,
+}: AdminDashboardPageProps) {
+  const { adminUser, signOut } = useAdminAuth();
+  const { isDirty, setDirty } = useAdminDirtyStatus();
+  const [activeSection, setActiveSection] = useState<AdminSectionId>('sections');
+  const [pendingLeave, setPendingLeave] = useState<
+    { type: 'section'; id: AdminSectionId } | { type: 'home' } | null
+  >(null);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  const [syncWarning, setSyncWarning] = useState(false);
+  const saveTimerRef = useRef<number | null>(null);
+
+  const requestSectionChange = (nextId: AdminSectionId, closeMobile?: boolean) => {
+    if (nextId === activeSection) {
+      if (closeMobile) setMobileSidebarOpen(false);
+      return;
+    }
+    if (isDirty) {
+      setPendingLeave({ type: 'section', id: nextId });
+      if (closeMobile) setMobileSidebarOpen(false);
+      return;
+    }
+    setActiveSection(nextId);
+    if (closeMobile) setMobileSidebarOpen(false);
+  };
+
+  const requestNavigateHome = () => {
+    if (isDirty) {
+      setPendingLeave({ type: 'home' });
+      return;
+    }
+    onNavigateHome();
+  };
+
+  useEffect(() => {
+    const onCmsUpdated = () => {
+      setJustSaved(true);
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = window.setTimeout(() => setJustSaved(false), 2400);
+    };
+    const onSyncError = () => {
+      setJustSaved(false);
+      setSyncWarning(true);
+    };
+    const onSyncOk = () => {
+      setSyncWarning(false);
+    };
+    window.addEventListener('pfd-cms-updated', onCmsUpdated);
+    window.addEventListener('pfd-cms-sync-error', onSyncError);
+    window.addEventListener('pfd-cms-sync-ok', onSyncOk);
+    return () => {
+      window.removeEventListener('pfd-cms-updated', onCmsUpdated);
+      window.removeEventListener('pfd-cms-sync-error', onSyncError);
+      window.removeEventListener('pfd-cms-sync-ok', onSyncOk);
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    };
+  }, []);
+
+  const activeItem = ALL_SIDEBAR_ITEMS.find((item) => item.id === activeSection);
+  const activeLabel = activeItem?.label ?? 'DevMODE';
+  const activeGroup =
+    SIDEBAR_GROUPS.find((g) => g.items.some((i) => i.id === activeSection))?.groupLabel ??
+    'DevMODE';
+
+  const renderSidebarNav = (closeMobile?: boolean) => (
+    <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5" aria-label="เมนู DevMODE">
+      {SIDEBAR_GROUPS.map((group) => (
+        <div key={group.groupLabel} className="space-y-1">
+          <p className="px-3 text-[10px] font-medium uppercase tracking-[0.14em] text-[#948FA5] dark:text-[#736D8A]">
+            {group.groupLabel}
+          </p>
+          <div className="space-y-0.5">
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => requestSectionChange(item.id, closeMobile)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-[#F1ECFF] dark:bg-[#241D3D] text-[#4930A8] dark:text-[#DFD5FF] font-semibold'
+                      : 'text-[#6A6778] dark:text-[#A5A0B8] font-normal hover:bg-[#F5F3FA] dark:hover:bg-[#1B1729] hover:text-[#22212A] dark:hover:text-[#F4F3F8]'
+                  }`}
+                >
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      isActive ? 'text-[#6D4AFF] dark:text-[#B9A7FF]' : ''
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </nav>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F6F5FA] dark:bg-[#0D0C12] text-[#22212A] dark:text-[#F4F3F8] flex">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col border-r border-[#E8E5F1] dark:border-[#242033] bg-white dark:bg-[#14121C] shrink-0 sticky top-0 h-screen">
+        <div className="h-16 px-5 flex items-center gap-3 border-b border-[#E8E5F1] dark:border-[#242033] shrink-0">
+          <img
+            src={resolveAppAssetUrl('/assets/aistudio/DevPurple_42de2637.png')}
+            alt="DevMODE"
+            className="w-8 h-8 rounded-xl object-cover shrink-0 shadow-xs"
+          />
+          <div className="min-w-0">
+            <span className="block font-semibold text-sm tracking-tight leading-none">
+              DevMODE
+            </span>
+            <span className="block text-[10px] font-light text-[#8B869E] dark:text-[#8E88A6] mt-1 truncate">
+              PRIZE FOR DICE Studio
+            </span>
+          </div>
+        </div>
+
+        {renderSidebarNav(false)}
+
+        <div className="p-4 border-t border-[#E8E5F1] dark:border-[#242033] space-y-3 shrink-0">
+          <div className="px-1">
+            <p className="text-xs font-medium truncate">{adminUser?.displayName}</p>
+            <p className="text-[11px] font-light text-[#6D4AFF] dark:text-[#B9A7FF] mt-0.5 truncate">
+              {adminUser?.role} · {adminUser?.email}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="w-full h-9 rounded-xl border border-[#E8E5F1] dark:border-[#2A253B] text-xs font-normal text-[#6A6778] dark:text-[#A5A0B8] inline-flex items-center justify-center gap-1.5 hover:border-red-400/70 hover:text-red-500 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>ออกจากระบบ</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Sidebar Drawer */}
+      {mobileSidebarOpen && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden bg-black/45 backdrop-blur-xs"
+          onClick={() => setMobileSidebarOpen(false)}
+        >
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            className="w-72 h-full bg-white dark:bg-[#14121C] border-r border-[#E8E5F1] dark:border-[#242033] flex flex-col"
+          >
+            <div className="h-16 px-4 flex items-center justify-between border-b border-[#E8E5F1] dark:border-[#242033]">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src={resolveAppAssetUrl('/assets/aistudio/DevPurple_42de2637.png')}
+                  alt="DevMODE"
+                  className="w-7 h-7 rounded-lg object-cover shrink-0"
+                />
+                <span className="font-semibold text-sm tracking-tight">DevMODE</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(false)}
+                aria-label="ปิดเมนู"
+                className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#777584]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {renderSidebarNav(true)}
+            <div className="p-4 border-t border-[#E8E5F1] dark:border-[#242033]">
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="w-full h-9 rounded-xl border border-[#E8E5F1] dark:border-[#2A253B] text-xs font-normal text-[#6A6778] dark:text-[#A5A0B8] inline-flex items-center justify-center gap-1.5 hover:text-red-500 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>ออกจากระบบ</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="h-16 px-4 sm:px-8 border-b border-[#E8E5F1] dark:border-[#242033] bg-white/90 dark:bg-[#14121C]/90 backdrop-blur-md flex items-center justify-between gap-4 sticky top-0 z-30">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              aria-label="เปิดเมนูผู้ดูแล"
+              className="lg:hidden w-9 h-9 rounded-xl border border-[#E8E5F1] dark:border-[#242033] inline-flex items-center justify-center cursor-pointer"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+            <div className="flex items-center gap-2 text-xs sm:text-sm truncate">
+              <span className="text-[#8B869E] dark:text-[#8E88A6] font-normal">DevMODE</span>
+              <span className="text-[#C6C1D8] dark:text-[#3A3450]">/</span>
+              <span className="hidden sm:inline text-[#8B869E] dark:text-[#8E88A6] font-light">
+                {activeGroup}
+              </span>
+              <span className="hidden sm:inline text-[#C6C1D8] dark:text-[#3A3450]">/</span>
+              <span className="font-semibold text-[#22212A] dark:text-[#F4F3F8] truncate">
+                {activeLabel}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {justSaved && (
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-medium">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>บันทึกแล้ว</span>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={isDark ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดมืด'}
+              className="w-9 h-9 rounded-xl border border-[#E8E5F1] dark:border-[#242033] inline-flex items-center justify-center text-[#777584] dark:text-[#A19DB2] hover:text-[#22212A] dark:hover:text-[#F4F3F8] transition-colors cursor-pointer"
+            >
+              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={requestNavigateHome}
+              className="h-9 px-3.5 rounded-xl bg-[#6D4AFF] hover:bg-[#5635E0] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>ดูผลบนหน้าเว็บ</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </header>
+
+        {syncWarning && (
+          <div className="mx-5 sm:mx-8 lg:mx-10 mt-4 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-3">
+            <span>
+              ยังซิงก์ข้อมูลไปยังเซิร์ฟเวอร์ไม่สำเร็จ (ข้อมูลยังอยู่ในเครื่องนี้) — กรุณากด “กดเซฟยืนยันบันทึกลงเว็บไซต์” อีกครั้ง หรือเข้าสู่ระบบแอดมินใหม่
+            </span>
+            <button
+              type="button"
+              onClick={() => setSyncWarning(false)}
+              className="shrink-0 font-semibold hover:underline cursor-pointer"
+            >
+              ปิด
+            </button>
+          </div>
+        )}
+
+        <main className="flex-1 p-5 sm:p-8 lg:p-10 max-w-5xl w-full mx-auto space-y-6">
+          {activeSection === 'sections' && <AdminHomepageSectionsManager />}
+          {activeSection === 'banners' && <AdminHeroBannersManager />}
+          {activeSection === 'today-update' && <AdminTodayUpdateManager />}
+          {activeSection === 'dice-stage' && <AdminDiceStageManager />}
+          {activeSection === 'news' && <AdminNewsManager />}
+          {activeSection === 'schedule' && <AdminScheduleManager />}
+          {activeSection === 'works' && <AdminWorksManager />}
+          {activeSection === 'gallery' && <AdminGalleryManager />}
+          {activeSection === 'artists' && <AdminArtistsManager />}
+          {activeSection === 'ext-chart' && <AdminDiceChartManager />}
+          {activeSection === 'ext-live' && <AdminDiceLiveCountManager />}
+          {activeSection === 'ext-trends' && <AdminDiceTrendsManager />}
+          {activeSection === 'menus' && <AdminMenusManager />}
+          {activeSection === 'spotlights' && <AdminSpotlightsManager />}
+          {activeSection === 'settings' && <AdminSiteSettingsManager />}
+        </main>
+      </div>
+
+      <AdminUnsavedLeaveDialog
+        open={pendingLeave !== null}
+        onStay={() => setPendingLeave(null)}
+        onDiscardAndSwitch={() => {
+          const target = pendingLeave;
+          setPendingLeave(null);
+          if (!target) return;
+          setDirty(false);
+          if (target.type === 'home') {
+            onNavigateHome();
+          } else {
+            setActiveSection(target.id);
+          }
+        }}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,71 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "IBM Plex Sans Thai", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "IBM Plex Sans Thai", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Sans Thai", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --pfd-primary: #6D4AFF;
+  --pfd-deep: #4930A8;
+  --pfd-soft: #F1ECFF;
+  --pfd-light: #F8F5FF;
+  --pfd-bg: #FFFFFF;
+  --pfd-bg-secondary: #F7F7FA;
+  --pfd-text-primary: #22212A;
+  --pfd-text-secondary: #777584;
+  --pfd-border: #E6E3EF;
+}
+
+.dark {
+  --pfd-primary: #8B6EFF;
+  --pfd-deep: #B9A7FF;
+  --pfd-soft: #221B3A;
+  --pfd-light: #171326;
+  --pfd-bg: #0D0C12;
+  --pfd-bg-secondary: #15131E;
+  --pfd-text-primary: #F4F3F8;
+  --pfd-text-secondary: #A19DB2;
+  --pfd-border: #282438;
+}
+
+@layer base {
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: "IBM Plex Sans Thai", ui-sans-serif, system-ui, sans-serif;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--pfd-bg);
+  color: var(--pfd-text-primary);
+  font-family: "IBM Plex Sans Thai", ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background-color: var(--pfd-bg);
+  color: var(--pfd-text-primary);
+  font-family: "IBM Plex Sans Thai", ui-sans-serif, system-ui, sans-serif;
+  transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

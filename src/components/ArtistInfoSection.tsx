@@ -1,0 +1,370 @@
+import { motion } from 'motion/react';
+import { ArrowRight, Check, Copy, ExternalLink, GraduationCap, Hash, User, Users } from 'lucide-react';
+import { useState } from 'react';
+import { useLanguage } from '../context/LanguageContext';
+import { ArtistMember, MEMBER_HASHTAGS, OFFICIAL_DICE_TAGS } from '../types/cms';
+import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { DiceMark, DicePrismStrip } from './DiceMark';
+import { SmartMedia } from './SmartMedia';
+
+interface ArtistInfoSectionProps {
+  members: ArtistMember[];
+  facts: { label: string; value: string }[];
+  socialLinks: { label: string; handle: string; url: string }[];
+  artistLogo: string;
+  isFullPage?: boolean;
+  onOpenFullPage?: () => void;
+}
+
+export function ArtistInfoSection({
+  members,
+  facts,
+  socialLinks,
+  artistLogo,
+  isFullPage = false,
+  onOpenFullPage,
+}: ArtistInfoSectionProps) {
+  const { isEn } = useLanguage();
+  const [copiedTag, setCopiedTag] = useState<string | null>(null);
+
+  const handleCopyTag = async (tag: string) => {
+    try {
+      await navigator.clipboard.writeText(tag);
+      setCopiedTag(tag);
+      window.setTimeout(() => setCopiedTag((prev) => (prev === tag ? null : prev)), 1800);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
+  return (
+    <section
+      id="information"
+      className={
+        isFullPage
+          ? 'pt-28 pb-16'
+          : 'py-12 sm:py-16 border-t border-[#E6E3EF] dark:border-[#282438]'
+      }
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.08 }}
+        transition={{ duration: 0.32 }}
+        className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8 sm:space-y-10"
+      >
+        {/* DICE Group Header + Uploaded Artist Logo */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-6 flex items-start gap-5">
+            <img
+              src={resolveAppAssetUrl(artistLogo)}
+              alt="DICE Official Purple Logo"
+              referrerPolicy="no-referrer"
+              className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border border-[#E6E3EF] dark:border-[#282438] shrink-0 shadow-[0_14px_34px_-10px_rgba(109,74,255,0.35)]"
+            />
+            <div className="space-y-2">
+              <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-emerald-600 dark:text-emerald-400">
+                <DiceMark className="w-4 h-4" pips={6} colorful />
+                <span>ARTIST INFORMATION · SONRAY MUSIC (TADA Entertainment)</span>
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
+                {isEn ? 'DICE Artist Profile' : 'ข้อมูลศิลปินวง DICE (ไดซ์)'}
+              </h2>
+              <p className="text-sm text-[#777584] dark:text-[#A19DB2] leading-relaxed">
+                {isEn
+                  ? 'A 10-member T-POP boy group under SONRAY MUSIC (TADA Entertainment), officially debuted on March 19, 2024 with the digital single “Mona Lisa”.'
+                  : 'บอยกรุ๊ป T-POP สมาชิกทั้ง 10 คน ภายใต้สังกัด SONRAY MUSIC ในเครือ TADA Entertainment เดบิวต์อย่างเป็นทางการเมื่อวันที่ 19 มีนาคม 2567 ด้วยซิงเกิล Mona Lisa'}
+              </p>
+            </div>
+          </div>
+
+          <dl className="lg:col-span-6 grid grid-cols-2 sm:grid-cols-4 gap-4 p-5 rounded-2xl bg-gradient-to-br from-[#F8F5FF] via-white to-[#EFF7FF] dark:from-[#171326] dark:via-[#15131E] dark:to-[#121A2B] border border-[#E6E3EF] dark:border-[#282438] shadow-xs">
+            {facts.map((fact) => (
+              <div key={fact.label}>
+                <dt className="text-xs text-[#777584] dark:text-[#A19DB2]">{fact.label}</dt>
+                <dd className="text-sm font-bold text-[#22212A] dark:text-[#F4F3F8] mt-1 tabular-nums">
+                  {fact.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+
+        {/* HOMEPAGE COMPACT VIEW — Sleek Member Preview Strip + Full Page CTA */}
+        {!isFullPage ? (
+          <div className="relative overflow-hidden rounded-3xl bg-white/96 dark:bg-[#15131E]/96 border border-[#E6E3EF] dark:border-[#282438] shadow-[0_20px_50px_-20px_rgba(73,48,168,0.16)] p-5 sm:p-6 space-y-5">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-[#6D4AFF] via-[#0EA5E9] via-[#F43F5E] to-[#10B981]"
+            />
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-0.5">
+              <div className="flex items-center gap-2.5 text-xs font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+                <Users className="w-4 h-4 text-[#6D4AFF]" />
+                <span>
+                  {isEn
+                    ? `Meet All ${members.length} DICE Members`
+                    : `สมาชิกทั้ง ${members.length} คนของวง DICE`}
+                </span>
+                <DicePrismStrip size="xs" className="hidden sm:inline-flex" />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {socialLinks.map((link) => (
+                  <a
+                    key={link.label}
+                    href={link.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EFEAFF]/80 dark:bg-[#231C3E]/80 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[11px] font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF] transition-colors"
+                  >
+                    <span>
+                      {link.label}: {link.handle}
+                    </span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-3 sm:gap-3.5">
+              {members.map((member) => (
+                <button
+                  key={member.id}
+                  type="button"
+                  onClick={onOpenFullPage}
+                  className="group flex flex-col items-center text-center p-2.5 rounded-2xl border border-transparent hover:border-[#DFD6FF] dark:hover:border-[#342B59] hover:bg-[#F8F5FF]/70 dark:hover:bg-[#1B172C]/70 transition-all hover:-translate-y-0.5 cursor-pointer"
+                >
+                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border-2 border-[#DFD6FF] dark:border-[#392E63] bg-[#F1ECFF] dark:bg-[#1E1833] shadow-xs group-hover:border-[#6D4AFF] transition-colors shrink-0">
+                    {member.photo ? (
+                      <SmartMedia
+                        src={member.photo}
+                        alt={member.stageName}
+                        className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-[#A19DB2]">
+                        <User className="w-5 h-5" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="mt-2 w-full space-y-0.5">
+                    <p className="text-xs font-bold text-[#22212A] dark:text-[#F4F3F8] group-hover:text-[#6D4AFF] dark:group-hover:text-[#B9A7FF] truncate">
+                      {member.stageName}
+                    </p>
+                    <p className="text-[10px] text-[#777584] dark:text-[#A19DB2] tabular-nums">
+                      #{String(member.signatureNumber).padStart(2, '0')}
+                    </p>
+                    {(member.hashtag || MEMBER_HASHTAGS[member.id]) && (
+                      <p className="text-[9px] font-medium text-[#6D4AFF] dark:text-[#B9A7FF] truncate">
+                        {member.hashtag || MEMBER_HASHTAGS[member.id]}
+                      </p>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            <div className="pt-2 border-t border-[#F0EEF5] dark:border-[#242034] flex flex-wrap items-center justify-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#777584] dark:text-[#A19DB2] mr-1">
+                <Hash className="w-3 h-3 text-[#6D4AFF]" />
+                <span>{isEn ? 'Official Tags:' : 'แท็กทางการ:'}</span>
+              </span>
+              {OFFICIAL_DICE_TAGS.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => void handleCopyTag(tag)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[11px] font-semibold text-[#4930A8] dark:text-[#C5B6FF] hover:bg-[#E4DBFF] cursor-pointer"
+                >
+                  {copiedTag === tag ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5 opacity-70" />}
+                  <span>{tag}</span>
+                </button>
+              ))}
+            </div>
+
+            {onOpenFullPage && (
+              <div className="pt-1 flex justify-center">
+                <button
+                  type="button"
+                  onClick={onOpenFullPage}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#6D4AFF]/88 hover:bg-[#5B35F0] backdrop-blur-md text-white text-xs sm:text-sm font-semibold shadow-[0_12px_28px_-10px_rgba(109,74,255,0.55)] transition-all cursor-pointer"
+                >
+                  <span>
+                    {isEn
+                      ? `Explore Full Profiles of All ${members.length} Members`
+                      : `เข้าดูข้อมูลศิลปินวง DICE ครบทั้ง ${members.length} คนแบบเต็ม`}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          /* FULL ARTIST PROFILE PAGE */
+          <>
+            {/* Official Channels Bar */}
+            <div className="rounded-2xl bg-[#F7F7FA] dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+                <span>
+                  {isEn ? `All ${members.length} DICE Members` : `สมาชิกทั้ง ${members.length} คนของ DICE`}
+                </span>
+                <span aria-hidden="true" className="text-[#777584] dark:text-[#A19DB2]">
+                  ·
+                </span>
+                <span className="font-normal text-[#777584] dark:text-[#A19DB2]">
+                  {isEn ? 'Profile data as of March 17, 2024' : 'ข้อมูล ณ วันที่ 17 มีนาคม 2024'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {socialLinks.map((link) => (
+                  <a
+                    key={link.label}
+                    href={link.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-[#1E1A2D] border border-[#E6E3EF] dark:border-[#282438] text-xs font-medium text-[#22212A] dark:text-[#F4F3F8] hover:border-[#6D4AFF] hover:text-[#6D4AFF] transition-colors"
+                  >
+                    <span>
+                      {link.label}: {link.handle}
+                    </span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                ))}
+              </div>
+            </div>
+
+            {/* Full Member Photo Roster Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {members.map((member) => (
+                <article
+                  key={member.id}
+                  className="group rounded-2xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] overflow-hidden flex flex-col justify-between transition-all hover:border-[#6D4AFF]/60 hover:shadow-[0_18px_38px_-16px_rgba(109,74,255,0.2)]"
+                >
+                  <div>
+                    <div className="aspect-[2/3] w-full overflow-hidden bg-[#171326] relative">
+                      {member.photo ? (
+                        <SmartMedia
+                          src={member.photo}
+                          alt={`${member.stageName} — DICE`}
+                          className="w-full h-full object-cover object-top group-hover:scale-[1.03] transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-[#A19DB2]">
+                          <User className="w-10 h-10" />
+                          <span className="text-xs font-medium">{member.stageName}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-4 sm:p-5 space-y-3">
+                      <div>
+                        <p className="text-xs font-semibold text-[#6D4AFF] dark:text-[#B9A7FF] tabular-nums">
+                          {String(member.signatureNumber).padStart(2, '0')} · {member.position}
+                        </p>
+                        <h3 className="text-lg font-bold text-[#22212A] dark:text-[#F4F3F8] mt-1">
+                          {member.stageName}
+                        </h3>
+                        <p className="text-xs text-[#777584] dark:text-[#A19DB2] mt-0.5">
+                          {member.thaiName} ({member.fullName})
+                        </p>
+                        {(member.hashtag || MEMBER_HASHTAGS[member.id]) && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyTag(member.hashtag || MEMBER_HASHTAGS[member.id])}
+                            className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F3EFFF] dark:bg-[#231C3D] text-[11px] font-semibold text-[#5B3DF5] dark:text-[#C5B6FF] hover:bg-[#E7DFFF] cursor-pointer"
+                          >
+                            {copiedTag === (member.hashtag || MEMBER_HASHTAGS[member.id]) ? (
+                              <Check className="w-3 h-3" />
+                            ) : (
+                              <Hash className="w-3 h-3" />
+                            )}
+                            <span>{member.hashtag || MEMBER_HASHTAGS[member.id]}</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 p-3 rounded-xl bg-[#F8F5FF] dark:bg-[#1A162B] border border-[#E6E3EF] dark:border-[#282438] text-[11px]">
+                        <div>
+                          <dt className="text-[#777584] dark:text-[#A19DB2]">
+                            {isEn ? 'Birthday' : 'วันเกิด'}
+                          </dt>
+                          <dd className="font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+                            {member.birthday} {member.birthYear}
+                          </dd>
+                        </div>
+                        {member.trainingStartDate && (
+                          <div>
+                            <dt className="text-[#777584] dark:text-[#A19DB2]">
+                              {isEn ? 'Trainee Since' : 'เริ่มเทรนนิ่ง'}
+                            </dt>
+                            <dd className="font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+                              {member.trainingStartDate}
+                            </dd>
+                          </div>
+                        )}
+                        {(member.weight || member.height) && (
+                          <div>
+                            <dt className="text-[#777584] dark:text-[#A19DB2]">
+                              {isEn ? 'Weight / Height' : 'น้ำหนัก / ส่วนสูง'}
+                            </dt>
+                            <dd className="font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+                              {member.weight ?? '-'} · {member.height ?? '-'}
+                            </dd>
+                          </div>
+                        )}
+                        {(member.bloodType || member.zodiac) && (
+                          <div>
+                            <dt className="text-[#777584] dark:text-[#A19DB2]">
+                              {isEn ? 'Blood / Zodiac' : 'กรุ๊ปเลือด / ราศี'}
+                            </dt>
+                            <dd className="font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+                              {member.bloodType ?? '-'} ·{' '}
+                              {isEn ? member.zodiac ?? '-' : `ราศี${member.zodiac ?? '-'}`}
+                            </dd>
+                          </div>
+                        )}
+                      </dl>
+
+                      {member.education && (
+                        <div className="flex items-start gap-2 text-xs text-[#777584] dark:text-[#A19DB2]">
+                          <GraduationCap className="w-4 h-4 text-[#6D4AFF] dark:text-[#B9A7FF] shrink-0 mt-0.5" />
+                          <span className="leading-relaxed">{member.education}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-[#E6E3EF] dark:border-[#282438] flex flex-wrap items-center gap-2 text-xs">
+                    {member.xHandle && (
+                      <a
+                        href={`https://x.com/${member.xHandle.replace('@', '')}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border border-[#DFD6FF]/80 dark:border-[#392E63] font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF] transition-colors"
+                      >
+                        <span>X: {member.xHandle}</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    {member.igHandle && (
+                      <a
+                        href={`https://www.instagram.com/${member.igHandle.replace('@', '')}/`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border border-[#DFD6FF]/80 dark:border-[#392E63] font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF] transition-colors"
+                      >
+                        <span>IG: {member.igHandle}</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+      </motion.div>
+    </section>
+  );
+}
