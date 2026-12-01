@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
+  Bell,
+  BellRing,
   Calendar as CalendarIcon,
   CalendarPlus,
   Check,
@@ -9,23 +11,29 @@ import {
   Clock,
   ExternalLink,
   List,
-  Loader2,
   MapPin,
   Maximize2,
-  Plus,
+  Smartphone,
   Sparkles,
   Users,
   Video,
   X,
 } from 'lucide-react';
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
-import { cmsStore } from '../services/cmsStore';
 import { normalizeScheduleMode, ScheduleEvent } from '../types/cms';
+import { resolveAppAssetUrl } from '../utils/assetUrl';
+import {
+  buildGoogleCalendarUrl,
+  downloadScheduleIcs,
+  readSavedScheduleReminderIds,
+  REMINDER_LEAD_OPTIONS,
+  ReminderLeadOption,
+  writeSavedScheduleReminderIds,
+} from '../utils/calendarReminder';
 import { DiceMark } from './DiceMark';
 import { EventPosterCard } from './EventPosterCard';
 import { ModalPortal } from './ModalPortal';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
 
 interface ScheduleSectionProps {
   events: ScheduleEvent[];
@@ -102,20 +110,6 @@ const UNIT_STYLE: Record<
       'bg-[#6D4AFF]/14 border border-[#6D4AFF]/35 text-[#4930A8] dark:text-[#D5C9FF]',
   },
 };
-
-const MEMBER_PICKER_OPTIONS = [
-  'ALL MEMBERS',
-  'MIN',
-  'ALEX',
-  'JAY',
-  'APO',
-  'JISANG',
-  'OBO',
-  'CHEESE',
-  'MADDOC',
-  'OTTO',
-  'FRAME',
-];
 
 const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
@@ -324,15 +318,29 @@ export function ScheduleSection({
     });
   }, [events, today, baseYm]);
 
-  // Filter by artist + Online/Onsite mode for /schedule
+  // Personal Fan Phone Calendar Reminders (stored privately in user's browser/device)
+  const [savedReminders, setSavedReminders] = useState<Record<string, ReminderLeadOption>>(() =>
+    readSavedScheduleReminderIds()
+  );
+  const [reminderLeadMinutes, setReminderLeadMinutes] = useState<ReminderLeadOption>(60);
+  const [onlyMyAppointments, setOnlyMyAppointments] = useState(false);
+  const [reminderToast, setReminderToast] = useState<string | null>(null);
+
+  const savedReminderCount = useMemo(
+    () => events.filter((ev) => Boolean(savedReminders[ev.id])).length,
+    [events, savedReminders]
+  );
+
+  // Filter by artist + Online/Onsite mode + Personal Reminders for /schedule
   const filteredByMemberAndType = useMemo(() => {
     return events.filter((ev) => {
       const matchArtist = artistFilter === 'ALL' || ev.artistTokens.includes(artistFilter);
       const mode = normalizeScheduleMode(ev.eventType);
       const matchType = typeFilter === 'ALL' || mode === typeFilter;
-      return matchArtist && matchType;
+      const matchReminder = !onlyMyAppointments || Boolean(savedReminders[ev.id]);
+      return matchArtist && matchType && matchReminder;
     });
-  }, [events, artistFilter, typeFilter]);
+  }, [events, artistFilter, typeFilter, onlyMyAppointments, savedReminders]);
 
   // Events in active month (Nov 2026 onward)
   const monthEvents = useMemo(() => {
@@ -350,123 +358,165 @@ export function ScheduleSection({
     return tMatches[0] ?? null;
   });
 
-  // Public Calendar Event Creation Modal state
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [isSubmittingCreate, setIsSubmittingCreate] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
-  const [createSuccess, setCreateSuccess] = useState<string | null>(null);
-  const [formTitle, setFormTitle] = useState('');
-  const [formDate, setFormDate] = useState(() =>
-    today.isoDate >= '2026-11-01' ? today.isoDate : '2026-12-01'
-  );
-  const [formStartTime, setFormStartTime] = useState('18:00');
-  const [formEndTime, setFormEndTime] = useState('');
-  const [formUnit, setFormUnit] = useState<ScheduleUnitKey>('DICE');
-  const [formEventType, setFormEventType] = useState<'Onsite' | 'Online'>('Onsite');
-  const [formAccessType, setFormAccessType] = useState<'Public' | 'Ticketed' | 'Livestream' | 'Fan Sign'>('Public');
-  const [formLocation, setFormLocation] = useState('');
-  const [formMembers, setFormMembers] = useState<string[]>(['ALL MEMBERS']);
-  const [formDescription, setFormDescription] = useState('');
-  const [formOfficialLink, setFormOfficialLink] = useState('');
-
-  const openCreateModalWithDate = (dayNum?: number) => {
-    const targetDay = String(dayNum ?? selectedDay).padStart(2, '0');
-    const targetIso = `${activeMonth.ymKey}-${targetDay}`;
-    setFormDate(targetIso >= '2026-11-01' ? targetIso : '2026-11-01');
-    setCreateError(null);
-    setIsCreateOpen(true);
+  const showReminderBanner = (msg: string) => {
+    setReminderToast(msg);
+    window.setTimeout(() => {
+      setReminderToast((prev) => (prev === msg ? null : prev));
+    }, 5500);
   };
 
-  const toggleCreateMember = (tok: string) => {
-    if (tok === 'ALL MEMBERS') {
-      setFormMembers(['ALL MEMBERS']);
-      return;
-    }
-    setFormMembers((prev) => {
-      const clean = prev.filter((x) => x !== 'ALL MEMBERS');
-      if (clean.includes(tok)) {
-        const next = clean.filter((x) => x !== tok);
-        return next.length > 0 ? next : ['ALL MEMBERS'];
-      }
-      return [...clean, tok];
+  const persistReminderForEvent = (eventId: string, minutes: ReminderLeadOption) => {
+    setSavedReminders((prev) => {
+      const next = { ...prev, [eventId]: minutes };
+      writeSavedScheduleReminderIds(next);
+      return next;
     });
   };
 
-  const handleCreateScheduleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setCreateError(null);
-    if (!formTitle.trim()) {
-      setCreateError(isEn ? 'Please enter an event title.' : 'กรุณากรอกชื่องานหรือกิจกรรม');
-      return;
-    }
-    if (!formDate || formDate < '2026-11-01') {
-      setCreateError(
-        isEn
-          ? 'Please choose a date from November 2026 onward.'
-          : 'กรุณาเลือกวันที่ตั้งแต่ 1 พฤศจิกายน 2026 เป็นต้นไป'
-      );
-      return;
-    }
-    setIsSubmittingCreate(true);
-    try {
-      const res = await fetch('/api/schedule/events', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: formTitle.trim(),
-          date: formDate,
-          startTime: formStartTime,
-          endTime: formEndTime.trim(),
-          unit: formUnit,
-          eventType: formEventType,
-          accessType: formAccessType,
-          location: formLocation.trim(),
-          artistTokens: formMembers,
-          description: formDescription.trim(),
-          officialLink: formOfficialLink.trim(),
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        event?: ScheduleEvent;
-        message?: string;
-        error?: string;
-      };
-      if (!res.ok || !data.event) {
-        throw new Error(data.message || data.error || 'ไม่สามารถเพิ่มตารางงานได้');
+  const handleTogglePersonalReminder = (ev: ScheduleEvent) => {
+    const isCurrentlySaved = Boolean(savedReminders[ev.id]);
+    setSavedReminders((prev) => {
+      const next = { ...prev };
+      if (isCurrentlySaved) {
+        delete next[ev.id];
+      } else {
+        next[ev.id] = reminderLeadMinutes;
       }
+      writeSavedScheduleReminderIds(next);
+      return next;
+    });
+    showReminderBanner(
+      isCurrentlySaved
+        ? isEn
+          ? `Removed "${ev.title}" from your personal appointment pins.`
+          : `นำนัด "${ev.title}" ออกจากรายการนัดส่วนตัวของคุณแล้ว`
+        : isEn
+          ? `Pinned "${ev.title}" to your personal appointments on this device.`
+          : `ปักหมุดนัด "${ev.title}" ไว้ในรายการเตือนความจำส่วนตัวของคุณแล้ว (บันทึกเฉพาะเครื่องของคุณ)`
+    );
+  };
 
-      cmsStore.addCommunityScheduleEvent(data.event);
-      const created = data.event;
-      const parsedYm = parseYmToYearMonth(created.date.slice(0, 7));
-      if (parsedYm) {
-        setActiveYearMonth(parsedYm);
-      }
-      setSelectedDay(created.dayOfMonth);
-      setFocusedDetailEvent(created);
-      setIsCreateOpen(false);
-      setFormTitle('');
-      setFormEndTime('');
-      setFormLocation('');
-      setFormDescription('');
-      setFormOfficialLink('');
-      setFormMembers(['ALL MEMBERS']);
-      setCreateSuccess(
-        isEn
-          ? `Added "${created.title}" to the schedule calendar.`
-          : `เพิ่มตารางงาน "${created.title}" ลงในปฏิทินเรียบร้อยแล้ว`
-      );
-      window.setTimeout(() => setCreateSuccess(null), 5000);
-    } catch (err) {
-      setCreateError(
-        err instanceof Error
-          ? err.message
-          : isEn
-            ? 'Could not save event.'
-            : 'ไม่สามารถบันทึกตารางงานได้ กรุณาลองใหม่'
-      );
-    } finally {
-      setIsSubmittingCreate(false);
-    }
+  const handleDownloadPhoneCalendar = (ev: ScheduleEvent) => {
+    downloadScheduleIcs(ev, reminderLeadMinutes, isEn);
+    persistReminderForEvent(ev.id, reminderLeadMinutes);
+    showReminderBanner(
+      isEn
+        ? `Calendar reminder (.ics) downloaded for "${ev.title}". Open the file on your phone to add the alert.`
+        : `ดาวน์โหลดไฟล์ปฏิทิน (.ics) สำหรับ "${ev.title}" แล้ว เปิดไฟล์บนมือถือเพื่อเพิ่มแจ้งเตือนลงแอปปฏิทินได้เลย`
+    );
+  };
+
+  const handleGoogleCalendarClick = (ev: ScheduleEvent) => {
+    persistReminderForEvent(ev.id, reminderLeadMinutes);
+    showReminderBanner(
+      isEn
+        ? `Pinned "${ev.title}" and opened Google Calendar in a new tab.`
+        : `เปิดหน้าตั้งเตือนลง Google Calendar และปักหมุดนัด "${ev.title}" ไว้บนเครื่องของคุณแล้ว`
+    );
+  };
+
+  const renderCalendarReminderCard = (ev: ScheduleEvent) => {
+    const isPinned = Boolean(savedReminders[ev.id]);
+    const gcalUrl = buildGoogleCalendarUrl(ev, isEn);
+
+    return (
+      <div className="rounded-2xl bg-gradient-to-br from-[#F4F0FF]/95 via-[#FAF8FF]/95 to-[#EEF6FF]/90 dark:from-[#211A3D]/90 dark:via-[#19152B]/90 dark:to-[#152038]/85 border border-[#DFD6FF] dark:border-[#392E63] p-4 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="space-y-0.5">
+            <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#4930A8] dark:text-[#D5C9FF]">
+              <Smartphone className="w-3.5 h-3.5 text-[#6D4AFF]" />
+              <span>
+                {isEn
+                  ? 'Add Reminder to Your Phone Calendar'
+                  : 'ตั้งปฏิทินเตือนความจำในโทรศัพท์'}
+              </span>
+            </p>
+            <p className="text-[11px] text-[#6B677B] dark:text-[#A19DB2] leading-relaxed">
+              {isEn
+                ? 'Save this DICE date directly to Apple Calendar or Google Calendar on your device so you never miss your appointment.'
+                : 'บันทึกวันนัดงานนี้ลงแอปปฏิทินบนมือถือของคุณ (iPhone / Android / Google Calendar) เพื่อแจ้งเตือนส่วนตัวเฉพาะเครื่องของคุณ'}
+            </p>
+          </div>
+          {isPinned && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold shrink-0">
+              <BellRing className="w-3 h-3" />
+              <span>{isEn ? 'Pinned' : 'นัดไว้แล้ว'}</span>
+            </span>
+          )}
+        </div>
+
+        {/* Reminder Lead Time Selector */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-medium text-[#777584] dark:text-[#A19DB2] mr-0.5">
+            {isEn ? 'Alert:' : 'แจ้งเตือน:'}
+          </span>
+          {REMINDER_LEAD_OPTIONS.map((opt) => {
+            const active = reminderLeadMinutes === opt.minutes;
+            return (
+              <button
+                key={opt.minutes}
+                type="button"
+                onClick={() => setReminderLeadMinutes(opt.minutes)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white shadow-xs'
+                    : 'bg-white/75 dark:bg-[#161224]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:border-[#6D4AFF]'
+                }`}
+              >
+                {isEn ? opt.labelEn : opt.labelTh}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Phone Calendar Actions */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleDownloadPhoneCalendar(ev)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-[0_10px_22px_-10px_rgba(109,74,255,0.65)] transition-all cursor-pointer"
+          >
+            <CalendarPlus className="w-3.5 h-3.5" />
+            <span>
+              {isEn ? 'Apple / Phone Calendar (.ics)' : 'เพิ่มลงปฏิทินมือถือ (iPhone / .ics)'}
+            </span>
+          </button>
+
+          <a
+            href={gcalUrl}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => handleGoogleCalendarClick(ev)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/85 dark:bg-[#221A3C]/85 border border-[#DFD6FF] dark:border-[#3E326B] hover:border-[#6D4AFF] text-[#4930A8] dark:text-[#EFEAFF] text-xs font-semibold transition-all"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-[#6D4AFF]" />
+            <span>Google Calendar</span>
+          </a>
+
+          <button
+            type="button"
+            onClick={() => handleTogglePersonalReminder(ev)}
+            aria-pressed={isPinned}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-semibold transition-all cursor-pointer ${
+              isPinned
+                ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
+                : 'bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
+            }`}
+          >
+            {isPinned ? <Check className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+            <span>
+              {isPinned
+                ? isEn
+                  ? 'Saved to My Plan'
+                  : 'ปักหมุดนัดแล้ว'
+                : isEn
+                  ? 'Pin Appointment'
+                  : 'ปักหมุดนัดของฉัน'}
+            </span>
+          </button>
+        </div>
+      </div>
+    );
   };
 
   // Sync when selectedEvent arrives from Search or Spotlight navigation
@@ -607,11 +657,19 @@ export function ScheduleSection({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => openCreateModalWithDate()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-[0_10px_24px_-10px_rgba(109,74,255,0.65)] backdrop-blur-md transition-all cursor-pointer whitespace-nowrap"
+                onClick={() => setOnlyMyAppointments((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border backdrop-blur-md transition-all cursor-pointer whitespace-nowrap ${
+                  onlyMyAppointments
+                    ? 'bg-emerald-600/90 border-emerald-500 text-white shadow-[0_10px_24px_-10px_rgba(16,185,129,0.55)]'
+                    : 'bg-[#EFEAFF]/80 dark:bg-[#231C3E]/80 border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
+                }`}
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{isEn ? 'Add Schedule Event' : 'เพิ่มตารางงาน (ตั้งปฏิทิน)'}</span>
+                <BellRing className="w-3.5 h-3.5" />
+                <span>
+                  {isEn
+                    ? `My Appointments (${savedReminderCount})`
+                    : `นัดของฉัน (${savedReminderCount})`}
+                </span>
               </button>
 
               {/* Online / Onsite Filter */}
@@ -776,7 +834,7 @@ export function ScheduleSection({
           /* FULL CALENDAR PAGE (/schedule) — SPLIT LAYOUT: COMPACT FROSTED CALENDAR LEFT + DETAILS RIGHT */
           <>
             <AnimatePresence>
-              {createSuccess && (
+              {reminderToast && (
                 <motion.div
                   initial={{ opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -785,11 +843,11 @@ export function ScheduleSection({
                 >
                   <span className="inline-flex items-center gap-2">
                     <Sparkles className="w-4 h-4 shrink-0" />
-                    <span>{createSuccess}</span>
+                    <span>{reminderToast}</span>
                   </span>
                   <button
                     type="button"
-                    onClick={() => setCreateSuccess(null)}
+                    onClick={() => setReminderToast(null)}
                     className="cursor-pointer hover:opacity-75"
                   >
                     <X className="w-4 h-4" />
@@ -915,6 +973,8 @@ export function ScheduleSection({
                         const primaryUnit: ScheduleUnitKey = dayUnits[0] || 'DICE';
                         const primaryStyle = UNIT_STYLE[primaryUnit];
 
+                        const dayHasPinnedReminder = dayEvents.some((ev) => Boolean(savedReminders[ev.id]));
+
                         return (
                           <button
                             key={day}
@@ -932,6 +992,14 @@ export function ScheduleSection({
                                     : 'bg-white/75 dark:bg-[#181524]/75 border-[#EFEBF7]/85 dark:border-[#262138] text-[#777584] dark:text-[#A19DB2] hover:border-[#6D4AFF]/45'
                             }`}
                           >
+                            {dayHasPinnedReminder && (
+                              <span
+                                title={isEn ? 'You have a reminder set on this day' : 'คุณมีนัดงานศิลปินในวันนี้'}
+                                className={`absolute top-1 right-1 w-2 h-2 rounded-full ${
+                                  isSelected ? 'bg-emerald-300' : 'bg-emerald-500'
+                                }`}
+                              />
+                            )}
                             <span className="text-[11px] font-bold tabular-nums leading-none">
                               {day}
                             </span>
@@ -1204,6 +1272,8 @@ export function ScheduleSection({
                           </div>
                         </dl>
 
+                        {renderCalendarReminderCard(activeRightEvent)}
+
                         {(activeRightEvent.officialLink || activeRightEvent.streamingLink) && (
                           <div className="flex flex-wrap items-center gap-2.5 pt-1">
                             {activeRightEvent.officialLink && (
@@ -1245,23 +1315,25 @@ export function ScheduleSection({
                                 : `ไม่มีตารางงานในวันที่ ${selectedDay} ${activeMonth.label}`}
                           </h3>
                           <p className="text-xs text-[#777584] dark:text-[#A19DB2] max-w-sm mx-auto">
-                            {isEn
-                              ? 'Select a colored dot on the calendar, switch month, or add a new DICE schedule event for this date.'
-                              : 'เลือกวันที่มีจุดสีบนปฏิทิน หรือกดเพิ่มตารางงานสำหรับวันที่นี้ได้เลย'}
+                            {onlyMyAppointments
+                              ? isEn
+                                ? 'You have no pinned appointments on this date. Show all official schedules or pin an event from the calendar.'
+                                : 'คุณยังไม่ได้ปักหมุดนัดหมายไว้ในวันนี้ กดดูตารางงานทั้งหมดหรือเลือกวันที่มีงานเพื่อตั้งปฏิทินเตือนความจำ'
+                              : isEn
+                                ? 'Select a colored date tile on the calendar or switch month to browse upcoming DICE schedules.'
+                                : 'เลือกวันที่มีจุดสีบนปฏิทิน หรือเลือกเปลี่ยนเดือนเพื่อดูตารางงานอื่นของ DICE และกดตั้งปฏิทินเตือนบนมือถือได้เลย'}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => openCreateModalWithDate(selectedDay)}
-                          className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#EFEAFF]/85 dark:bg-[#261E42]/85 border border-[#DFD6FF]/85 dark:border-[#392E63] hover:bg-[#E4DBFF] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] transition-all cursor-pointer"
-                        >
-                          <CalendarPlus className="w-3.5 h-3.5 text-[#6D4AFF]" />
-                          <span>
-                            {isEn
-                              ? `Add Event on ${String(selectedDay).padStart(2, '0')} ${activeMonth.shortLabel}`
-                              : `เพิ่มตารางงานวันที่ ${selectedDay} ${activeMonth.shortLabel}`}
-                          </span>
-                        </button>
+                        {onlyMyAppointments && (
+                          <button
+                            type="button"
+                            onClick={() => setOnlyMyAppointments(false)}
+                            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#EFEAFF]/85 dark:bg-[#261E42]/85 border border-[#DFD6FF]/85 dark:border-[#392E63] hover:bg-[#E4DBFF] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] transition-all cursor-pointer"
+                          >
+                            <CalendarIcon className="w-3.5 h-3.5 text-[#6D4AFF]" />
+                            <span>{isEn ? 'Show All Official Schedules' : 'แสดงตารางงานทั้งหมด'}</span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1313,18 +1385,24 @@ export function ScheduleSection({
                 {monthEvents.length === 0 ? (
                   <div className="rounded-3xl bg-white/78 dark:bg-[#15131E]/78 backdrop-blur-xl border border-white/70 dark:border-[#2C2642] p-10 text-center text-sm text-[#777584] dark:text-[#A19DB2] space-y-3">
                     <p>
-                      {isEn
-                        ? `No events scheduled in ${activeMonth.label} yet.`
-                        : `ยังไม่มีตารางงานในเดือน ${activeMonth.label}`}
+                      {onlyMyAppointments
+                        ? isEn
+                          ? `No pinned appointments in ${activeMonth.label}.`
+                          : `ยังไม่มีนัดหมายที่คุณปักหมุดไว้ในเดือน ${activeMonth.label}`
+                        : isEn
+                          ? `No events scheduled in ${activeMonth.label} yet.`
+                          : `ยังไม่มีตารางงานในเดือน ${activeMonth.label}`}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => openCreateModalWithDate(1)}
-                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#EFEAFF]/85 dark:bg-[#261E42]/85 border border-[#DFD6FF]/85 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] cursor-pointer"
-                    >
-                      <CalendarPlus className="w-3.5 h-3.5 text-[#6D4AFF]" />
-                      <span>{isEn ? 'Add Schedule Event' : 'เพิ่มตารางงานในเดือนนี้'}</span>
-                    </button>
+                    {onlyMyAppointments && (
+                      <button
+                        type="button"
+                        onClick={() => setOnlyMyAppointments(false)}
+                        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#EFEAFF]/85 dark:bg-[#261E42]/85 border border-[#DFD6FF]/85 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] cursor-pointer"
+                      >
+                        <CalendarIcon className="w-3.5 h-3.5 text-[#6D4AFF]" />
+                        <span>{isEn ? 'Show All Schedules' : 'แสดงตารางงานทั้งหมด'}</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="rounded-3xl bg-white/78 dark:bg-[#15131E]/78 backdrop-blur-xl border border-white/70 dark:border-[#2C2642] divide-y divide-[#E6E3EF]/75 dark:divide-[#282438] overflow-hidden">
@@ -1500,6 +1578,8 @@ export function ScheduleSection({
                     </div>
                   </dl>
 
+                  {renderCalendarReminderCard(selectedEvent)}
+
                   <div className="flex flex-wrap items-center gap-2.5">
                     {selectedEvent.officialLink && (
                       <a
@@ -1528,273 +1608,6 @@ export function ScheduleSection({
               </div>
             </motion.div>
           </motion.div>
-          )}
-        </AnimatePresence>
-      </ModalPortal>
-
-      {/* Public Schedule Creation Modal ("ตั้งปฏิทิน / เพิ่มตารางงาน") */}
-      <ModalPortal isLocked={isCreateOpen}>
-        <AnimatePresence>
-          {isCreateOpen && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.16 }}
-              onClick={() => !isSubmittingCreate && setIsCreateOpen(false)}
-              className="fixed inset-0 z-[125] flex items-center justify-center p-4 bg-[#141021]/60 backdrop-blur-md"
-              role="dialog"
-              aria-modal="true"
-              aria-label={isEn ? 'Add Schedule Event' : 'เพิ่มตารางงานเข้าปฏิทิน'}
-            >
-              <motion.div
-                initial={{ opacity: 0, y: 16, scale: 0.97 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 12, scale: 0.97 }}
-                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-xl max-h-[90vh] flex flex-col rounded-3xl bg-white/92 dark:bg-[#171326]/92 backdrop-blur-xl border border-white/75 dark:border-[#342B59] shadow-2xl overflow-hidden"
-              >
-                <div className="px-6 py-4 border-b border-[#E6E3EF]/75 dark:border-[#2A2442] flex items-center justify-between shrink-0 bg-[#F8F5FF]/70 dark:bg-[#1E1835]/70">
-                  <div className="flex items-center gap-2">
-                    <CalendarPlus className="w-4 h-4 text-[#6D4AFF]" />
-                    <h3 className="text-base font-bold text-[#22212A] dark:text-[#F4F3F8]">
-                      {isEn ? 'Add DICE Schedule Event' : 'เพิ่มตารางงาน (ตั้งปฏิทิน DICE)'}
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={isSubmittingCreate}
-                    onClick={() => setIsCreateOpen(false)}
-                    aria-label={isEn ? 'Close modal' : 'ปิดหน้าต่าง'}
-                    className="w-8 h-8 rounded-full bg-[#EFEAFF]/80 dark:bg-[#261E42]/80 text-[#4930A8] dark:text-[#D5C9FF] inline-flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <form onSubmit={handleCreateScheduleSubmit} className="p-6 space-y-4 overflow-y-auto text-xs">
-                  <div>
-                    <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
-                      {isEn ? 'Event Title *' : 'ชื่องาน / กิจกรรม *'}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={140}
-                      value={formTitle}
-                      onChange={(e) => setFormTitle(e.target.value)}
-                      placeholder={isEn ? 'e.g. DICE Fan Meeting in Bangkok' : 'เช่น DICE Special Fan Sign Stage'}
-                      className="w-full px-4 py-2.5 rounded-2xl bg-[#F7F6FC] dark:bg-[#211B38] border border-[#DFD6FF] dark:border-[#392E63] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
-                        {isEn ? 'Date *' : 'วันที่ *'}
-                      </label>
-                      <input
-                        type="date"
-                        required
-                        min="2026-11-01"
-                        value={formDate}
-                        onChange={(e) => setFormDate(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F6FC] dark:bg-[#211B38] border border-[#DFD6FF] dark:border-[#392E63] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
-                        {isEn ? 'Start Time *' : 'เวลาเริ่ม *'}
-                      </label>
-                      <input
-                        type="time"
-                        required
-                        value={formStartTime}
-                        onChange={(e) => setFormStartTime(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F6FC] dark:bg-[#211B38] border border-[#DFD6FF] dark:border-[#392E63] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
-                        {isEn ? 'End Time' : 'เวลาจบ (ไม่บังคับ)'}
-                      </label>
-                      <input
-                        type="time"
-                        value={formEndTime}
-                        onChange={(e) => setFormEndTime(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F6FC] dark:bg-[#211B38] border border-[#DFD6FF] dark:border-[#392E63] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Unit Color Selector */}
-                  <div>
-                    <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
-                      {isEn ? 'Unit / Color Code' : 'ยูนิต / สีบนปฏิทิน'}
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(['DICE', 'DICERED', 'DICEBLUE'] as ScheduleUnitKey[]).map((u) => {
-                        const active = formUnit === u;
-                        return (
-                          <button
-                            key={u}
-                            type="button"
-                            onClick={() => setFormUnit(u)}
-                            className={`py-2 px-3 rounded-full border font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                              active ? UNIT_STYLE[u].selectedTileClass : UNIT_STYLE[u].badgeClass
-                            }`}
-                          >
-                            <span
-                              className={`w-2 h-2 rounded-full ${
-                                active ? 'bg-white' : UNIT_STYLE[u].dotClass
-                              }`}
-                            />
-                            <span>{u}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
-                        {isEn ? 'Format' : 'รูปแบบงาน'}
-                      </label>
-                      <select
-                        value={formEventType}
-                        onChange={(e) => setFormEventType(e.target.value as 'Onsite' | 'Online')}
-                        className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F6FC] dark:bg-[#211B38] border border-[#DFD6FF] dark:border-[#392E63] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
-                      >
-                        <option value="Onsite">Onsite</option>
-                        <option value="Online">Online</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
-                        {isEn ? 'Access Type' : 'การเข้าร่วม'}
-                      </label>
-                      <select
-                        value={formAccessType}
-                        onChange={(e) =>
-                          setFormAccessType(
-                            e.target.value as 'Public' | 'Ticketed' | 'Livestream' | 'Fan Sign'
-                          )
-                        }
-                        className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F6FC] dark:bg-[#211B38] border border-[#DFD6FF] dark:border-[#392E63] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
-                      >
-                        <option value="Public">Public</option>
-                        <option value="Ticketed">Ticketed</option>
-                        <option value="Livestream">Livestream</option>
-                        <option value="Fan Sign">Fan Sign</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
-                      {isEn ? 'Venue / Broadcast Channel' : 'สถานที่ / ช่องทางรับชม'}
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={140}
-                      value={formLocation}
-                      onChange={(e) => setFormLocation(e.target.value)}
-                      placeholder={isEn ? 'e.g. Paragon Hall / YouTube Live' : 'เช่น Siam Paragon / YouTube Live'}
-                      className="w-full px-4 py-2.5 rounded-2xl bg-[#F7F6FC] dark:bg-[#211B38] border border-[#DFD6FF] dark:border-[#392E63] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
-                      {isEn ? 'Participating Members' : 'เมมเบอร์ที่เข้าร่วม'}
-                    </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {MEMBER_PICKER_OPTIONS.map((tok) => {
-                        const active = formMembers.includes(tok);
-                        return (
-                          <button
-                            key={tok}
-                            type="button"
-                            onClick={() => toggleCreateMember(tok)}
-                            className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer border ${
-                              active
-                                ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white'
-                                : 'bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF]'
-                            }`}
-                          >
-                            {active && <Check className="w-3 h-3" />}
-                            <span>{tok}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
-                      {isEn ? 'Description' : 'รายละเอียดเพิ่มเติม'}
-                    </label>
-                    <textarea
-                      rows={2}
-                      maxLength={320}
-                      value={formDescription}
-                      onChange={(e) => setFormDescription(e.target.value)}
-                      placeholder={isEn ? 'Event notes or dress code...' : 'รายละเอียดกำหนดการหรือข้อแนะนำเพิ่มเติม...'}
-                      className="w-full px-4 py-2.5 rounded-2xl bg-[#F7F6FC] dark:bg-[#211B38] border border-[#DFD6FF] dark:border-[#392E63] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
-                      {isEn ? 'Official Link (optional)' : 'ลิงก์ประกาศ (ถ้ามี)'}
-                    </label>
-                    <input
-                      type="url"
-                      value={formOfficialLink}
-                      onChange={(e) => setFormOfficialLink(e.target.value)}
-                      placeholder="https://x.com/..."
-                      className="w-full px-4 py-2.5 rounded-2xl bg-[#F7F6FC] dark:bg-[#211B38] border border-[#DFD6FF] dark:border-[#392E63] text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
-                    />
-                  </div>
-
-                  {createError && (
-                    <p className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-rose-600 dark:text-rose-300 font-medium">
-                      {createError}
-                    </p>
-                  )}
-
-                  <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-[#ECE9F4] dark:border-[#262236]">
-                    <button
-                      type="button"
-                      disabled={isSubmittingCreate}
-                      onClick={() => setIsCreateOpen(false)}
-                      className="px-5 py-2.5 rounded-full bg-[#EFEAFF]/80 dark:bg-[#261E42]/80 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] font-semibold cursor-pointer"
-                    >
-                      {isEn ? 'Cancel' : 'ยกเลิก'}
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={isSubmittingCreate}
-                      className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] disabled:opacity-60 text-white font-semibold shadow-[0_10px_24px_-10px_rgba(109,74,255,0.65)] cursor-pointer"
-                    >
-                      {isSubmittingCreate ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>{isEn ? 'Saving...' : 'กำลังบันทึก...'}</span>
-                        </>
-                      ) : (
-                        <>
-                          <CalendarPlus className="w-4 h-4" />
-                          <span>{isEn ? 'Save to Calendar' : 'บันทึกลงปฏิทิน'}</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </form>
-              </motion.div>
-            </motion.div>
           )}
         </AnimatePresence>
       </ModalPortal>

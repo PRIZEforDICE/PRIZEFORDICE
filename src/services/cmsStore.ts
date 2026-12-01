@@ -494,34 +494,8 @@ export const cmsStore = {
     }
   },
 
-  // 5. Schedules (merges community calendar events + admin/default schedule events)
-  getSchedules: () => {
-    const community = readArray<ScheduleEvent>(KEYS.communitySchedules, []);
-    const base = readArray<ScheduleEvent>(KEYS.schedules, scheduleEvents);
-    const seen = new Set<string>();
-    const combined: ScheduleEvent[] = [];
-    for (const ev of [...community, ...base]) {
-      if (ev && !seen.has(ev.id)) {
-        seen.add(ev.id);
-        combined.push(ev);
-      }
-    }
-    return combined;
-  },
-  addCommunityScheduleEvent: (ev: ScheduleEvent) => {
-    const existing = readArray<ScheduleEvent>(KEYS.communitySchedules, []);
-    const next = [ev, ...existing.filter((x) => x.id !== ev.id)];
-    try {
-      window.localStorage.setItem(KEYS.communitySchedules, JSON.stringify(next));
-      const meta = readLocalMeta();
-      meta.communitySchedules = Date.now();
-      writeLocalMeta(meta);
-    } catch {
-      // Ignore storage quota errors
-    }
-    window.dispatchEvent(new Event('pfd-cms-updated'));
-    return next;
-  },
+  // 5. Schedules (official & admin-managed schedule events only)
+  getSchedules: () => readArray<ScheduleEvent>(KEYS.schedules, scheduleEvents),
   saveSchedules: (items: ScheduleEvent[]) => writeValue('schedules', items),
   resetSchedules: () => removeKey(KEYS.schedules, scheduleEvents),
 
