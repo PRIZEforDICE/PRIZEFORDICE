@@ -635,7 +635,7 @@ export function FloatingHeader({
                   onClick={() => handleLinkClick('/prize-guide')}
                   className="py-2.5 px-3 rounded-xl hover:bg-[#F6F4FC] dark:hover:bg-[#1E1933] text-sm font-medium text-[#22212A] dark:text-[#F4F3F8] hover:text-[#6D4AFF] dark:hover:text-[#D5C9FF] text-left transition-colors cursor-pointer"
                 >
-                  {isEn ? 'PRIZE Guide' : 'คู่มือการเป็นไพรซ์'}
+                  {isEn ? "P'PRIZE Guide" : 'คู่มือพี่ไพรซ์'}
                 </button>
                 <button
                   type="button"

@@ -6,6 +6,7 @@
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { Component, ErrorInfo, ReactNode, useCallback, useEffect, useState } from 'react';
 import { AboutWebsitePage } from './components/AboutWebsitePage';
+import { AncientTomeDocumentary } from './components/AncientTomeDocumentary';
 import { ArtistInfoSection } from './components/ArtistInfoSection';
 import { ContactPage } from './components/ContactPage';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
@@ -55,6 +56,7 @@ import {
   localizeWorkBlocks,
   localizeWorkItems,
 } from './data/enTranslations';
+import { OFFICIAL_DICE_SOCIAL_LINKS } from './data/artists';
 import { cmsStore } from './services/cmsStore';
 import { contentRepository } from './services/contentRepository';
 import { GalleryItem, NewsItem, ScheduleEvent, WorkItem, WorkSectionSlug } from './types/cms';
@@ -152,13 +154,50 @@ function AppContent() {
   const [selectedWork, setSelectedWork] = useState<WorkItem | null>(null);
   const [selectedPhoto, setSelectedPhoto] = useState<GalleryItem | null>(null);
 
-  // Trigger re-read whenever Admin CMS updates banners or Today Updates, and hydrate server state on mount
+  // Trigger re-read whenever Admin CMS updates, hydrate server state on mount, and re-sync when switching tabs/windows
   useEffect(() => {
     const onCmsUpdated = () => setCmsVersion((prev) => prev + 1);
+    const onWindowFocus = () => {
+      void cmsStore.hydrateFromServer({ force: true });
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void cmsStore.hydrateFromServer({ force: true });
+      }
+    };
     window.addEventListener('pfd-cms-updated', onCmsUpdated);
-    void cmsStore.hydrateFromServer();
-    return () => window.removeEventListener('pfd-cms-updated', onCmsUpdated);
+    window.addEventListener('focus', onWindowFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    void cmsStore.hydrateFromServer({ force: true });
+    return () => {
+      window.removeEventListener('pfd-cms-updated', onCmsUpdated);
+      window.removeEventListener('focus', onWindowFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, []);
+
+  useEffect(() => {
+    if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+      void cmsStore.hydrateFromServer({ force: true });
+    }
+  }, [pathname]);
+
+  useEffect(() => {
+    const defaultTitle = 'PRIZE FOR DICE — ข่าวสาร ตารางงาน ผลงาน และข้อมูลวง DICE (SONRAY MUSIC)';
+    const defaultDesc =
+      'PRIZE FOR DICE แพลตฟอร์มข่าวสาร ตารางงาน #DICESCHEDULE ผลงานเพลง อัลบั้ม คลังภาพ และข้อมูลสมาชิกทั้ง 10 คนของวง DICE (SONRAY MUSIC)';
+    const title = pathname === '/documentary' ? 'สารคดีน้องไดซ์' : defaultTitle;
+    const desc = pathname === '/documentary' ? 'สารคดีน้องไดซ์' : defaultDesc;
+
+    document.title = title;
+    const setMeta = (selector: string, val: string) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute('content', val);
+    };
+    setMeta('meta[name="description"]', desc);
+    setMeta('meta[property="og:title"]', title);
+    setMeta('meta[property="og:description"]', desc);
+  }, [pathname]);
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const _refreshKey = cmsVersion;
@@ -294,7 +333,7 @@ function AppContent() {
     }
 
     if (pathname === '/prize-guide') {
-      return <PrizeGuidePage settings={siteSettings} onNavigate={(path) => navigateTo(path)} />;
+      return <PrizeGuidePage onNavigate={(path) => navigateTo(path)} />;
     }
 
     if (pathname === '/roadmap') {
@@ -444,7 +483,7 @@ function AppContent() {
           diceBlocks={diceBlocks}
           members={artistInfo.members}
           facts={artistInfo.facts}
-          socialLinks={siteSettings.socialLinks}
+          socialLinks={OFFICIAL_DICE_SOCIAL_LINKS}
           artistLogo={siteSettings.artistLogo}
           onNavigate={(path) => navigateTo(path)}
         />
@@ -517,7 +556,7 @@ function AppContent() {
                   key="information"
                   members={artistInfo.members}
                   facts={artistInfo.facts}
-                  socialLinks={siteSettings.socialLinks}
+                  socialLinks={OFFICIAL_DICE_SOCIAL_LINKS}
                   artistLogo={siteSettings.artistLogo}
                   onOpenFullPage={() => navigateTo('/dice/members')}
                 />
@@ -547,6 +586,8 @@ function AppContent() {
             onNavigateHome={() => navigateTo('/')}
           />
         </ProtectedAdminRoute>
+      ) : pathname === '/documentary' ? (
+        <AncientTomeDocumentary standalone />
       ) : pathname === '/gallery' ||
         pathname === '/dice/gallery' ||
         pathname.startsWith('/gallery/') ? (

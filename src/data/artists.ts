@@ -270,6 +270,13 @@ export const officialArtistFacts = [
   { label: 'ชื่อแฟนคลับ', value: 'PRIZE (ไพรซ์)' },
 ];
 
+export const OFFICIAL_DICE_SOCIAL_LINKS = [
+  { label: 'Instagram', handle: '@dice.sonray', url: 'https://www.instagram.com/dice.sonray/' },
+  { label: 'X (Twitter)', handle: '@DICE_SONRAY', url: 'https://twitter.com/DICE_SONRAY' },
+  { label: 'Facebook', handle: 'DICE.SONRAY', url: 'https://www.facebook.com/DICE.SONRAY' },
+  { label: 'TikTok', handle: '@dice.sonray', url: 'https://www.tiktok.com/@dice.sonray' },
+];
+
 export const defaultDiceCategoryBlocks: DiceCategoryBlock[] = [
   {
     slug: 'members',

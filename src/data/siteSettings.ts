@@ -20,10 +20,10 @@ export const siteSettings: SiteSettings = {
   copyright: LOCKED_COPYRIGHT,
   contactEmail: 'contact@prizefordice.com',
   socialLinks: [
-    { label: 'TikTok', handle: '@PRIZEFORDICE', url: 'https://www.tiktok.com/@PRIZEFORDICE' },
+    { label: 'TikTok', handle: 'PRIZEFORDICE', url: 'https://www.tiktok.com/@PRIZEFORDICE' },
     { label: 'Facebook', handle: 'PRIZEFORDICE', url: 'https://www.facebook.com/PRIZEFORDICE' },
-    { label: 'X (Twitter)', handle: '@PRIZEFORDICE', url: 'https://x.com/PRIZEFORDICE' },
-    { label: 'Instagram', handle: '@PRIZEFORDICE_TH', url: 'https://www.instagram.com/PRIZEFORDICE_TH/' },
+    { label: 'X', handle: 'PRIZEFORDICE', url: 'https://x.com/PRIZEFORDICE' },
+    { label: 'Instagram', handle: 'prizefordice_th', url: 'https://www.instagram.com/prizefordice_th/' },
   ],
   aboutWebsite: {
     eyebrow: 'ABOUT WEBSITE',

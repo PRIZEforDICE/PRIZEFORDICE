@@ -551,7 +551,7 @@
   ],
   "_meta": {
     "works": 1795959594160,
-    "banners": 1795954170307,
+    "banners": 1796037920033,
     "todayUpdates": 1795954439171,
     "dicePicks": 1795954439171,
     "galleryItems": 1795954439171,
@@ -567,11 +567,11 @@
     "fanGalleryItems": 1796032950056
   },
   "_updatedBy": "prizeofdice@gmail.com",
-  "_updatedAt": 1796032950056,
+  "_updatedAt": 1796202567386,
   "banners": [
     {
       "id": "banner-1795944072847",
-      "image": "/uploads/1795954169894-prizefordiceposter-73d92876.png",
+      "image": "/uploads/1796037916048-prizefordiceposter-8e8d969d.png",
       "imageAlt": "website",
       "linkUrl": "www.prizefordice.com",
       "platformName": "website",
@@ -774,24 +774,24 @@
     "contactEmail": "contact@prizefordice.com",
     "socialLinks": [
       {
-        "label": "Instagram",
-        "handle": "@dice.sonray",
-        "url": "https://www.instagram.com/dice.sonray/"
-      },
-      {
-        "label": "X (Twitter)",
-        "handle": "@DICE_SONRAY",
-        "url": "https://twitter.com/DICE_SONRAY"
+        "label": "TikTok",
+        "handle": "PRIZEFORDICE",
+        "url": "https://www.tiktok.com/@PRIZEFORDICE"
       },
       {
         "label": "Facebook",
-        "handle": "DICE.SONRAY",
-        "url": "https://www.facebook.com/DICE.SONRAY"
+        "handle": "PRIZEFORDICE",
+        "url": "https://www.facebook.com/PRIZEFORDICE"
       },
       {
-        "label": "TikTok",
-        "handle": "@dice.sonray",
-        "url": "https://www.tiktok.com/@dice.sonray"
+        "label": "X",
+        "handle": "PRIZEFORDICE",
+        "url": "https://x.com/PRIZEFORDICE"
+      },
+      {
+        "label": "Instagram",
+        "handle": "prizefordice_th",
+        "url": "https://www.instagram.com/prizefordice_th/"
       }
     ],
     "aboutWebsite": {

@@ -50,11 +50,11 @@ export function HelpPage({ settings, onNavigate }: HelpPageProps) {
       id: 'faq-schedule',
       icon: Calendar,
       q: isEn
-        ? 'What do the colors on the DICE Schedule Calendar mean, and can fans add events?'
-        : 'สีในปฏิทินตารางงาน DICE หมายถึงอะไร และสามารถเพิ่มตารางงานได้หรือไม่?',
+        ? 'What do the colors on the DICE Schedule Calendar mean, and how do I set reminders on my phone?'
+        : 'สีในปฏิทินตารางงาน DICE หมายถึงอะไร และตั้งแจ้งเตือนลงปฏิทินมือถือได้อย่างไร?',
       a: isEn
-        ? 'Calendar date tiles and badges are color-coded by unit: Purple represents DICE / All Members, Red represents DICERED, and Blue represents DICEBLUE. Anyone can click "+ Add Schedule" at the top of the Schedule Calendar page to submit a public event onto the calendar.'
-        : 'สีในปฏิทินแบ่งตามยูนิตของวง ได้แก่ สีม่วง (DICE / รวมสมาชิก), สีแดง (DICERED) และสีฟ้า (DICEBLUE) และผู้ใช้งานทุกคนสามารถกดปุ่ม "+ เพิ่มตารางงาน (ตั้งปฏิทิน)" ในหน้าปฏิทินตารางงานเพื่อตั้งนัดหมายหรือเพิ่มตารางงานลงบนปฏิทินได้ทันที',
+        ? 'Calendar date tiles and badges are color-coded by unit: Purple represents DICE / All Members, Red represents DICERED, and Blue represents DICEBLUE. Open any event to save it directly to Google Calendar or download a calendar file (.ics) for iPhone and Android reminders.'
+        : 'สีในปฏิทินแบ่งตามยูนิตของวง ได้แก่ สีม่วง (DICE / รวมสมาชิก), สีแดง (DICERED) และสีฟ้า (DICEBLUE) โดยคุณสามารถกดที่งานที่สนใจเพื่อบันทึกลง Google Calendar, ดาวน์โหลดไฟล์ .ics เข้าปฏิทินในมือถือ (iOS/Android) หรือกดบันทึกนัดหมายเตือนความจำไว้บนหน้าเว็บได้ทันที',
     },
     {
       id: 'faq-password',
@@ -114,7 +114,7 @@ export function HelpPage({ settings, onNavigate }: HelpPageProps) {
               className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF]/88 hover:bg-[#6D4AFF] text-white text-xs font-semibold border border-white/25 backdrop-blur-md shadow-sm transition-all cursor-pointer"
             >
               <HelpCircle className="w-4 h-4" />
-              <span>{isEn ? 'Open PRIZE Starter Guide' : 'เปิดคู่มือการเป็นไพรซ์'}</span>
+              <span>{isEn ? "Open P'PRIZE Guide" : 'เปิดคู่มือพี่ไพรซ์'}</span>
             </button>
             <button
               type="button"

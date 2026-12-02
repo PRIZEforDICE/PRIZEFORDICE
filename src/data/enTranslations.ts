@@ -43,7 +43,7 @@ const MEGA_COLUMN_EN: Record<string, { heading: string; links: Record<string, st
       'mm-all-search': 'Search',
       'mm-all-news': 'News',
       'mm-all-schedule': 'Schedule',
-      'mm-all-prize-guide': 'PRIZE Guide',
+      'mm-all-prize-guide': "P'PRIZE Guide",
       'mm-all-works': 'Works',
       'mm-all-dicetube': 'DICETUBE',
       'mm-all-dice': 'DICE',

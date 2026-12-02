@@ -586,20 +586,161 @@ function clearMemberSessionCookie(req: Request, res: Response): void {
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
-async function readFanMembersFile(filePath: string): Promise<StoredFanMember[]> {
+const SYSTEM_CLOUD_BUCKET = 'pfd-system';
+const CLOUD_CACHE_TTL_MS = 1000;
+let systemBucketReady = false;
+const cloudJsonCache = new Map<string, { data: unknown; fetchedAt: number }>();
+
+const DEFAULT_WEBSITE_SOCIAL_LINKS = [
+  { label: 'TikTok', handle: 'PRIZEFORDICE', url: 'https://www.tiktok.com/@PRIZEFORDICE' },
+  { label: 'Facebook', handle: 'PRIZEFORDICE', url: 'https://www.facebook.com/PRIZEFORDICE' },
+  { label: 'X', handle: 'PRIZEFORDICE', url: 'https://x.com/PRIZEFORDICE' },
+  { label: 'Instagram', handle: 'prizefordice_th', url: 'https://www.instagram.com/prizefordice_th/' },
+];
+
+function migrateLegacyWebsiteSocialLinks(state: Record<string, unknown>): Record<string, unknown> {
+  const settings = state.siteSettings;
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return state;
+  const sObj = settings as Record<string, unknown>;
+  const links = Array.isArray(sObj.socialLinks) ? (sObj.socialLinks as Array<Record<string, unknown>>) : null;
+  if (!links) return state;
+
+  const isLegacyArtistOnlyLinks =
+    links.length > 0 &&
+    links.every((l) => {
+      const handle = typeof l?.handle === 'string' ? l.handle.toLowerCase() : '';
+      return handle.includes('dice.sonray') || handle.includes('dice_sonray');
+    });
+
+  if (!isLegacyArtistOnlyLinks) return state;
+
+  return {
+    ...state,
+    siteSettings: {
+      ...sObj,
+      socialLinks: DEFAULT_WEBSITE_SOCIAL_LINKS,
+    },
+  };
+}
+
+async function ensureSystemCloudBucket(sb: NonNullable<ReturnType<typeof createServerSupabaseClient>>): Promise<void> {
+  if (systemBucketReady) return;
   try {
-    const raw = await fs.readFile(filePath, 'utf8');
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as StoredFanMember[]) : [];
+    const { data } = await sb.storage.getBucket(SYSTEM_CLOUD_BUCKET);
+    if (!data) {
+      await sb.storage.createBucket(SYSTEM_CLOUD_BUCKET, { public: false });
+    }
+    systemBucketReady = true;
   } catch {
-    return [];
+    try {
+      await sb.storage.createBucket(SYSTEM_CLOUD_BUCKET, { public: false });
+      systemBucketReady = true;
+    } catch {
+      // Ignore if bucket already exists or race condition
+    }
   }
 }
 
-async function writeJsonAtomic(filePath: string, data: unknown): Promise<void> {
+async function readLocalJsonFallback<T>(filePath: string, fallback: T): Promise<T> {
+  try {
+    const raw = await fs.readFile(filePath, 'utf8');
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+async function readCloudBackedJson<T>(
+  filePath: string,
+  fallback: T,
+  options?: { bypassCache?: boolean }
+): Promise<T> {
+  const cloudKey = path.basename(filePath);
+  const now = Date.now();
+  const cached = cloudJsonCache.get(cloudKey);
+  if (!options?.bypassCache && cached && now - cached.fetchedAt < CLOUD_CACHE_TTL_MS) {
+    return cached.data as T;
+  }
+
+  const sbConfig = getSupabaseConfig();
+  if (sbConfig.hasServerConfig && sbConfig.usesServiceRole) {
+    const sb = createServerSupabaseClient();
+    if (sb) {
+      try {
+        await ensureSystemCloudBucket(sb);
+        const dl = await sb.storage.from(SYSTEM_CLOUD_BUCKET).download(cloudKey);
+        if (!dl.error && dl.data) {
+          const text = await dl.data.text();
+          const parsed = JSON.parse(text) as T;
+          cloudJsonCache.set(cloudKey, { data: parsed, fetchedAt: Date.now() });
+          writeLocalJsonOnly(filePath, parsed).catch(() => {});
+          return parsed;
+        }
+
+        // Not yet in Supabase private bucket — seed from local disk if available
+        const localData = await readLocalJsonFallback<T>(filePath, fallback);
+        const hasSeedData = Array.isArray(localData)
+          ? localData.length > 0
+          : Boolean(localData && typeof localData === 'object' && Object.keys(localData as Record<string, unknown>).length > 0);
+        if (hasSeedData) {
+          const buf = Buffer.from(JSON.stringify(localData, null, 2), 'utf8');
+          await sb.storage
+            .from(SYSTEM_CLOUD_BUCKET)
+            .upload(cloudKey, buf, { contentType: 'application/json', upsert: true })
+            .catch(() => {});
+        }
+        cloudJsonCache.set(cloudKey, { data: localData, fetchedAt: Date.now() });
+        return localData;
+      } catch {
+        // Fall through to local file
+      }
+    }
+  }
+
+  const localData = await readLocalJsonFallback<T>(filePath, fallback);
+  cloudJsonCache.set(cloudKey, { data: localData, fetchedAt: Date.now() });
+  return localData;
+}
+
+async function writeLocalJsonOnly(filePath: string, data: unknown): Promise<void> {
   const tmpPath = `${filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), 'utf8');
   await fs.rename(tmpPath, filePath);
+}
+
+async function writeJsonAtomic(filePath: string, data: unknown): Promise<boolean> {
+  const cloudKey = path.basename(filePath);
+  await writeLocalJsonOnly(filePath, data);
+  cloudJsonCache.set(cloudKey, { data, fetchedAt: Date.now() });
+
+  const sbConfig = getSupabaseConfig();
+  if (sbConfig.hasServerConfig && sbConfig.usesServiceRole) {
+    const sb = createServerSupabaseClient();
+    if (sb) {
+      try {
+        await ensureSystemCloudBucket(sb);
+        const buf = Buffer.from(JSON.stringify(data, null, 2), 'utf8');
+        const res = await sb.storage
+          .from(SYSTEM_CLOUD_BUCKET)
+          .upload(cloudKey, buf, { contentType: 'application/json', upsert: true });
+        if (!res.error) return true;
+        console.warn(`Supabase cloud sync error (${cloudKey}):`, res.error.message);
+        return false;
+      } catch (err) {
+        console.warn(`Supabase cloud sync exception (${cloudKey}):`, err instanceof Error ? err.message : err);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+async function readFanMembersFile(
+  filePath: string,
+  options?: { bypassCache?: boolean }
+): Promise<StoredFanMember[]> {
+  const parsed = await readCloudBackedJson<unknown>(filePath, [], options);
+  return Array.isArray(parsed) ? (parsed as StoredFanMember[]) : [];
 }
 
 function createRequireMemberSession(fanMembersFile: string) {
@@ -822,10 +963,12 @@ interface ModerationRecord {
   recentTitlesByMember: Record<string, { title: string; at: number }[]>;
 }
 
-async function readModerationFile(filePath: string): Promise<ModerationRecord> {
-  try {
-    const raw = await fs.readFile(filePath, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<ModerationRecord>;
+async function readModerationFile(
+  filePath: string,
+  options?: { bypassCache?: boolean }
+): Promise<ModerationRecord> {
+  const parsed = await readCloudBackedJson<Partial<ModerationRecord>>(filePath, {}, options);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
     return {
       recentHashes: Array.isArray(parsed.recentHashes) ? parsed.recentHashes : [],
       lastUploadByMember:
@@ -837,9 +980,8 @@ async function readModerationFile(filePath: string): Promise<ModerationRecord> {
           ? parsed.recentTitlesByMember
           : {},
     };
-  } catch {
-    return { recentHashes: [], lastUploadByMember: {}, recentTitlesByMember: {} };
   }
+  return { recentHashes: [], lastUploadByMember: {}, recentTitlesByMember: {} };
 }
 
 async function runGeminiModeration(params: {
@@ -978,15 +1120,13 @@ const ALLOWED_CMS_KEYS = new Set([
   'homepageSections',
 ]);
 
-async function readCmsStateFile(filePath: string): Promise<Record<string, unknown>> {
-  try {
-    const raw = await fs.readFile(filePath, 'utf8');
-    const parsed = JSON.parse(raw) as unknown;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // No persisted file yet — return empty object
+async function readCmsStateFile(
+  filePath: string,
+  options?: { bypassCache?: boolean }
+): Promise<Record<string, unknown>> {
+  const parsed = await readCloudBackedJson<unknown>(filePath, {}, options);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    return migrateLegacyWebsiteSocialLinks(parsed as Record<string, unknown>);
   }
   return {};
 }
@@ -1097,8 +1237,9 @@ async function startServer() {
   });
 
   // Public CMS read endpoint so saved Admin changes persist across sessions/devices
-  app.get('/api/cms', async (_req: Request, res: Response) => {
-    const state = await readCmsStateFile(cmsStateFile);
+  app.get('/api/cms', async (req: Request, res: Response) => {
+    const bypassCache = req.query.fresh === '1';
+    const state = await readCmsStateFile(cmsStateFile, { bypassCache });
     res.json(state);
   });
 
@@ -1147,7 +1288,7 @@ async function startServer() {
         return;
       }
 
-      const members = await readFanMembersFile(fanMembersFile);
+      const members = await readFanMembersFile(fanMembersFile, { bypassCache: true });
       if (members.some((m) => m.email === email)) {
         res.status(409).json({
           error: 'EMAIL_EXISTS',
@@ -1722,7 +1863,7 @@ async function startServer() {
         return;
       }
 
-      const members = await readFanMembersFile(fanMembersFile);
+      const members = await readFanMembersFile(fanMembersFile, { bypassCache: true });
       const currentMember = members.find((m) => m.id === req.memberUser!.id);
       if (!currentMember) {
         res.status(404).json({ error: 'MEMBER_NOT_FOUND', message: 'ไม่พบบัญชีสมาชิก' });
@@ -1793,7 +1934,7 @@ async function startServer() {
         return;
       }
 
-      const members = await readFanMembersFile(fanMembersFile);
+      const members = await readFanMembersFile(fanMembersFile, { bypassCache: true });
       const currentMember = members.find((m) => m.id === req.memberUser!.id);
       if (!currentMember) {
         res.status(404).json({ error: 'MEMBER_NOT_FOUND', message: 'ไม่พบบัญชีสมาชิก' });
@@ -1839,7 +1980,7 @@ async function startServer() {
       );
 
       // Update display name on member's existing community gallery posts cleanly
-      const cmsState = await readCmsStateFile(cmsStateFile);
+      const cmsState = await readCmsStateFile(cmsStateFile, { bypassCache: true });
       if (Array.isArray(cmsState.fanGalleryItems)) {
         const nextFanItems = cmsState.fanGalleryItems.map((item) => {
           if (
@@ -1932,7 +2073,7 @@ async function startServer() {
         return;
       }
 
-      const cmsState = await readCmsStateFile(cmsStateFile);
+      const cmsState = await readCmsStateFile(cmsStateFile, { bypassCache: true });
       const fanItems = Array.isArray(cmsState.fanGalleryItems) ? cmsState.fanGalleryItems : [];
       const match = fanItems.find(
         (item) => item && typeof item === 'object' && (item as Record<string, unknown>).id === targetId
@@ -1992,11 +2133,11 @@ async function startServer() {
   app.delete('/api/member-auth/account', requireMemberSession, async (req: MemberRequest, res: Response) => {
     try {
       const memberId = req.memberUser!.id;
-      const members = await readFanMembersFile(fanMembersFile);
+      const members = await readFanMembersFile(fanMembersFile, { bypassCache: true });
       const remaining = members.filter((m) => m.id !== memberId);
       await writeJsonAtomic(fanMembersFile, remaining);
 
-      const cmsState = await readCmsStateFile(cmsStateFile);
+      const cmsState = await readCmsStateFile(cmsStateFile, { bypassCache: true });
       if (Array.isArray(cmsState.fanGalleryItems)) {
         const removedItems = cmsState.fanGalleryItems.filter(
           (item) =>
@@ -2086,7 +2227,7 @@ async function startServer() {
         return;
       }
 
-      const current = await readCmsStateFile(cmsStateFile);
+      const current = await readCmsStateFile(cmsStateFile, { bypassCache: true });
       const metricsBucket =
         current.engagementMetrics &&
         typeof current.engagementMetrics === 'object' &&
@@ -2405,7 +2546,7 @@ async function startServer() {
         uploadedAt: now,
       };
 
-      const current = await readCmsStateFile(cmsStateFile);
+      const current = await readCmsStateFile(cmsStateFile, { bypassCache: true });
       const existingFanItems = Array.isArray(current.fanGalleryItems) ? current.fanGalleryItems : [];
       const currentMeta =
         current._meta && typeof current._meta === 'object' && !Array.isArray(current._meta)
@@ -2445,15 +2586,10 @@ async function startServer() {
         return;
       }
 
-      const current = await readCmsStateFile(cmsStateFile);
+      const current = await readCmsStateFile(cmsStateFile, { bypassCache: true });
       const currentMeta =
         current._meta && typeof current._meta === 'object' && !Array.isArray(current._meta)
           ? { ...(current._meta as Record<string, number>) }
-          : {};
-
-      const incomingMeta =
-        incoming._meta && typeof incoming._meta === 'object' && !Array.isArray(incoming._meta)
-          ? (incoming._meta as Record<string, unknown>)
           : {};
 
       const nextState: Record<string, unknown> = { ...current };
@@ -2467,8 +2603,9 @@ async function startServer() {
         } else {
           nextState[key] = value;
         }
-        const tsCandidate = incomingMeta[key];
-        currentMeta[key] = typeof tsCandidate === 'number' && Number.isFinite(tsCandidate) ? tsCandidate : now;
+        const prevTs = typeof currentMeta[key] === 'number' && Number.isFinite(currentMeta[key]) ? currentMeta[key] : 0;
+        // Monotonic server timestamp prevents browser clock skew between Render, AI Studio, and Hostinger
+        currentMeta[key] = Math.max(now, prevTs + 1);
         updatedCount += 1;
       }
 
@@ -2476,11 +2613,15 @@ async function startServer() {
       nextState._updatedBy = req.adminUser?.email || 'admin';
       nextState._updatedAt = now;
 
-      const tmpPath = `${cmsStateFile}.tmp`;
-      await fs.writeFile(tmpPath, JSON.stringify(nextState, null, 2), 'utf8');
-      await fs.rename(tmpPath, cmsStateFile);
+      const cloudSynced = await writeJsonAtomic(cmsStateFile, nextState);
 
-      res.json({ ok: true, updatedCount, _updatedAt: now });
+      res.json({
+        ok: true,
+        updatedCount,
+        cloudSynced,
+        _updatedAt: now,
+        _meta: currentMeta,
+      });
     } catch {
       res.status(500).json({ error: 'CMS_SAVE_FAILED', message: 'ไม่สามารถบันทึกข้อมูล CMS ลงเซิร์ฟเวอร์ได้' });
     }
@@ -2508,6 +2649,7 @@ async function startServer() {
       hasClientConfig: config.hasClientConfig,
       hasServerConfig: config.hasServerConfig,
       usesServiceRole: config.usesServiceRole,
+      cloudStorageEnabled: config.hasServerConfig && config.usesServiceRole,
       profilesAccessible,
       profilesErrorCode,
     });

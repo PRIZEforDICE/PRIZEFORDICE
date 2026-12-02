@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { CheckCircle2, Mail, MessageSquare, Send } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Mail, MessageSquare, Send } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { SiteSettings } from '../types/cms';
@@ -68,7 +68,7 @@ export function ContactPage({ settings }: ContactPageProps) {
         </motion.div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Email Only */}
+          {/* Left: Email & Official Website Social Channels */}
           <div className="lg:col-span-4">
             <div className="relative overflow-hidden rounded-3xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-6 space-y-4 shadow-xs">
               <span
@@ -77,7 +77,7 @@ export function ContactPage({ settings }: ContactPageProps) {
               />
               <div className="flex items-center gap-2 text-sm font-bold text-[#22212A] dark:text-[#F4F3F8] pt-0.5">
                 <Mail className="w-4 h-4 text-[#0EA5E9]" />
-                <span>{isEn ? 'Contact Email' : 'ช่องทางการติดต่อ'}</span>
+                <span>{isEn ? 'Contact & Social Channels' : 'ช่องทางการติดต่อและโซเชียล'}</span>
               </div>
 
               <a
@@ -96,6 +96,31 @@ export function ContactPage({ settings }: ContactPageProps) {
                   </p>
                 </div>
               </a>
+
+              <div className="pt-2 border-t border-[#E6E3EF] dark:border-[#282438] space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#777584] dark:text-[#A19DB2]">
+                  {isEn ? 'Official Social Media' : 'ช่องทางโซเชียลมีเดียของเว็บไซต์'}
+                </p>
+                <div className="space-y-1.5">
+                  {settings.socialLinks.map((social) => (
+                    <a
+                      key={social.label}
+                      href={social.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#F8F5FF]/80 dark:bg-[#1B172B] border border-[#E6E3EF] dark:border-[#2C2645] hover:border-[#6D4AFF] text-xs transition-colors group"
+                    >
+                      <span className="font-semibold text-[#22212A] dark:text-[#F4F3F8] group-hover:text-[#6D4AFF] dark:group-hover:text-[#B9A7FF]">
+                        {social.label}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-[#4930A8] dark:text-[#D5C9FF] font-medium">
+                        <span>{social.handle}</span>
+                        <ExternalLink className="w-3 h-3 opacity-70" />
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
 

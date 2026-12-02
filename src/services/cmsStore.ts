@@ -263,6 +263,9 @@ function removeKey<T>(key: string, fallback: T): T {
   return fallback;
 }
 
+let lastHydrateAt = 0;
+let hydrateInFlight: Promise<void> | null = null;
+
 export const cmsStore = {
   setAuthToken(token: string | null) {
     adminAuthToken = token;
@@ -271,63 +274,76 @@ export const cmsStore = {
     }
   },
 
-  async hydrateFromServer(): Promise<void> {
-    try {
-      const res = await fetch('/api/cms', { cache: 'no-store' });
-      if (!res.ok) return;
-      const serverData = (await res.json()) as Record<string, unknown>;
-      if (!serverData || typeof serverData !== 'object') return;
+  async hydrateFromServer(options?: { force?: boolean }): Promise<void> {
+    const now = Date.now();
+    if (!options?.force && now - lastHydrateAt < 3000) {
+      return hydrateInFlight ?? Promise.resolve();
+    }
+    if (hydrateInFlight) return hydrateInFlight;
 
-      const serverMeta =
-        serverData._meta && typeof serverData._meta === 'object' && !Array.isArray(serverData._meta)
-          ? (serverData._meta as Record<string, number>)
-          : {};
-      const localMeta = readLocalMeta();
-      let didUpdate = false;
+    hydrateInFlight = (async () => {
+      try {
+        lastHydrateAt = Date.now();
+        const res = await fetch(options?.force ? '/api/cms?fresh=1' : '/api/cms', { cache: 'no-store' });
+        if (!res.ok) return;
+        const serverData = (await res.json()) as Record<string, unknown>;
+        if (!serverData || typeof serverData !== 'object') return;
 
-      for (const logicalKey of Object.keys(KEYS) as LogicalCmsKey[]) {
-        if (!(logicalKey in serverData)) continue;
-        const storageKey = KEYS[logicalKey];
-        const hasLocal = window.localStorage.getItem(storageKey) !== null;
-        const serverTs = typeof serverMeta[logicalKey] === 'number' ? serverMeta[logicalKey] : 0;
-        const localTs = typeof localMeta[logicalKey] === 'number' ? localMeta[logicalKey] : 0;
+        const serverMeta =
+          serverData._meta && typeof serverData._meta === 'object' && !Array.isArray(serverData._meta)
+            ? (serverData._meta as Record<string, number>)
+            : {};
+        const localMeta = readLocalMeta();
+        let didUpdate = false;
 
-        // Hydrate if local is absent, server has newer data, or fan gallery diverged from server truth
-        const shouldHydrate =
-          !hasLocal ||
-          serverTs > localTs ||
-          (logicalKey === 'fanGalleryItems' && serverTs > 0 && serverTs !== localTs);
+        for (const logicalKey of Object.keys(KEYS) as LogicalCmsKey[]) {
+          if (!(logicalKey in serverData)) continue;
+          if (pendingSyncKeys.has(logicalKey)) continue;
+          const storageKey = KEYS[logicalKey];
+          const hasLocal = window.localStorage.getItem(storageKey) !== null;
+          const serverTs = typeof serverMeta[logicalKey] === 'number' ? serverMeta[logicalKey] : 0;
+          const localTs = typeof localMeta[logicalKey] === 'number' ? localMeta[logicalKey] : 0;
 
-        if (shouldHydrate) {
-          window.localStorage.setItem(storageKey, JSON.stringify(serverData[logicalKey]));
-          localMeta[logicalKey] = serverTs || Date.now();
+          // Converge to authoritative server state whenever local is missing or server timestamp differs
+          const shouldHydrate =
+            !hasLocal ||
+            (serverTs > 0 && serverTs !== localTs);
+
+          if (shouldHydrate) {
+            window.localStorage.setItem(storageKey, JSON.stringify(serverData[logicalKey]));
+            localMeta[logicalKey] = serverTs || Date.now();
+            didUpdate = true;
+          }
+        }
+
+        if (serverData.engagementMetrics && typeof serverData.engagementMetrics === 'object') {
+          const srvEng = serverData.engagementMetrics as Partial<EngagementMetricsStore>;
+          const localEng = readEngagementOverlay();
+          writeEngagementOverlay({
+            todayUpdates: { ...localEng.todayUpdates, ...(srvEng.todayUpdates ?? {}) },
+            news: { ...localEng.news, ...(srvEng.news ?? {}) },
+          });
           didUpdate = true;
         }
-      }
 
-      if (serverData.engagementMetrics && typeof serverData.engagementMetrics === 'object') {
-        const srvEng = serverData.engagementMetrics as Partial<EngagementMetricsStore>;
-        const localEng = readEngagementOverlay();
-        writeEngagementOverlay({
-          todayUpdates: { ...localEng.todayUpdates, ...(srvEng.todayUpdates ?? {}) },
-          news: { ...localEng.news, ...(srvEng.news ?? {}) },
-        });
-        didUpdate = true;
+        if (didUpdate) {
+          writeLocalMeta(localMeta);
+          window.dispatchEvent(new Event('pfd-cms-updated'));
+        }
+      } catch {
+        // Offline / dev cold boot fallback gracefully to localStorage
+      } finally {
+        hydrateInFlight = null;
       }
+    })();
 
-      if (didUpdate) {
-        writeLocalMeta(localMeta);
-        window.dispatchEvent(new Event('pfd-cms-updated'));
-      }
-    } catch {
-      // Offline / dev cold boot fallback gracefully to localStorage
-    }
+    return hydrateInFlight;
   },
 
   async syncLocalToServer(): Promise<void> {
     if (!adminAuthToken) return;
     try {
-      const res = await fetch('/api/cms', { cache: 'no-store' });
+      const res = await fetch('/api/cms?fresh=1', { cache: 'no-store' });
       const serverData = res.ok
         ? ((await res.json()) as Record<string, unknown>)
         : {};
@@ -338,18 +354,28 @@ export const cmsStore = {
       const localMeta = readLocalMeta();
 
       const keysToUpload: LogicalCmsKey[] = [];
+      let didHydrateFromServer = false;
+
       for (const logicalKey of Object.keys(KEYS) as LogicalCmsKey[]) {
         const storageKey = KEYS[logicalKey];
         const hasLocal = window.localStorage.getItem(storageKey) !== null;
-        if (!hasLocal) continue;
-
         const hasServer = logicalKey in serverData;
         const serverTs = typeof serverMeta[logicalKey] === 'number' ? serverMeta[logicalKey] : 0;
         const localTs = typeof localMeta[logicalKey] === 'number' ? localMeta[logicalKey] : 0;
 
-        if (!hasServer || localTs > serverTs || pendingSyncKeys.has(logicalKey)) {
+        if (pendingSyncKeys.has(logicalKey) || (hasLocal && !hasServer)) {
           keysToUpload.push(logicalKey);
+        } else if (hasServer && (!hasLocal || (serverTs > 0 && serverTs !== localTs))) {
+          // Pull newer/different server state rather than clobbering cloud with stale browser cache
+          window.localStorage.setItem(storageKey, JSON.stringify(serverData[logicalKey]));
+          localMeta[logicalKey] = serverTs || Date.now();
+          didHydrateFromServer = true;
         }
+      }
+
+      if (didHydrateFromServer) {
+        writeLocalMeta(localMeta);
+        window.dispatchEvent(new Event('pfd-cms-updated'));
       }
 
       pendingSyncKeys.clear();
@@ -643,9 +669,21 @@ export const cmsStore = {
 
   getSiteSettings: (): SiteSettings => {
     const saved = readObject<SiteSettings>(KEYS.siteSettings, siteSettings);
+    const savedSocial = Array.isArray(saved.socialLinks) ? saved.socialLinks : [];
+    const isLegacyArtistOnlyLinks =
+      savedSocial.length > 0 &&
+      savedSocial.every((l) => {
+        const h = (l?.handle || '').toLowerCase();
+        return h.includes('dice.sonray') || h.includes('dice_sonray');
+      });
+
     return {
       ...siteSettings,
       ...saved,
+      socialLinks:
+        savedSocial.length === 0 || isLegacyArtistOnlyLinks
+          ? siteSettings.socialLinks
+          : savedSocial,
       copyright: LOCKED_COPYRIGHT,
       aboutWebsite: {
         ...siteSettings.aboutWebsite!,

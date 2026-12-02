@@ -22,7 +22,7 @@ export const megaMenuColumns: MegaMenuColumn[] = [
       { id: 'mm-all-search', label: 'ค้นหา', href: '/search', isVisible: true },
       { id: 'mm-all-news', label: 'ข่าวสาร', href: '/news', isVisible: true },
       { id: 'mm-all-schedule', label: 'ตารางงาน', href: '/schedule', isVisible: true },
-      { id: 'mm-all-prize-guide', label: 'คู่มือการเป็นไพรซ์', href: '/prize-guide', isVisible: true },
+      { id: 'mm-all-prize-guide', label: 'คู่มือพี่ไพรซ์', href: '/prize-guide', isVisible: true },
       { id: 'mm-all-works', label: 'ผลงาน', href: '/works', isVisible: true },
       { id: 'mm-all-dicetube', label: 'DICETUBE', href: 'https://dicetube.prizefordice.com', isVisible: true },
       { id: 'mm-all-dice', label: 'DICE', href: '/dice', isVisible: true },

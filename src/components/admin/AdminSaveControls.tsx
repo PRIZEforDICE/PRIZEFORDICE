@@ -48,9 +48,35 @@ export function useAdminDirtySync(isDirty: boolean) {
 }
 
 export function useAdminDraft<T>(readCommitted: () => T) {
+  const readRef = useRef(readCommitted);
+  readRef.current = readCommitted;
+
   const [committed, setCommitted] = useState<T>(() => readCommitted());
   const [draft, setDraftState] = useState<T>(() => committed);
   const draftRef = useRef<T>(draft);
+
+  const isDirty = useMemo(() => {
+    try {
+      return JSON.stringify(draft) !== JSON.stringify(committed);
+    } catch {
+      return draft !== committed;
+    }
+  }, [draft, committed]);
+
+  const isDirtyRef = useRef(isDirty);
+  isDirtyRef.current = isDirty;
+
+  useEffect(() => {
+    const handleExternalSync = () => {
+      if (isDirtyRef.current) return;
+      const latest = readRef.current();
+      draftRef.current = latest;
+      setCommitted(latest);
+      setDraftState(latest);
+    };
+    window.addEventListener('pfd-cms-updated', handleExternalSync);
+    return () => window.removeEventListener('pfd-cms-updated', handleExternalSync);
+  }, []);
 
   const setDraft = useCallback((updater: T | ((prev: T) => T)) => {
     setDraftState((prev) => {
@@ -71,14 +97,6 @@ export function useAdminDraft<T>(readCommitted: () => T) {
     draftRef.current = committed;
     setDraftState(committed);
   }, [committed]);
-
-  const isDirty = useMemo(() => {
-    try {
-      return JSON.stringify(draft) !== JSON.stringify(committed);
-    } catch {
-      return draft !== committed;
-    }
-  }, [draft, committed]);
 
   return {
     committed,
