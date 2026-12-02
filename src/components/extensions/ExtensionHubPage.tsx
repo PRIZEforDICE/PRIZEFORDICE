@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { Activity, ArrowUpRight, BarChart3, Hash } from 'lucide-react';
+import { Activity, ArrowUpRight, BarChart3, Hash, Wrench } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { localizeExtensionCards } from '../../data/enTranslations';
 import { extensionMenuCards } from '../../data/extensions';
@@ -51,7 +51,7 @@ export function ExtensionHubPage({ onNavigate }: ExtensionHubPageProps) {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-          className="space-y-2 max-w-2xl"
+          className="space-y-3 max-w-3xl"
         >
           <div className="flex items-center gap-3">
             <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-[#6D4AFF] dark:text-[#B9A7FF]">
@@ -63,11 +63,14 @@ export function ExtensionHubPage({ onNavigate }: ExtensionHubPageProps) {
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
             {isEn ? 'Fan Tracking Extensions for PRIZE' : 'Extension เครื่องมือติดตามสำหรับ PRIZE'}
           </h1>
-          <p className="text-sm text-[#777584] dark:text-[#A19DB2]">
-            {isEn
-              ? 'Access three specialized tools to track DICE music charts, live view counts, and X trends.'
-              : 'เลือกเข้าใช้งานเครื่องมือเฉพาะทางทั้ง 3 หน้าเพื่อติดตามชาร์ตเพลง ยอดรับชม และเทรนด์ X'}
-          </p>
+          <div className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#F8F5FF] dark:bg-[#191529] border border-[#DFD6FF]/85 dark:border-[#392E63] text-sm font-medium text-[#4930A8] dark:text-[#D5C9FF]">
+            <Wrench className="w-4 h-4 text-[#6D4AFF] dark:text-[#B9A7FF] shrink-0" />
+            <span>
+              {isEn
+                ? 'Currently under further development. We apologize for the inconvenience.'
+                : 'อยู่ในระหว่างการพัฒนาเพิ่มเติมขออภัยในความไม่สะดวก'}
+            </span>
+          </div>
         </motion.div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -111,12 +114,14 @@ export function ExtensionHubPage({ onNavigate }: ExtensionHubPageProps) {
                     {card.title}
                   </h2>
                   <p className="text-sm text-[#777584] dark:text-[#A19DB2] leading-relaxed">
-                    {card.description}
+                    {isEn
+                      ? 'Currently under further development. We apologize for the inconvenience.'
+                      : 'อยู่ในระหว่างการพัฒนาเพิ่มเติมขออภัยในความไม่สะดวก'}
                   </p>
                 </div>
 
                 <div className={`pt-4 border-t border-[#E6E3EF] dark:border-[#282438] flex items-center justify-between text-xs font-semibold ${palette.accent}`}>
-                  <span>{isEn ? `Open ${card.title}` : `เปิดหน้า ${card.title}`}</span>
+                  <span>{isEn ? `View ${card.title} Status` : `ดูสถานะ ${card.title}`}</span>
                   <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                 </div>
               </motion.button>

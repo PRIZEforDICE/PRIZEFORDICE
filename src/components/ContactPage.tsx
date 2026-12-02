@@ -121,6 +121,18 @@ export function ContactPage({ settings }: ContactPageProps) {
                   ))}
                 </div>
               </div>
+
+              <div className="pt-2 border-t border-[#E6E3EF] dark:border-[#282438] text-[11px] text-[#777584] dark:text-[#A19DB2]">
+                <span>{isEn ? 'Portal Archive: ' : 'คลังเอกสาร/จดหมาย: '}</span>
+                <a
+                  href="https://correspondence.prizefordice.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:text-[#6D4AFF] dark:hover:text-[#B9A7FF] hover:underline transition-colors"
+                >
+                  correspondence.prizefordice.com
+                </a>
+              </div>
             </div>
           </div>
 

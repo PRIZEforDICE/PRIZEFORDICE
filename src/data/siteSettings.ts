@@ -3,13 +3,14 @@ import {
   HeroBannerItem,
   HomepageSectionConfig,
   LOCKED_COPYRIGHT,
+  PrizeGuideConfig,
   SiteSettings,
   TodayUpdateItem,
 } from '../types/cms';
 
 export const siteSettings: SiteSettings = {
   websiteName: 'PRIZE FOR DICE',
-  websiteLogo: '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png',
+  websiteLogo: '/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png',
   artistLogo: '/assets/aistudio/DICEPURPLE_1fa45834.png',
   artistGroupName: 'DICE',
   labelName: 'SONRAY MUSIC',
@@ -47,6 +48,9 @@ export const siteSettings: SiteSettings = {
       },
     ],
   },
+  preLaunchEnabled: true,
+  countdownTargetIso: '2026-12-16T20:00:00+07:00',
+  countdownDashMode: true,
 };
 
 export const defaultHeroBanners: HeroBannerItem[] = [
@@ -185,8 +189,8 @@ export const defaultDicePicks: DiceRollPick[] = [
     id: 'pick-6',
     face: 6,
     category: 'เครื่องมือ Extension',
-    title: 'DICE CHART & LIVE COUNT',
-    note: 'เช็กอันดับชาร์ตเพลง นับยอดวิว MV แบบเรียลไทม์ และรวมแคมเปญเทรนด์ X ประจำวันสำหรับ PRIZE',
+    title: 'Extension สำหรับ PRIZE',
+    note: 'อยู่ในระหว่างการพัฒนาเพิ่มเติมขออภัยในความไม่สะดวก (DICE CHART, DICE LIVE COUNT และ DICE TrendsX)',
     targetPath: '/extension',
     ctaLabel: 'เปิดหน้า Extension',
     accentImage: '/src/assets/images/news_lead_showcase_1795877650029.jpg',
@@ -244,3 +248,58 @@ export const homepageSections: HomepageSectionConfig[] = [
     order: 7,
   },
 ];
+
+export const defaultPrizeGuideConfig: PrizeGuideConfig = {
+  heroBannerImage: '/assets/aistudio/_______e3d7847a.png',
+  heroBannerAlt: 'แบนเนอร์คู่มือพี่ไพรซ์',
+  banners: [
+    {
+      id: 'pg-dice',
+      title: '1. ทำความรู้จักวงไดซ์กันดีกว่า!',
+      titleEn: '1. Get to know DICE!',
+      cta: 'ไปหน้า DICE',
+      ctaEn: 'Explore DICE',
+      href: '/dice',
+      image: '/src/assets/images/hero_concert_stage_1795877648971.jpg',
+      accentTheme: 'purple',
+      isVisible: true,
+    },
+    {
+      id: 'pg-works',
+      title: '2. สนับสนุนน้องไดซ์โดยการฟังผลงานของน้องๆ!',
+      titleEn: '2. Support DICE by listening to their music!',
+      cta: 'ไปหน้าผลงาน',
+      ctaEn: 'Explore Works',
+      href: '/works',
+      image: '/src/assets/images/work_album_vinyl_1795877649867.jpg',
+      accentTheme: 'blue',
+      isVisible: true,
+    },
+    {
+      id: 'pg-schedule',
+      title: '3. เช็กตารางงานของน้อง!',
+      titleEn: "3. Check DICE's schedule!",
+      cta: 'ไปหน้าตารางงาน',
+      ctaEn: 'View Schedule',
+      href: '/schedule',
+      image: '/src/assets/images/work_mv_twilight_1795877649422.jpg',
+      accentTheme: 'rose',
+      isVisible: true,
+    },
+    {
+      id: 'pg-gallery',
+      title: '4. มาแบ่งปันความน่ารักของน้องๆไดซ์กันดีกว่าพี่ไพรซ์ อัพโหลดรูปภาพในแกลเลอรี่เลย!!',
+      titleEn: "4. Share DICE's cute moments, P'PRIZE! Upload photos to the Gallery!!",
+      cta: 'ไปหน้า GALLERY',
+      ctaEn: 'Open Gallery',
+      href: '/gallery',
+      image: '/src/assets/images/gallery_fan_ocean_1795877650776.jpg',
+      accentTheme: 'violet',
+      isVisible: true,
+    },
+  ],
+  showDocumentary: true,
+  documentaryButtonLabel: 'สารคดีน้องไดซ์',
+  documentaryUrl: 'https://documentary.prizefordice.com',
+  documentaryMembersImage: '/assets/aistudio/DICEPOSDEBUTnoBG_678bd2d8.png',
+};

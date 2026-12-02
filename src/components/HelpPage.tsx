@@ -224,6 +224,18 @@ export function HelpPage({ settings, onNavigate }: HelpPageProps) {
               <span>{settings.contactEmail || 'contact@prizefordice.com'}</span>
             </a>
           </div>
+
+          <p className="pt-1 text-[11px] text-[#8E89A3] dark:text-[#8E88A8]">
+            {isEn ? 'Correspondence portal: ' : 'พอร์ทัลเอกสารและจดหมาย: '}
+            <a
+              href="https://correspondence.prizefordice.com"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-[#6D4AFF] dark:hover:text-[#B9A7FF] hover:underline transition-colors"
+            >
+              correspondence.prizefordice.com
+            </a>
+          </p>
         </div>
       </div>
     </section>

@@ -105,6 +105,131 @@ const HOT_SEARCH_TAGS = [
   '#FRAMEthanapat',
 ];
 
+function ColorlessCrystalDieSvg({
+  size = 110,
+  idSuffix,
+}: {
+  size?: number;
+  idSuffix: string;
+}) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 120 120"
+      fill="none"
+      aria-hidden="true"
+      className="select-none"
+    >
+      <defs>
+        <linearGradient id={`crystal-top-${idSuffix}`} x1="20" y1="14" x2="100" y2="56" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0.04" />
+        </linearGradient>
+        <linearGradient id={`crystal-left-${idSuffix}`} x1="18" y1="36" x2="60" y2="106" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.10" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0.02" />
+        </linearGradient>
+        <linearGradient id={`crystal-right-${idSuffix}`} x1="102" y1="36" x2="60" y2="106" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.06" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0.015" />
+        </linearGradient>
+      </defs>
+      {/* Top translucent facet */}
+      <path
+        d="M60 12 L98 34 L60 56 L22 34 Z"
+        fill={`url(#crystal-top-${idSuffix})`}
+        stroke="currentColor"
+        strokeOpacity="0.28"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      {/* Left translucent facet */}
+      <path
+        d="M22 34 L60 56 L60 104 L22 82 Z"
+        fill={`url(#crystal-left-${idSuffix})`}
+        stroke="currentColor"
+        strokeOpacity="0.24"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      {/* Right translucent facet */}
+      <path
+        d="M98 34 L60 56 L60 104 L98 82 Z"
+        fill={`url(#crystal-right-${idSuffix})`}
+        stroke="currentColor"
+        strokeOpacity="0.22"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      {/* Inner frosted crystal specular highlight */}
+      <path
+        d="M60 17 L90 34.5 L60 51.5 L30 34.5 Z"
+        stroke="currentColor"
+        strokeOpacity="0.16"
+        strokeWidth="0.9"
+        strokeLinejoin="round"
+      />
+      {/* Colorless frosted pips (Top: 1, Left: 2, Right: 3) */}
+      <ellipse cx="60" cy="34" rx="4.2" ry="2.6" fill="currentColor" fillOpacity="0.24" />
+      <circle cx="34" cy="54" r="3" fill="currentColor" fillOpacity="0.20" />
+      <circle cx="48" cy="80" r="3" fill="currentColor" fillOpacity="0.20" />
+      <circle cx="72" cy="60" r="2.9" fill="currentColor" fillOpacity="0.18" />
+      <circle cx="79" cy="69" r="2.9" fill="currentColor" fillOpacity="0.18" />
+      <circle cx="86" cy="78" r="2.9" fill="currentColor" fillOpacity="0.18" />
+    </svg>
+  );
+}
+
+const FLOATING_GALLERY_DICE = [
+  { id: 'd1', top: '6%', left: '14%', size: 118, rotate: -14, dx: 12, dy: -16, dur: 11 },
+  { id: 'd2', top: '14%', right: '8%', size: 148, rotate: 18, dx: -14, dy: 18, dur: 13 },
+  { id: 'd3', top: '38%', left: '5%', size: 96, rotate: 24, dx: 10, dy: 14, dur: 10 },
+  { id: 'd4', top: '44%', left: '52%', size: 132, rotate: -22, dx: -12, dy: -14, dur: 14 },
+  { id: 'd5', top: '66%', right: '14%', size: 112, rotate: 12, dx: 14, dy: -18, dur: 12 },
+  { id: 'd6', top: '76%', left: '22%', size: 142, rotate: -9, dx: -10, dy: 12, dur: 15 },
+  { id: 'd7', top: '26%', right: '28%', size: 84, rotate: 31, dx: 8, dy: 12, dur: 9 },
+];
+
+function GalleryCrystalDiceBg() {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 overflow-hidden z-0 text-[#4F4B66]/70 dark:text-white/75"
+    >
+      {/* Subtle monochrome crystal depth wash so cards stay crystal-clear & translucent */}
+      <div className="absolute -top-28 -left-24 w-[420px] h-[420px] rounded-full bg-white/45 dark:bg-white/[0.04] blur-[110px]" />
+      <div className="absolute top-1/3 right-[-110px] w-[460px] h-[460px] rounded-full bg-[#E9E4FA]/45 dark:bg-[#9E87FF]/[0.07] blur-[120px]" />
+      <div className="absolute -bottom-24 left-1/3 w-[380px] h-[380px] rounded-full bg-white/40 dark:bg-white/[0.035] blur-[110px]" />
+
+      {FLOATING_GALLERY_DICE.map((die) => (
+        <motion.div
+          key={die.id}
+          initial={{ opacity: 0.55, y: 0, x: 0, rotate: die.rotate }}
+          animate={{
+            y: [0, die.dy, 0],
+            x: [0, die.dx, 0],
+            rotate: [die.rotate, die.rotate + 7, die.rotate],
+          }}
+          transition={{
+            duration: die.dur,
+            repeat: Infinity,
+            ease: 'easeInOut',
+          }}
+          style={{
+            top: die.top,
+            left: 'left' in die ? die.left : undefined,
+            right: 'right' in die ? die.right : undefined,
+          }}
+          className="absolute"
+        >
+          <ColorlessCrystalDieSvg size={die.size} idSuffix={die.id} />
+        </motion.div>
+      ))}
+    </div>
+  );
+}
+
 function deterministicShuffleWeight(id: string, seed: number): number {
   let h = (seed ^ 0x9e3779b9) >>> 0;
   for (let i = 0; i < id.length; i += 1) {
@@ -643,6 +768,11 @@ export function GallerySection({
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
   }, [previewUrl]);
+
+  // Always hydrate fan community gallery directly from durable backup endpoint on mount
+  useEffect(() => {
+    void cmsStore.syncGalleryFromServer();
+  }, []);
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) => {
@@ -1398,7 +1528,7 @@ export function GallerySection({
               }}
               whileHover={{ y: -4 }}
               onClick={() => onSelectPhoto(photo)}
-              className="break-inside-avoid group rounded-3xl overflow-hidden bg-white/76 dark:bg-[#15131E]/76 backdrop-blur-md border border-white/70 dark:border-[#2C2642]/80 hover:border-[#6D4AFF]/70 shadow-[0_14px_34px_-18px_rgba(34,33,42,0.16)] hover:shadow-[0_20px_44px_-16px_rgba(109,74,255,0.3)] transition-all cursor-pointer flex flex-col"
+              className="break-inside-avoid group rounded-3xl overflow-hidden bg-white/56 dark:bg-[#15131E]/54 backdrop-blur-xl border border-white/75 dark:border-[#342D52]/70 hover:border-[#6D4AFF]/70 shadow-[0_14px_34px_-18px_rgba(34,33,42,0.14)] hover:shadow-[0_20px_44px_-16px_rgba(109,74,255,0.28)] transition-all cursor-pointer flex flex-col"
             >
               <div className="relative w-full overflow-hidden bg-[#161224]">
                 {photo.image && (
@@ -1953,24 +2083,26 @@ export function GallerySection({
     const sidebarContent = (
       <div className="flex flex-col h-full justify-between p-4">
         <div className="space-y-5">
-          {/* PRIZE FOR DICE | GALLERY Official Logo (Enlarged) */}
-          <div className="flex items-center justify-between gap-2 px-1 pt-1">
+          {/* PRIZE FOR DICE | GALLERY Official Logo (Significantly Enlarged) */}
+          <div className="flex items-center justify-between gap-2 px-0.5 pt-1">
             <button
               type="button"
               onClick={handleGoHomeInGallery}
-              className="text-left cursor-pointer focus:outline-none group"
+              className="text-left cursor-pointer focus:outline-none group flex-1 min-w-0"
               aria-label="PRIZE FOR DICE GALLERY"
             >
-              <img
-                src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYBK-Photoroom_61b5153e.png')}
-                alt="PRIZE FOR DICE | GALLERY"
-                className="block dark:hidden h-12 xl:h-14 w-auto max-w-[220px] object-contain transition-transform duration-200 group-hover:scale-[1.02]"
-              />
-              <img
-                src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYWT-Photoroom_35bede9d.png')}
-                alt="PRIZE FOR DICE | GALLERY"
-                className="hidden dark:block h-12 xl:h-14 w-auto max-w-[220px] object-contain transition-transform duration-200 group-hover:scale-[1.02]"
-              />
+              <div className="relative h-16 xl:h-[72px] w-full max-w-[244px] overflow-hidden flex items-center justify-start">
+                <img
+                  src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYBK-Photoroom_61b5153e.png')}
+                  alt="PRIZE FOR DICE | GALLERY"
+                  className="block dark:hidden h-full w-full object-contain scale-[1.52] origin-center transition-transform duration-200 group-hover:scale-[1.56]"
+                />
+                <img
+                  src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYWT-Photoroom_35bede9d.png')}
+                  alt="PRIZE FOR DICE | GALLERY"
+                  className="hidden dark:block h-full w-full object-contain scale-[1.52] origin-center transition-transform duration-200 group-hover:scale-[1.56]"
+                />
+              </div>
             </button>
             <button
               type="button"
@@ -2131,19 +2263,12 @@ export function GallerySection({
     );
 
     return (
-      <div className="relative min-h-screen bg-[#F5F3FC] dark:bg-[#0D0B14] text-[#22212A] dark:text-[#F4F3F8] flex overflow-x-hidden">
-        {/* Soft Ambient Frosted Backdrop Gradient */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-0 overflow-hidden"
-        >
-          <div className="absolute -top-28 -left-24 w-[420px] h-[420px] rounded-full bg-[#6D4AFF]/14 dark:bg-[#6D4AFF]/22 blur-[110px]" />
-          <div className="absolute top-1/3 right-[-120px] w-[460px] h-[460px] rounded-full bg-[#B9A7FF]/22 dark:bg-[#4930A8]/24 blur-[120px]" />
-          <div className="absolute -bottom-24 left-1/3 w-[380px] h-[380px] rounded-full bg-rose-300/14 dark:bg-sky-500/10 blur-[110px]" />
-        </div>
+      <div className="relative min-h-screen bg-[#ECE9F6]/75 dark:bg-[#0D0B14] text-[#22212A] dark:text-[#F4F3F8] flex overflow-x-hidden">
+        {/* Floating Colorless Translucent Crystal Dice Background */}
+        <GalleryCrystalDiceBg />
 
         {/* Desktop Left Frosted Translucent Sidebar */}
-        <aside className="hidden lg:block w-64 xl:w-72 shrink-0 bg-white/74 dark:bg-[#13111C]/74 backdrop-blur-xl border-r border-white/70 dark:border-[#2C2642]/75 sticky top-0 h-screen overflow-y-auto z-20">
+        <aside className="hidden lg:block w-64 xl:w-72 shrink-0 bg-white/50 dark:bg-[#13111C]/52 backdrop-blur-2xl border-r border-white/65 dark:border-[#322B4A]/70 sticky top-0 h-screen overflow-y-auto z-20">
           {sidebarContent}
         </aside>
 
@@ -2155,7 +2280,7 @@ export function GallerySection({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.18 }}
-              className="fixed inset-0 z-[110] bg-black/50 backdrop-blur-sm lg:hidden"
+              className="fixed inset-0 z-[110] bg-black/45 backdrop-blur-sm lg:hidden"
               onClick={() => setMobileSidebarOpen(false)}
             >
               <motion.aside
@@ -2164,7 +2289,7 @@ export function GallerySection({
                 exit={{ x: '-100%' }}
                 transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-72 max-w-[84vw] h-full bg-white/85 dark:bg-[#13111C]/88 backdrop-blur-xl border-r border-white/60 dark:border-[#2C2642] shadow-2xl overflow-y-auto"
+                className="w-72 max-w-[84vw] h-full bg-white/75 dark:bg-[#13111C]/78 backdrop-blur-2xl border-r border-white/65 dark:border-[#322B4A]/80 shadow-2xl overflow-y-auto"
               >
                 {sidebarContent}
               </motion.aside>
@@ -2175,37 +2300,49 @@ export function GallerySection({
         {/* Right Main Content Area */}
         <div className="relative z-10 flex-1 min-w-0 flex flex-col">
           {/* Mobile Top Bar */}
-          <div className="lg:hidden sticky top-0 z-30 bg-white/76 dark:bg-[#13111C]/78 backdrop-blur-xl border-b border-white/70 dark:border-[#2A253F] px-4 py-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
+          <div className="lg:hidden sticky top-0 z-30 bg-white/54 dark:bg-[#13111C]/56 backdrop-blur-2xl border-b border-white/65 dark:border-[#2E2747]/70 px-4 py-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileSidebarOpen(true)}
                 aria-label="เปิดเมนู Gallery"
-                className="w-9 h-9 rounded-full bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] inline-flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-full bg-[#EFEAFF]/70 dark:bg-[#231C3E]/70 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] inline-flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <Menu className="w-4 h-4" />
               </button>
-              <button type="button" onClick={handleGoHomeInGallery} className="cursor-pointer">
-                <img
-                  src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYBK-Photoroom_61b5153e.png')}
-                  alt="PRIZE FOR DICE | GALLERY"
-                  className="block dark:hidden h-9 sm:h-10 w-auto object-contain"
-                />
-                <img
-                  src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYWT-Photoroom_35bede9d.png')}
-                  alt="PRIZE FOR DICE | GALLERY"
-                  className="hidden dark:block h-9 sm:h-10 w-auto object-contain"
-                />
+              <button type="button" onClick={handleGoHomeInGallery} className="cursor-pointer min-w-0">
+                <div className="relative h-11 sm:h-12 w-[178px] sm:w-[210px] overflow-hidden flex items-center justify-start">
+                  <img
+                    src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYBK-Photoroom_61b5153e.png')}
+                    alt="PRIZE FOR DICE | GALLERY"
+                    className="block dark:hidden h-full w-full object-contain scale-[1.48] origin-center -translate-x-1"
+                  />
+                  <img
+                    src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYWT-Photoroom_35bede9d.png')}
+                    alt="PRIZE FOR DICE | GALLERY"
+                    className="hidden dark:block h-full w-full object-contain scale-[1.48] origin-center -translate-x-1"
+                  />
+                </div>
               </button>
             </div>
-            <button
-              type="button"
-              onClick={openUploadExperience}
-              className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#6D4AFF]/88 text-white text-xs font-bold shadow-xs cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{isEn ? 'Upload' : 'เพิ่มรูป'}</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={toggleLang}
+                aria-label={isEn ? 'Switch language' : 'สลับภาษา'}
+                className="w-9 h-9 rounded-full bg-[#EFEAFF]/70 dark:bg-[#231C3E]/70 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] inline-flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <Globe className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={openUploadExperience}
+                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#6D4AFF]/88 text-white text-xs font-bold shadow-xs cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isEn ? 'Upload' : 'เพิ่มรูป'}</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex-1 p-4 sm:p-6 space-y-5">
@@ -2407,7 +2544,7 @@ export function GallerySection({
                 transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                 className="space-y-5"
               >
-                <div className="rounded-3xl bg-white/75 dark:bg-[#14111E]/78 backdrop-blur-xl border border-white/75 dark:border-[#2F284A]/80 p-5 sm:p-6 shadow-[0_18px_45px_-22px_rgba(109,74,255,0.2)] space-y-4">
+                <div className="rounded-3xl bg-white/52 dark:bg-[#14111E]/54 backdrop-blur-2xl border border-white/70 dark:border-[#2F284A]/75 p-5 sm:p-6 shadow-[0_18px_45px_-22px_rgba(109,74,255,0.2)] space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="space-y-0.5">
                       <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6D4AFF] dark:text-[#C5B6FF]">
@@ -2421,7 +2558,7 @@ export function GallerySection({
                     <button
                       type="button"
                       onClick={handleGoHomeInGallery}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF]/80 dark:bg-[#261E42]/80 border border-[#DFD6FF]/80 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF] transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF]/70 dark:bg-[#261E42]/70 border border-[#DFD6FF]/80 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF] transition-colors cursor-pointer"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
                       <span>{isEn ? 'Back to Home Feed' : 'กลับหน้าแรก Gallery'}</span>
@@ -2440,7 +2577,7 @@ export function GallerySection({
                           ? 'Type member name, event title, hashtag, or photographer...'
                           : 'พิมพ์ชื่อเมมเบอร์ ชื่องาน แฮชแท็ก หรือชื่อผู้ถ่าย...'
                       }
-                      className="w-full h-12 pl-11 pr-10 rounded-full bg-white/85 dark:bg-[#1B172B]/85 border border-[#DFD6FF] dark:border-[#392E63] text-sm text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF] shadow-xs"
+                      className="w-full h-12 pl-11 pr-10 rounded-full bg-white/70 dark:bg-[#1B172B]/70 border border-[#DFD6FF] dark:border-[#392E63] text-sm text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF] shadow-xs"
                     />
                     {searchQuery && (
                       <button
@@ -2469,7 +2606,7 @@ export function GallerySection({
                             className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer border ${
                               active
                                 ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white'
-                                : 'bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
+                                : 'bg-[#EFEAFF]/70 dark:bg-[#231C3E]/70 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
                             }`}
                           >
                             {tag}
@@ -2478,7 +2615,7 @@ export function GallerySection({
                       })}
                     </div>
 
-                    <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#EFEAFF]/70 dark:bg-[#1F1A36]/70 border border-[#DFD6FF]/75 dark:border-[#382D60]">
+                    <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#EFEAFF]/65 dark:bg-[#1F1A36]/65 border border-[#DFD6FF]/75 dark:border-[#382D60]">
                       {normalizedAlbums.map((album) => {
                         const active = activeAlbumId === album.id;
                         return (
@@ -2511,7 +2648,7 @@ export function GallerySection({
             ) : (
               <>
                 {/* Sticky Frosted Translucent Search + "สำหรับคุณ" Pill + Member Circular Chips */}
-                <div className="sticky top-0 lg:top-3 z-20 rounded-3xl bg-white/70 dark:bg-[#14111E]/74 backdrop-blur-xl border border-white/75 dark:border-[#2E2747]/80 p-3 sm:p-4 shadow-[0_14px_38px_-20px_rgba(109,74,255,0.22)] space-y-3">
+                <div className="sticky top-0 lg:top-3 z-20 rounded-3xl bg-white/50 dark:bg-[#14111E]/52 backdrop-blur-2xl border border-white/70 dark:border-[#322B4A]/75 p-3 sm:p-4 shadow-[0_14px_38px_-20px_rgba(109,74,255,0.2)] space-y-3">
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                     <div className="relative flex-1">
                       <Search className="w-4 h-4 text-[#6D4AFF] absolute left-4 top-1/2 -translate-y-1/2" />
@@ -2525,7 +2662,7 @@ export function GallerySection({
                             ? 'Search members, events, tags, or uploader credits...'
                             : 'ค้นหาเมมเบอร์ งาน แท็ก หรือคำอธิบาย...'
                         }
-                        className="w-full h-11 pl-10 pr-9 rounded-full bg-white/78 dark:bg-[#1B172B]/80 border border-[#E4DDFB] dark:border-[#342B59] text-xs sm:text-sm text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
+                        className="w-full h-11 pl-10 pr-9 rounded-full bg-white/62 dark:bg-[#1B172B]/65 border border-[#E4DDFB] dark:border-[#342B59] text-xs sm:text-sm text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
                       />
                       {searchQuery && (
                         <button

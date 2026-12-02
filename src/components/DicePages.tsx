@@ -384,57 +384,57 @@ export function DicePages({
         {subPage === 'members' && (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs font-medium text-[#777584] dark:text-[#A19DB2]">
+              <p className="text-xs sm:text-sm font-medium text-[#656278] dark:text-[#B4AFC7]">
                 {isEn
                   ? `All ${members.length} Members · Click portrait to enlarge or click hashtag to copy`
                   : `สมาชิกทั้งหมด ${members.length} คน · กดที่รูปภาพเพื่อขยายหรือกดแฮชแท็กเพื่อคัดลอก`}
               </p>
-              <span className="text-[11px] text-[#777584] dark:text-[#A19DB2]">
-                {isEn ? '[Member data as of March 17, 2024]' : '[ข้อมูลสมาชิก ณ วันที่ 17 มีนาคม 2024]'}
+              <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#F8F5FF] dark:bg-[#191529] border border-[#E6E3EF] dark:border-[#282438] text-[11px] font-medium text-[#777584] dark:text-[#A19DB2]">
+                {isEn ? 'Member data as of March 17, 2024' : 'ข้อมูลสมาชิก ณ วันที่ 17 มีนาคม 2024'}
               </span>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E3EF] dark:border-[#282438] bg-[#F8F5FF] dark:bg-[#171326] p-4 space-y-2.5">
+            <div className="rounded-3xl border border-[#E6E3EF] dark:border-[#282438] bg-[#F8F5FF] dark:bg-[#171326] p-5 sm:p-6 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#22212A] dark:text-[#F4F3F8]">
-                  <Hash className="w-3.5 h-3.5 text-[#6D4AFF]" />
+                <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-[#22212A] dark:text-[#F4F3F8]">
+                  <Hash className="w-4 h-4 text-[#6D4AFF]" />
                   <span>{isEn ? 'Official Member Hashtags' : 'แฮชแท็กประจำเมมเบอร์ทั้ง 10 คน'}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => void handleCopyTag([...OFFICIAL_DICE_TAGS, ...ALL_MEMBER_HASHTAGS].join(' '))}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B3DF5] backdrop-blur-md border border-[#8E73FF]/50 text-white text-[11px] font-semibold cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B3DF5] backdrop-blur-md border border-[#8E73FF]/50 text-white text-xs font-semibold cursor-pointer transition-colors"
                 >
                   {copiedTag === [...OFFICIAL_DICE_TAGS, ...ALL_MEMBER_HASHTAGS].join(' ') ? (
-                    <Check className="w-3 h-3" />
+                    <Check className="w-3.5 h-3.5" />
                   ) : (
-                    <Copy className="w-3 h-3" />
+                    <Copy className="w-3.5 h-3.5" />
                   )}
                   <span>{isEn ? 'Copy All Hashtags' : 'คัดลอกทุกแท็ก'}</span>
                 </button>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {ALL_MEMBER_HASHTAGS.map((tag) => (
                   <button
                     key={tag}
                     type="button"
                     onClick={() => void handleCopyTag(tag)}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md border border-[#DFD6FF]/85 dark:border-[#392E63] text-[11px] font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/85 dark:bg-[#251D40]/85 backdrop-blur-md border border-[#DFD6FF]/90 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 cursor-pointer transition-colors"
                   >
-                    {copiedTag === tag ? <Check className="w-3 h-3" /> : <Copy className="w-2.5 h-2.5 opacity-60" />}
+                    {copiedTag === tag ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3 opacity-60" />}
                     <span>{tag}</span>
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
               {members.map((member) => (
                 <article
                   key={member.id}
-                  className="group rounded-2xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] overflow-hidden flex flex-col justify-between transition-colors hover:border-[#6D4AFF]/50"
+                  className="group rounded-3xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] p-3 flex flex-col justify-between shadow-xs hover:shadow-[0_18px_40px_-18px_rgba(109,74,255,0.22)] hover:border-[#CBBDFB] dark:hover:border-[#4B3B82] transition-all"
                 >
-                  <div>
+                  <div className="space-y-4">
                     <button
                       type="button"
                       onClick={() =>
@@ -450,7 +450,7 @@ export function DicePages({
                           ? `View full-size portrait of ${member.stageName}`
                           : `ดูรูปขนาดเต็มของ ${member.stageName}`
                       }
-                      className="block w-full aspect-[2/3] overflow-hidden bg-[#171326] relative text-left cursor-pointer"
+                      className="block w-full aspect-[3/4] rounded-2xl overflow-hidden bg-[#171326] relative text-left cursor-pointer"
                     >
                       {member.photo ? (
                         <>
@@ -461,7 +461,7 @@ export function DicePages({
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover object-top group-hover:scale-[1.03] transition-transform duration-300"
                           />
-                          <span className="absolute top-3 right-3 w-8 h-8 rounded-lg bg-black/50 text-white inline-flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-xs">
+                          <span className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/45 text-white inline-flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm">
                             <ZoomIn className="w-4 h-4" />
                           </span>
                         </>
@@ -473,75 +473,80 @@ export function DicePages({
                       )}
                     </button>
 
-                    <div className="p-4 sm:p-5 space-y-3">
-                      <div>
+                    <div className="px-2 space-y-4">
+                      <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="text-xs font-semibold text-[#6D4AFF] dark:text-[#B9A7FF] tabular-nums">
-                            {String(member.signatureNumber).padStart(2, '0')} · {member.position}
-                          </p>
+                          <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#F3EFFF] dark:bg-[#231C3E] text-xs font-semibold text-[#5B3DF5] dark:text-[#C5B6FF] tabular-nums">
+                            #{String(member.signatureNumber).padStart(2, '0')} · {member.position}
+                          </span>
                           <DiceMark
                             className="w-4 h-4 shrink-0"
                             pips={(((member.signatureNumber - 1) % 6) + 1) as 1 | 2 | 3 | 4 | 5 | 6}
                             colorful
                           />
                         </div>
-                        <h2 className="text-lg font-bold text-[#22212A] dark:text-[#F4F3F8] mt-1">
+                        <h2 className="text-xl font-bold text-[#22212A] dark:text-[#F4F3F8] pt-1">
                           {member.stageName}
                         </h2>
-                        <p className="text-xs text-[#777584] dark:text-[#A19DB2] mt-0.5">
-                          {member.thaiName} ({member.fullName})
+                        <p className="text-xs sm:text-[13px] leading-relaxed text-[#656278] dark:text-[#B4AFC7]">
+                          {member.thaiName}
+                          <span className="block text-xs text-[#777584] dark:text-[#9691A8]">
+                            ({member.fullName})
+                          </span>
                         </p>
                         {(member.hashtag || MEMBER_HASHTAGS[member.id]) && (
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyTag(member.hashtag || MEMBER_HASHTAGS[member.id])}
-                            className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border border-[#DFD6FF]/85 dark:border-[#392E63] text-[11px] font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 cursor-pointer transition-colors"
-                          >
-                            {copiedTag === (member.hashtag || MEMBER_HASHTAGS[member.id]) ? (
-                              <Check className="w-3 h-3" />
-                            ) : (
-                              <Hash className="w-3 h-3" />
-                            )}
-                            <span>{member.hashtag || MEMBER_HASHTAGS[member.id]}</span>
-                          </button>
+                          <div className="pt-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyTag(member.hashtag || MEMBER_HASHTAGS[member.id])}
+                              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EFEAFF]/85 dark:bg-[#251D40]/85 border border-[#DFD6FF]/85 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 cursor-pointer transition-colors"
+                            >
+                              {copiedTag === (member.hashtag || MEMBER_HASHTAGS[member.id]) ? (
+                                <Check className="w-3.5 h-3.5" />
+                              ) : (
+                                <Hash className="w-3.5 h-3.5" />
+                              )}
+                              <span>{member.hashtag || MEMBER_HASHTAGS[member.id]}</span>
+                            </button>
+                          </div>
                         )}
                       </div>
 
-                      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 p-3 rounded-xl bg-[#F8F5FF] dark:bg-[#1A162B] border border-[#E6E3EF] dark:border-[#282438] text-[11px]">
-                        <div>
-                          <dt className="text-[#777584] dark:text-[#A19DB2]">
+                      <dl className="grid grid-cols-2 gap-3.5 p-4 rounded-2xl bg-[#FAF8FF] dark:bg-[#191529] border border-[#EAE6F5] dark:border-[#2C2644]">
+                        <div className="space-y-0.5">
+                          <dt className="text-[11px] font-medium text-[#777584] dark:text-[#A19DB2]">
                             {isEn ? 'Birthday' : 'วันเกิด'}
                           </dt>
-                          <dd className="font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+                          <dd className="text-[13px] font-semibold text-[#22212A] dark:text-[#F4F3F8] leading-snug">
                             {member.birthday} {member.birthYear}
                           </dd>
                         </div>
                         {member.trainingStartDate && (
-                          <div>
-                            <dt className="text-[#777584] dark:text-[#A19DB2]">
+                          <div className="space-y-0.5">
+                            <dt className="text-[11px] font-medium text-[#777584] dark:text-[#A19DB2]">
                               {isEn ? 'Trainee Since' : 'เริ่มเทรนนิ่ง'}
                             </dt>
-                            <dd className="font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+                            <dd className="text-[13px] font-semibold text-[#22212A] dark:text-[#F4F3F8] leading-snug">
                               {member.trainingStartDate}
                             </dd>
                           </div>
                         )}
                         {(member.weight || member.height) && (
-                          <div>
-                            <dt className="text-[#777584] dark:text-[#A19DB2]">
+                          <div className="space-y-0.5">
+                            <dt className="text-[11px] font-medium text-[#777584] dark:text-[#A19DB2]">
                               {isEn ? 'Weight / Height' : 'น้ำหนัก / ส่วนสูง'}
                             </dt>
-                            <dd className="font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+                            <dd className="text-[13px] font-semibold text-[#22212A] dark:text-[#F4F3F8] leading-snug">
                               {member.weight ?? '-'} · {member.height ?? '-'}
                             </dd>
                           </div>
                         )}
                         {(member.bloodType || member.zodiac) && (
-                          <div>
-                            <dt className="text-[#777584] dark:text-[#A19DB2]">
+                          <div className="space-y-0.5">
+                            <dt className="text-[11px] font-medium text-[#777584] dark:text-[#A19DB2]">
                               {isEn ? 'Blood / Zodiac' : 'กรุ๊ปเลือด / ราศี'}
                             </dt>
-                            <dd className="font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+                            <dd className="text-[13px] font-semibold text-[#22212A] dark:text-[#F4F3F8] leading-snug">
                               {member.bloodType ?? '-'} · {isEn ? (member.zodiac ?? '-') : `ราศี${member.zodiac ?? '-'}`}
                             </dd>
                           </div>
@@ -549,7 +554,7 @@ export function DicePages({
                       </dl>
 
                       {member.education && (
-                        <div className="flex items-start gap-2 text-xs text-[#777584] dark:text-[#A19DB2]">
+                        <div className="flex items-start gap-2.5 rounded-2xl bg-[#F7F6FB] dark:bg-[#191527] px-3.5 py-2.5 text-xs text-[#5E5B6E] dark:text-[#B4AFC7]">
                           <GraduationCap className="w-4 h-4 text-[#6D4AFF] dark:text-[#B9A7FF] shrink-0 mt-0.5" />
                           <span className="leading-relaxed">{member.education}</span>
                         </div>
@@ -557,13 +562,13 @@ export function DicePages({
                     </div>
                   </div>
 
-                  <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-[#E6E3EF] dark:border-[#282438] flex flex-wrap items-center gap-2 text-xs">
+                  <div className="px-2 pt-3.5 pb-1.5 mt-4 border-t border-[#EFEBF7] dark:border-[#262138] flex flex-wrap items-center gap-2 text-xs">
                     {member.xHandle && (
                       <a
                         href={`https://x.com/${member.xHandle.replace('@', '')}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#EFEAFF] font-medium hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#EFEAFF] font-semibold hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 transition-colors"
                       >
                         <span>X: {member.xHandle}</span>
                         <ExternalLink className="w-3 h-3" />
@@ -574,7 +579,7 @@ export function DicePages({
                         href={`https://www.instagram.com/${member.igHandle.replace('@', '')}/`}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#EFEAFF] font-medium hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#EFEAFF] font-semibold hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 transition-colors"
                       >
                         <span>IG: {member.igHandle}</span>
                         <ExternalLink className="w-3 h-3" />

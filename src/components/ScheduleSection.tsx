@@ -1167,7 +1167,13 @@ export function ScheduleSection({
                             : ' (วันนี้)'
                           : ''}
                       </span>
-                      {activeRightEvent && (
+                      {selectedDayEvents.length > 1 ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#EFEAFF] dark:bg-[#261E42] text-[11px] font-bold text-[#6D4AFF] dark:text-[#D5C9FF] tabular-nums">
+                          {isEn
+                            ? `${selectedDayEvents.length} Events Today`
+                            : `มี ${selectedDayEvents.length} งานในวันนี้`}
+                        </span>
+                      ) : activeRightEvent ? (
                         <div className="flex items-center gap-2">
                           <span
                             className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
@@ -1180,22 +1186,26 @@ export function ScheduleSection({
                             {normalizeScheduleMode(activeRightEvent.eventType)}
                           </span>
                         </div>
-                      )}
+                      ) : null}
                     </div>
 
-                    {/* Multi-event switcher if selected day has >1 event */}
+                    {/* Quick Jump Anchor Strip if selected day has >1 event (all items stacked below) */}
                     {selectedDayEvents.length > 1 && (
                       <div className="px-5 sm:px-6 py-3 border-b border-[#E6E3EF]/75 dark:border-[#282438] flex flex-wrap items-center gap-1.5 bg-[#FAF9FC]/70 dark:bg-[#12101B]/60">
                         <span className="text-[11px] font-medium text-[#777584] dark:text-[#A19DB2] mr-1">
                           {isEn
-                            ? `${selectedDayEvents.length} events on this day:`
-                            : `งานวันนี้ (${selectedDayEvents.length}):`}
+                            ? `${selectedDayEvents.length} events stacked below:`
+                            : `เรียงงานวันนี้ลงมาทั้งหมด (${selectedDayEvents.length}):`}
                         </span>
                         {selectedDayEvents.map((ev, idx) => (
                           <button
                             key={ev.id}
                             type="button"
-                            onClick={() => setFocusedDetailEvent(ev)}
+                            onClick={() => {
+                              setFocusedDetailEvent(ev);
+                              const el = document.getElementById(`schedule-day-event-${ev.id}`);
+                              el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                            }}
                             className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
                               activeRightEvent?.id === ev.id
                                 ? 'bg-[#6D4AFF] text-white shadow-xs'
@@ -1208,98 +1218,137 @@ export function ScheduleSection({
                       </div>
                     )}
 
-                    {activeRightEvent ? (
-                      <div className="p-5 sm:p-6 space-y-5">
-                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-start">
-                          <div className="sm:col-span-5">
-                            <EventPosterCard event={activeRightEvent} />
-                          </div>
+                    {selectedDayEvents.length > 0 ? (
+                      <div className="divide-y divide-[#E6E3EF]/85 dark:divide-[#282438]">
+                        {selectedDayEvents.map((ev, idx) => {
+                          const unitKey = resolveScheduleUnit(ev);
+                          const unitStyle = UNIT_STYLE[unitKey];
+                          const isHighlighted =
+                            selectedDayEvents.length > 1 && activeRightEvent?.id === ev.id;
+                          return (
+                            <article
+                              key={ev.id}
+                              id={`schedule-day-event-${ev.id}`}
+                              className={`p-5 sm:p-6 space-y-5 transition-colors ${
+                                isHighlighted ? 'bg-[#FBF9FF]/70 dark:bg-[#1B162C]/45' : ''
+                              }`}
+                            >
+                              {selectedDayEvents.length > 1 && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                                  <div className="inline-flex items-center gap-2">
+                                    <span className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full bg-[#6D4AFF] text-white text-[11px] font-bold tabular-nums">
+                                      {isEn ? `Event ${idx + 1}` : `งานที่ ${idx + 1}`}
+                                    </span>
+                                    <span className="text-xs font-semibold text-[#6D4AFF] dark:text-[#C5B6FF] tabular-nums">
+                                      {ev.timeDisplay}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${unitStyle.badgeClass}`}
+                                    >
+                                      {unitKey}
+                                    </span>
+                                    <span className="text-xs font-semibold text-[#5D596C] dark:text-[#C5C1D6]">
+                                      {normalizeScheduleMode(ev.eventType)}
+                                    </span>
+                                  </div>
+                                </div>
+                              )}
 
-                          <div className="sm:col-span-7 space-y-3">
-                            <p className="text-xs font-semibold text-[#4930A8] dark:text-[#D5C9FF]">
-                              {normalizeScheduleMode(activeRightEvent.eventType)} · {activeRightEvent.accessType}
-                            </p>
-                            <h3 className="text-xl font-bold text-[#22212A] dark:text-[#F4F3F8] leading-snug">
-                              {activeRightEvent.title}
-                            </h3>
-                            <p className="text-sm text-[#777584] dark:text-[#A19DB2] leading-relaxed">
-                              {activeRightEvent.description}
-                            </p>
-                          </div>
-                        </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-start">
+                                <div className="sm:col-span-5">
+                                  <EventPosterCard event={ev} />
+                                </div>
 
-                        <dl className="space-y-3 p-4 rounded-2xl bg-[#F8F5FF]/80 dark:bg-[#1C172E]/80 border border-[#DFD6FF]/70 dark:border-[#2D2744] text-xs">
-                          <div className="flex items-start gap-2.5">
-                            <Clock className="w-4 h-4 text-[#6D4AFF] shrink-0 mt-0.5" />
-                            <div>
-                              <dt className="text-[#777584] dark:text-[#A19DB2]">
-                                {isEn ? 'Date & Time' : 'วันและเวลา'}
-                              </dt>
-                              <dd className="font-semibold text-[#22212A] dark:text-[#F4F3F8] mt-0.5 tabular-nums">
-                                {activeRightEvent.dayNumber} {activeRightEvent.monthShort}{' '}
-                                ({activeRightEvent.weekdayShort}) · {activeRightEvent.timeDisplay}
-                                {activeRightEvent.isUpdate ? ' (UPDATE)' : ''}
-                              </dd>
-                            </div>
-                          </div>
+                                <div className="sm:col-span-7 space-y-3">
+                                  <p className="text-xs font-semibold text-[#4930A8] dark:text-[#D5C9FF]">
+                                    {normalizeScheduleMode(ev.eventType)} · {ev.accessType}
+                                  </p>
+                                  <h3 className="text-xl font-bold text-[#22212A] dark:text-[#F4F3F8] leading-snug">
+                                    {ev.title}
+                                  </h3>
+                                  <p className="text-sm text-[#777584] dark:text-[#A19DB2] leading-relaxed">
+                                    {ev.description}
+                                  </p>
+                                </div>
+                              </div>
 
-                          <div className="flex items-start gap-2.5">
-                            <MapPin className="w-4 h-4 text-[#6D4AFF] shrink-0 mt-0.5" />
-                            <div>
-                              <dt className="text-[#777584] dark:text-[#A19DB2]">
-                                {isEn ? 'Venue / Channel' : 'สถานที่ / ช่องทางรับชม'}
-                              </dt>
-                              <dd className="font-semibold text-[#22212A] dark:text-[#F4F3F8] mt-0.5">
-                                {activeRightEvent.location === '-'
-                                  ? isEn
-                                    ? 'Online / Broadcast Channel'
-                                    : 'ติดตามผ่านช่องทางออนไลน์ / ออกอากาศ'
-                                  : activeRightEvent.location}
-                              </dd>
-                            </div>
-                          </div>
+                              <dl className="space-y-3 p-4 rounded-2xl bg-[#F8F5FF]/80 dark:bg-[#1C172E]/80 border border-[#DFD6FF]/70 dark:border-[#2D2744] text-xs">
+                                <div className="flex items-start gap-2.5">
+                                  <Clock className="w-4 h-4 text-[#6D4AFF] shrink-0 mt-0.5" />
+                                  <div>
+                                    <dt className="text-[#777584] dark:text-[#A19DB2]">
+                                      {isEn ? 'Date & Time' : 'วันและเวลา'}
+                                    </dt>
+                                    <dd className="font-semibold text-[#22212A] dark:text-[#F4F3F8] mt-0.5 tabular-nums">
+                                      {ev.dayNumber} {ev.monthShort}{' '}
+                                      ({ev.weekdayShort}) · {ev.timeDisplay}
+                                      {ev.isUpdate ? ' (UPDATE)' : ''}
+                                    </dd>
+                                  </div>
+                                </div>
 
-                          <div className="flex items-start gap-2.5">
-                            <Users className="w-4 h-4 text-[#6D4AFF] shrink-0 mt-0.5" />
-                            <div>
-                              <dt className="text-[#777584] dark:text-[#A19DB2]">
-                                {isEn ? 'Participating Artist / Members' : 'ศิลปินที่เข้าร่วม'}
-                              </dt>
-                              <dd className="font-semibold text-[#4930A8] dark:text-[#D5C9FF] mt-0.5">
-                                {activeRightEvent.relatedArtist}
-                              </dd>
-                            </div>
-                          </div>
-                        </dl>
+                                <div className="flex items-start gap-2.5">
+                                  <MapPin className="w-4 h-4 text-[#6D4AFF] shrink-0 mt-0.5" />
+                                  <div>
+                                    <dt className="text-[#777584] dark:text-[#A19DB2]">
+                                      {isEn ? 'Venue / Channel' : 'สถานที่ / ช่องทางรับชม'}
+                                    </dt>
+                                    <dd className="font-semibold text-[#22212A] dark:text-[#F4F3F8] mt-0.5">
+                                      {ev.location === '-'
+                                        ? isEn
+                                          ? 'Online / Broadcast Channel'
+                                          : 'ติดตามผ่านช่องทางออนไลน์ / ออกอากาศ'
+                                        : ev.location}
+                                    </dd>
+                                  </div>
+                                </div>
 
-                        {renderCalendarReminderCard(activeRightEvent)}
+                                <div className="flex items-start gap-2.5">
+                                  <Users className="w-4 h-4 text-[#6D4AFF] shrink-0 mt-0.5" />
+                                  <div>
+                                    <dt className="text-[#777584] dark:text-[#A19DB2]">
+                                      {isEn ? 'Participating Artist / Members' : 'ศิลปินที่เข้าร่วม'}
+                                    </dt>
+                                    <dd className="font-semibold text-[#4930A8] dark:text-[#D5C9FF] mt-0.5">
+                                      {ev.relatedArtist}
+                                    </dd>
+                                  </div>
+                                </div>
+                              </dl>
 
-                        {(activeRightEvent.officialLink || activeRightEvent.streamingLink) && (
-                          <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                            {activeRightEvent.officialLink && (
-                              <a
-                                href={activeRightEvent.officialLink}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-xs transition-all"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                                <span>{isEn ? 'Official Link' : 'ลิงก์ประกาศทางการ'}</span>
-                              </a>
-                            )}
-                            {activeRightEvent.streamingLink && (
-                              <a
-                                href={activeRightEvent.streamingLink}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#EFEAFF]/80 dark:bg-[#261E42]/80 border border-[#DFD6FF]/85 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]"
-                              >
-                                <Video className="w-3.5 h-3.5 text-[#6D4AFF]" />
-                                <span>{isEn ? 'Watch Online' : 'ช่องทางรับชมออนไลน์'}</span>
-                              </a>
-                            )}
-                          </div>
-                        )}
+                              {renderCalendarReminderCard(ev)}
+
+                              {(ev.officialLink || ev.streamingLink) && (
+                                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                                  {ev.officialLink && (
+                                    <a
+                                      href={ev.officialLink}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-xs transition-all"
+                                    >
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                      <span>{isEn ? 'Official Link' : 'ลิงก์ประกาศทางการ'}</span>
+                                    </a>
+                                  )}
+                                  {ev.streamingLink && (
+                                    <a
+                                      href={ev.streamingLink}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#EFEAFF]/80 dark:bg-[#261E42]/80 border border-[#DFD6FF]/85 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]"
+                                    >
+                                      <Video className="w-3.5 h-3.5 text-[#6D4AFF]" />
+                                      <span>{isEn ? 'Watch Online' : 'ช่องทางรับชมออนไลน์'}</span>
+                                    </a>
+                                  )}
+                                </div>
+                              )}
+                            </article>
+                          );
+                        })}
                       </div>
                     ) : (
                       <div className="p-8 sm:p-10 text-center space-y-3.5">

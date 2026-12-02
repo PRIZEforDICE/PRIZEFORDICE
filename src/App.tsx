@@ -23,6 +23,7 @@ import { MemberDashboardPage } from './components/MemberDashboardPage';
 import { MemberLoginPage } from './components/MemberLoginPage';
 import { MemberPortalModal } from './components/MemberPortalModal';
 import { NewsSection } from './components/NewsSection';
+import { PreLaunchCountdownPage } from './components/PreLaunchCountdownPage';
 import { PrizeGuidePage } from './components/PrizeGuidePage';
 import { RoadmapPage } from './components/RoadmapPage';
 import { ScheduleSection } from './components/ScheduleSection';
@@ -37,7 +38,7 @@ import { DiceChartPage } from './components/extensions/DiceChartPage';
 import { DiceLiveCountPage } from './components/extensions/DiceLiveCountPage';
 import { DiceTrendsXPage } from './components/extensions/DiceTrendsXPage';
 import { ExtensionHubPage } from './components/extensions/ExtensionHubPage';
-import { AdminAuthProvider } from './context/AdminAuthContext';
+import { AdminAuthProvider, useAdminAuth } from './context/AdminAuthContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { MemberAuthProvider } from './context/MemberAuthContext';
 import {
@@ -142,6 +143,8 @@ class AppErrorBoundary extends Component<
 
 function AppContent() {
   const { lang } = useLanguage();
+  const { status: adminStatus, adminUser } = useAdminAuth();
+  const isAuthenticatedAdmin = adminStatus === 'authenticated' && Boolean(adminUser);
   const [pathname, setPathname] = useState<string>(() =>
     normalizePath(window.location.pathname)
   );
@@ -183,19 +186,16 @@ function AppContent() {
   }, [pathname]);
 
   useEffect(() => {
-    const defaultTitle = 'PRIZE FOR DICE — ข่าวสาร ตารางงาน ผลงาน และข้อมูลวง DICE (SONRAY MUSIC)';
-    const defaultDesc =
-      'PRIZE FOR DICE แพลตฟอร์มข่าวสาร ตารางงาน #DICESCHEDULE ผลงานเพลง อัลบั้ม คลังภาพ และข้อมูลสมาชิกทั้ง 10 คนของวง DICE (SONRAY MUSIC)';
-    const title = pathname === '/documentary' ? 'สารคดีน้องไดซ์' : defaultTitle;
-    const desc = pathname === '/documentary' ? 'สารคดีน้องไดซ์' : defaultDesc;
+    const desc =
+      pathname === '/documentary'
+        ? 'สารคดีน้องไดซ์'
+        : 'PRIZE FOR DICE แพลตฟอร์มข่าวสาร ตารางงาน #DICESCHEDULE ผลงานเพลง อัลบั้ม คลังภาพ และข้อมูลสมาชิกทั้ง 10 คนของวง DICE (SONRAY MUSIC)';
 
-    document.title = title;
     const setMeta = (selector: string, val: string) => {
       const el = document.querySelector(selector);
       if (el) el.setAttribute('content', val);
     };
     setMeta('meta[name="description"]', desc);
-    setMeta('meta[property="og:title"]', title);
     setMeta('meta[property="og:description"]', desc);
   }, [pathname]);
 
@@ -225,6 +225,47 @@ function AppContent() {
     members: localizeMembers(rawArtistInfo.members, lang),
     facts: localizeFacts(rawArtistInfo.facts, lang),
   };
+
+  const parsedCountdownMs = (() => {
+    const ms = Date.parse(siteSettings.countdownTargetIso || '2026-12-16T20:00:00+07:00');
+    return Number.isFinite(ms) ? ms : Date.parse('2026-12-16T20:00:00+07:00');
+  })();
+  const [countdownNowMs, setCountdownNowMs] = useState(() => Date.now());
+  const isDashMode = Boolean(siteSettings.countdownDashMode);
+  const isCountdownActive =
+    Boolean(siteSettings.preLaunchEnabled) &&
+    (isDashMode || countdownNowMs < parsedCountdownMs);
+  const isShowingCountdownScreen =
+    pathname === '/countdown' ||
+    pathname === '/coming-soon' ||
+    (isCountdownActive && !isAuthenticatedAdmin);
+
+  useEffect(() => {
+    const title =
+      pathname === '/documentary'
+        ? 'สารคดีน้องไดซ์'
+        : isShowingCountdownScreen
+        ? 'PRIZE FOR DICE — Coming Soon'
+        : 'PRIZE FOR DICE — ข่าวสาร ตารางงาน ผลงาน และข้อมูลวง DICE (SONRAY MUSIC)';
+    document.title = title;
+    const ogTitle = document.querySelector('meta[property="og:title"]');
+    if (ogTitle) ogTitle.setAttribute('content', title);
+  }, [pathname, isShowingCountdownScreen]);
+
+  useEffect(() => {
+    setCountdownNowMs(Date.now());
+    if (!siteSettings.preLaunchEnabled) return;
+    const remaining = parsedCountdownMs - Date.now();
+    if (remaining <= 0) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setCountdownNowMs(now);
+      if (now >= parsedCountdownMs) {
+        window.clearInterval(timer);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [siteSettings.preLaunchEnabled, parsedCountdownMs]);
 
   // Resolve active modals from current localized datasets
   const activeArticle = selectedArticle
@@ -570,7 +611,7 @@ function AppContent() {
   };
 
   return (
-    <AdminAuthProvider>
+    <>
       {pathname === '/admin/login' ? (
         <AdminLoginPage
           isDark={isDark}
@@ -586,6 +627,14 @@ function AppContent() {
             onNavigateHome={() => navigateTo('/')}
           />
         </ProtectedAdminRoute>
+      ) : isShowingCountdownScreen ? (
+        <PreLaunchCountdownPage
+          targetIso={siteSettings.countdownTargetIso}
+          dashMode={isDashMode}
+          onNavigateAdmin={() => navigateTo('/admin')}
+          onNavigateHome={() => navigateTo('/')}
+          onCountdownComplete={() => setCountdownNowMs(Date.now() + 1000)}
+        />
       ) : pathname === '/documentary' ? (
         <AncientTomeDocumentary standalone />
       ) : pathname === '/gallery' ||
@@ -665,7 +714,35 @@ function AppContent() {
           <MemberPortalModal onNavigate={(path) => navigateTo(path)} />
         </div>
       )}
-    </AdminAuthProvider>
+
+      {isCountdownActive &&
+        isAuthenticatedAdmin &&
+        !isShowingCountdownScreen &&
+        pathname !== '/admin' &&
+        !pathname.startsWith('/admin/') && (
+          <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-full border border-[#6D4AFF]/35 bg-[#12101C]/90 px-3.5 py-2 text-[11px] text-white shadow-lg">
+            <span>
+              {lang === 'th'
+                ? 'โหมดแอดมิน (ดูหน้าเว็บก่อนเปิดตัว)'
+                : 'Admin Preview (Pre-Launch Active)'}
+            </span>
+            <button
+              type="button"
+              onClick={() => navigateTo('/countdown')}
+              className="underline text-[#B9A7FF] hover:text-white cursor-pointer"
+            >
+              {lang === 'th' ? 'ดูหน้า Countdown' : 'Countdown'}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('/admin')}
+              className="underline text-white/80 hover:text-white cursor-pointer"
+            >
+              Admin
+            </button>
+          </div>
+        )}
+    </>
   );
 }
 
@@ -675,7 +752,9 @@ export default function App() {
       <MotionConfig reducedMotion="user">
         <LanguageProvider>
           <MemberAuthProvider>
-            <AppContent />
+            <AdminAuthProvider>
+              <AppContent />
+            </AdminAuthProvider>
           </MemberAuthProvider>
         </LanguageProvider>
       </MotionConfig>

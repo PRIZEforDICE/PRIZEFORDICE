@@ -598,29 +598,82 @@ const DEFAULT_WEBSITE_SOCIAL_LINKS = [
   { label: 'Instagram', handle: 'prizefordice_th', url: 'https://www.instagram.com/prizefordice_th/' },
 ];
 
-function migrateLegacyWebsiteSocialLinks(state: Record<string, unknown>): Record<string, unknown> {
+const LEGACY_SQUARE_WEBSITE_LOGO = '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png';
+const DEFAULT_HORIZONTAL_WEBSITE_LOGO = '/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png';
+
+function migrateLegacyCmsState(state: Record<string, unknown>): Record<string, unknown> {
+  let nextState = state;
+
   const settings = state.siteSettings;
-  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return state;
-  const sObj = settings as Record<string, unknown>;
-  const links = Array.isArray(sObj.socialLinks) ? (sObj.socialLinks as Array<Record<string, unknown>>) : null;
-  if (!links) return state;
+  if (settings && typeof settings === 'object' && !Array.isArray(settings)) {
+    const sObj = { ...(settings as Record<string, unknown>) };
+    let settingsChanged = false;
+    const links = Array.isArray(sObj.socialLinks) ? (sObj.socialLinks as Array<Record<string, unknown>>) : null;
+    if (
+      links &&
+      links.length > 0 &&
+      links.every((l) => {
+        const handle = typeof l?.handle === 'string' ? l.handle.toLowerCase() : '';
+        return handle.includes('dice.sonray') || handle.includes('dice_sonray');
+      })
+    ) {
+      sObj.socialLinks = DEFAULT_WEBSITE_SOCIAL_LINKS;
+      settingsChanged = true;
+    }
 
-  const isLegacyArtistOnlyLinks =
-    links.length > 0 &&
-    links.every((l) => {
-      const handle = typeof l?.handle === 'string' ? l.handle.toLowerCase() : '';
-      return handle.includes('dice.sonray') || handle.includes('dice_sonray');
-    });
+    const rawLogo = typeof sObj.websiteLogo === 'string' ? sObj.websiteLogo.trim() : '';
+    if (!rawLogo || rawLogo === LEGACY_SQUARE_WEBSITE_LOGO) {
+      sObj.websiteLogo = DEFAULT_HORIZONTAL_WEBSITE_LOGO;
+      settingsChanged = true;
+    }
 
-  if (!isLegacyArtistOnlyLinks) return state;
+    if (typeof sObj.preLaunchEnabled !== 'boolean') {
+      sObj.preLaunchEnabled = true;
+      settingsChanged = true;
+    }
 
-  return {
-    ...state,
-    siteSettings: {
-      ...sObj,
-      socialLinks: DEFAULT_WEBSITE_SOCIAL_LINKS,
-    },
-  };
+    if (typeof sObj.countdownTargetIso !== 'string' || !sObj.countdownTargetIso.trim()) {
+      sObj.countdownTargetIso = '2026-12-16T20:00:00+07:00';
+      settingsChanged = true;
+    }
+
+    if (typeof sObj.countdownDashMode !== 'boolean') {
+      sObj.countdownDashMode = true;
+      settingsChanged = true;
+    }
+
+    if (settingsChanged) {
+      nextState = { ...nextState, siteSettings: sObj };
+    }
+  }
+
+  if (Array.isArray(nextState.menus)) {
+    const filteredMenus = (nextState.menus as Array<Record<string, unknown>>).filter(
+      (m) =>
+        m &&
+        m.id !== 'nav-extension' &&
+        m.id !== 'nav-dicetube' &&
+        m.id !== 'nav-contact' &&
+        m.href !== '/contact'
+    );
+    const hasPrizeGuide = filteredMenus.some(
+      (m) => m.id === 'nav-prize-guide' || m.href === '/prize-guide'
+    );
+    if (!hasPrizeGuide) {
+      filteredMenus.push({
+        id: 'nav-prize-guide',
+        label: 'คู่มือพี่ไพรซ์',
+        href: '/prize-guide',
+        order: 4,
+        isVisible: true,
+        hasMegaMenu: false,
+      });
+    }
+    filteredMenus.sort((a, b) => Number(a.order ?? 99) - Number(b.order ?? 99));
+    nextState = { ...nextState, menus: filteredMenus };
+  }
+
+  return nextState;
 }
 
 async function ensureSystemCloudBucket(sb: NonNullable<ReturnType<typeof createServerSupabaseClient>>): Promise<void> {
@@ -1118,6 +1171,7 @@ const ALLOWED_CMS_KEYS = new Set([
   'spotlights',
   'siteSettings',
   'homepageSections',
+  'prizeGuide',
 ]);
 
 async function readCmsStateFile(
@@ -1126,9 +1180,55 @@ async function readCmsStateFile(
 ): Promise<Record<string, unknown>> {
   const parsed = await readCloudBackedJson<unknown>(filePath, {}, options);
   if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    return migrateLegacyWebsiteSocialLinks(parsed as Record<string, unknown>);
+    return migrateLegacyCmsState(parsed as Record<string, unknown>);
   }
   return {};
+}
+
+async function readFanGalleryBackup(
+  filePath: string,
+  options?: { bypassCache?: boolean }
+): Promise<Array<Record<string, unknown>>> {
+  const parsed = await readCloudBackedJson<unknown>(filePath, [], options);
+  return Array.isArray(parsed)
+    ? (parsed.filter((item) => item && typeof item === 'object') as Array<Record<string, unknown>>)
+    : [];
+}
+
+function mergeFanGalleryArrays(
+  primary: unknown,
+  backup: Array<Record<string, unknown>>
+): Array<Record<string, unknown>> {
+  const primaryList = Array.isArray(primary)
+    ? (primary.filter((item) => item && typeof item === 'object') as Array<Record<string, unknown>>)
+    : [];
+  const seen = new Set<string>();
+  const merged: Array<Record<string, unknown>> = [];
+  for (const item of [...primaryList, ...backup]) {
+    const id = typeof item.id === 'string' ? item.id : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    merged.push(item);
+  }
+  return merged;
+}
+
+async function syncUploadSubdirBidirectional(dirA: string, dirB: string): Promise<void> {
+  const copyMissing = async (srcDir: string, dstDir: string) => {
+    const entries = await fs.readdir(srcDir, { withFileTypes: true }).catch(() => []);
+    for (const ent of entries) {
+      const srcPath = path.join(srcDir, ent.name);
+      const dstPath = path.join(dstDir, ent.name);
+      if (ent.isDirectory()) {
+        await fs.mkdir(dstPath, { recursive: true }).catch(() => {});
+        await copyMissing(srcPath, dstPath);
+      } else if (ent.isFile() && !existsSync(dstPath)) {
+        await fs.copyFile(srcPath, dstPath).catch(() => {});
+      }
+    }
+  };
+  await copyMissing(dirA, dirB);
+  await copyMissing(dirB, dirA);
 }
 
 async function startServer() {
@@ -1141,6 +1241,7 @@ async function startServer() {
   const dataFanUploadsDir = path.resolve(dataUploadsDir, 'fan-gallery');
   const aistudioAssetsDir = path.resolve(__dirname, 'public', 'assets', 'aistudio');
   const cmsStateFile = path.resolve(dataDir, 'cms-state.json');
+  const fanGalleryBackupFile = path.resolve(dataDir, 'fan-gallery-backup.json');
   const fanMembersFile = path.resolve(dataDir, 'fan-members.json');
   const moderationFile = path.resolve(dataDir, 'fan-moderation.json');
   await fs.mkdir(uploadsDir, { recursive: true });
@@ -1148,6 +1249,7 @@ async function startServer() {
   await fs.mkdir(dataDir, { recursive: true });
   await fs.mkdir(dataUploadsDir, { recursive: true });
   await fs.mkdir(dataFanUploadsDir, { recursive: true });
+  await syncUploadSubdirBidirectional(uploadsDir, dataUploadsDir);
 
   const requireMemberSession = createRequireMemberSession(fanMembersFile);
 
@@ -1239,8 +1341,30 @@ async function startServer() {
   // Public CMS read endpoint so saved Admin changes persist across sessions/devices
   app.get('/api/cms', async (req: Request, res: Response) => {
     const bypassCache = req.query.fresh === '1';
-    const state = await readCmsStateFile(cmsStateFile, { bypassCache });
+    const [state, backupFanItems] = await Promise.all([
+      readCmsStateFile(cmsStateFile, { bypassCache }),
+      readFanGalleryBackup(fanGalleryBackupFile, { bypassCache }),
+    ]);
+    const combinedFan = mergeFanGalleryArrays(state.fanGalleryItems, backupFanItems);
+    if (combinedFan.length > 0) {
+      state.fanGalleryItems = combinedFan;
+    }
     res.json(state);
+  });
+
+  // Public Community Gallery read endpoint backed by redundant fan-gallery-backup.json + cms-state.json
+  app.get('/api/gallery/items', async (req: Request, res: Response) => {
+    try {
+      const bypassCache = req.query.fresh === '1';
+      const [state, backupFanItems] = await Promise.all([
+        readCmsStateFile(cmsStateFile, { bypassCache }),
+        readFanGalleryBackup(fanGalleryBackupFile, { bypassCache }),
+      ]);
+      const items = mergeFanGalleryArrays(state.fanGalleryItems, backupFanItems);
+      res.json({ ok: true, items });
+    } catch {
+      res.status(500).json({ error: 'GALLERY_READ_FAILED', items: [] });
+    }
   });
 
   // Member Auth: Register (Email & Password + Auto Recovery Key)
@@ -1980,16 +2104,16 @@ async function startServer() {
       );
 
       // Update display name on member's existing community gallery posts cleanly
-      const cmsState = await readCmsStateFile(cmsStateFile, { bypassCache: true });
-      if (Array.isArray(cmsState.fanGalleryItems)) {
-        const nextFanItems = cmsState.fanGalleryItems.map((item) => {
-          if (
-            item &&
-            typeof item === 'object' &&
-            (item as Record<string, unknown>).uploadedById === updatedMember.id
-          ) {
+      const [cmsState, backupFan] = await Promise.all([
+        readCmsStateFile(cmsStateFile, { bypassCache: true }),
+        readFanGalleryBackup(fanGalleryBackupFile, { bypassCache: true }),
+      ]);
+      const combinedFan = mergeFanGalleryArrays(cmsState.fanGalleryItems, backupFan);
+      if (combinedFan.length > 0) {
+        const nextFanItems = combinedFan.map((item) => {
+          if (item.uploadedById === updatedMember.id) {
             return {
-              ...(item as Record<string, unknown>),
+              ...item,
               uploadedByName: nextName,
               exifMeta: `Verified PRIZE · ${nextName}`,
             };
@@ -2001,12 +2125,15 @@ async function startServer() {
             ? { ...(cmsState._meta as Record<string, number>) }
             : {};
         currentMeta.fanGalleryItems = now;
-        await writeJsonAtomic(cmsStateFile, {
-          ...cmsState,
-          fanGalleryItems: nextFanItems,
-          _meta: currentMeta,
-          _updatedAt: now,
-        });
+        await Promise.all([
+          writeJsonAtomic(cmsStateFile, {
+            ...cmsState,
+            fanGalleryItems: nextFanItems,
+            _meta: currentMeta,
+            _updatedAt: now,
+          }),
+          writeJsonAtomic(fanGalleryBackupFile, nextFanItems),
+        ]);
       }
 
       const publicUser = toPublicMemberUser(updatedMember);
@@ -2073,11 +2200,12 @@ async function startServer() {
         return;
       }
 
-      const cmsState = await readCmsStateFile(cmsStateFile, { bypassCache: true });
-      const fanItems = Array.isArray(cmsState.fanGalleryItems) ? cmsState.fanGalleryItems : [];
-      const match = fanItems.find(
-        (item) => item && typeof item === 'object' && (item as Record<string, unknown>).id === targetId
-      ) as Record<string, unknown> | undefined;
+      const [cmsState, backupFan] = await Promise.all([
+        readCmsStateFile(cmsStateFile, { bypassCache: true }),
+        readFanGalleryBackup(fanGalleryBackupFile, { bypassCache: true }),
+      ]);
+      const fanItems = mergeFanGalleryArrays(cmsState.fanGalleryItems, backupFan);
+      const match = fanItems.find((item) => item.id === targetId);
 
       if (!match) {
         res.status(404).json({ error: 'POST_NOT_FOUND', message: 'ไม่พบโพสต์ที่ต้องการลบ' });
@@ -2093,21 +2221,22 @@ async function startServer() {
       }
 
       const now = Date.now();
-      const nextFanItems = fanItems.filter(
-        (item) => !(item && typeof item === 'object' && (item as Record<string, unknown>).id === targetId)
-      );
+      const nextFanItems = fanItems.filter((item) => item.id !== targetId);
       const currentMeta =
         cmsState._meta && typeof cmsState._meta === 'object' && !Array.isArray(cmsState._meta)
           ? { ...(cmsState._meta as Record<string, number>) }
           : {};
       currentMeta.fanGalleryItems = now;
 
-      await writeJsonAtomic(cmsStateFile, {
-        ...cmsState,
-        fanGalleryItems: nextFanItems,
-        _meta: currentMeta,
-        _updatedAt: now,
-      });
+      await Promise.all([
+        writeJsonAtomic(cmsStateFile, {
+          ...cmsState,
+          fanGalleryItems: nextFanItems,
+          _meta: currentMeta,
+          _updatedAt: now,
+        }),
+        writeJsonAtomic(fanGalleryBackupFile, nextFanItems),
+      ]);
 
       // Safely unlink uploaded media file if stored locally
       if (typeof match.image === 'string' && match.image.startsWith('/uploads/fan-gallery/')) {
@@ -2137,14 +2266,13 @@ async function startServer() {
       const remaining = members.filter((m) => m.id !== memberId);
       await writeJsonAtomic(fanMembersFile, remaining);
 
-      const cmsState = await readCmsStateFile(cmsStateFile, { bypassCache: true });
-      if (Array.isArray(cmsState.fanGalleryItems)) {
-        const removedItems = cmsState.fanGalleryItems.filter(
-          (item) =>
-            item &&
-            typeof item === 'object' &&
-            (item as Record<string, unknown>).uploadedById === memberId
-        ) as Array<Record<string, unknown>>;
+      const [cmsState, backupFan] = await Promise.all([
+        readCmsStateFile(cmsStateFile, { bypassCache: true }),
+        readFanGalleryBackup(fanGalleryBackupFile, { bypassCache: true }),
+      ]);
+      const combinedFan = mergeFanGalleryArrays(cmsState.fanGalleryItems, backupFan);
+      if (combinedFan.length > 0) {
+        const removedItems = combinedFan.filter((item) => item.uploadedById === memberId);
 
         for (const item of removedItems) {
           if (typeof item.image === 'string' && item.image.startsWith('/uploads/fan-gallery/')) {
@@ -2159,25 +2287,21 @@ async function startServer() {
         }
 
         const now = Date.now();
-        const nextFanItems = cmsState.fanGalleryItems.filter(
-          (item) =>
-            !(
-              item &&
-              typeof item === 'object' &&
-              (item as Record<string, unknown>).uploadedById === memberId
-            )
-        );
+        const nextFanItems = combinedFan.filter((item) => item.uploadedById !== memberId);
         const currentMeta =
           cmsState._meta && typeof cmsState._meta === 'object' && !Array.isArray(cmsState._meta)
             ? { ...(cmsState._meta as Record<string, number>) }
             : {};
         currentMeta.fanGalleryItems = now;
-        await writeJsonAtomic(cmsStateFile, {
-          ...cmsState,
-          fanGalleryItems: nextFanItems,
-          _meta: currentMeta,
-          _updatedAt: now,
-        });
+        await Promise.all([
+          writeJsonAtomic(cmsStateFile, {
+            ...cmsState,
+            fanGalleryItems: nextFanItems,
+            _meta: currentMeta,
+            _updatedAt: now,
+          }),
+          writeJsonAtomic(fanGalleryBackupFile, nextFanItems),
+        ]);
       }
 
       if (req.memberToken) {
@@ -2546,14 +2670,17 @@ async function startServer() {
         uploadedAt: now,
       };
 
-      const current = await readCmsStateFile(cmsStateFile, { bypassCache: true });
-      const existingFanItems = Array.isArray(current.fanGalleryItems) ? current.fanGalleryItems : [];
+      const [current, backupFan] = await Promise.all([
+        readCmsStateFile(cmsStateFile, { bypassCache: true }),
+        readFanGalleryBackup(fanGalleryBackupFile, { bypassCache: true }),
+      ]);
+      const existingFanItems = mergeFanGalleryArrays(current.fanGalleryItems, backupFan);
       const currentMeta =
         current._meta && typeof current._meta === 'object' && !Array.isArray(current._meta)
           ? { ...(current._meta as Record<string, number>) }
           : {};
 
-      const nextFanItems = [newItem, ...existingFanItems].slice(0, 300);
+      const nextFanItems = [newItem, ...existingFanItems];
       currentMeta.fanGalleryItems = now;
 
       const nextState: Record<string, unknown> = {
@@ -2563,7 +2690,10 @@ async function startServer() {
         _updatedAt: now,
       };
 
-      await writeJsonAtomic(cmsStateFile, nextState);
+      await Promise.all([
+        writeJsonAtomic(cmsStateFile, nextState),
+        writeJsonAtomic(fanGalleryBackupFile, nextFanItems),
+      ]);
 
       modState.recentTitlesByMember[member.id] = [{ title, at: now }, ...recentTitles].slice(0, 15);
       await writeJsonAtomic(moderationFile, modState);
@@ -2586,7 +2716,10 @@ async function startServer() {
         return;
       }
 
-      const current = await readCmsStateFile(cmsStateFile, { bypassCache: true });
+      const [current, backupFan] = await Promise.all([
+        readCmsStateFile(cmsStateFile, { bypassCache: true }),
+        readFanGalleryBackup(fanGalleryBackupFile, { bypassCache: true }),
+      ]);
       const currentMeta =
         current._meta && typeof current._meta === 'object' && !Array.isArray(current._meta)
           ? { ...(current._meta as Record<string, number>) }
@@ -2600,6 +2733,11 @@ async function startServer() {
         if (!ALLOWED_CMS_KEYS.has(key)) continue;
         if (key === 'siteSettings' && value && typeof value === 'object' && !Array.isArray(value)) {
           nextState[key] = { ...(value as Record<string, unknown>), copyright: LOCKED_SITE_COPYRIGHT };
+        } else if (key === 'fanGalleryItems') {
+          // Never wipe fan uploads accidentally if incoming array omits server items unless non-empty
+          nextState[key] = Array.isArray(value)
+            ? mergeFanGalleryArrays(value, backupFan.filter((b) => !(value as Array<Record<string, unknown>>).some((v) => v?.id === b?.id)))
+            : value;
         } else {
           nextState[key] = value;
         }
@@ -2614,6 +2752,9 @@ async function startServer() {
       nextState._updatedAt = now;
 
       const cloudSynced = await writeJsonAtomic(cmsStateFile, nextState);
+      if (Array.isArray(nextState.fanGalleryItems)) {
+        await writeJsonAtomic(fanGalleryBackupFile, nextState.fanGalleryItems);
+      }
 
       res.json({
         ok: true,

@@ -11,6 +11,7 @@ import { scheduleEvents } from '../data/schedules';
 import {
   defaultDicePicks,
   defaultHeroBanners,
+  defaultPrizeGuideConfig,
   defaultTodayUpdates,
   homepageSections,
   siteSettings,
@@ -31,6 +32,7 @@ import {
   MegaMenuSpotlight,
   NavMenuItem,
   NewsItem,
+  PrizeGuideConfig,
   ScheduleEvent,
   SiteSettings,
   TodayUpdateItem,
@@ -60,6 +62,7 @@ const KEYS = {
   spotlights: 'pfd_mega_spotlights_v2',
   siteSettings: 'pfd_site_settings_v3',
   homepageSections: 'pfd_homepage_sections_v2',
+  prizeGuide: 'pfd_prize_guide_v1',
 } as const;
 
 type LogicalCmsKey = keyof typeof KEYS;
@@ -67,6 +70,31 @@ type LogicalCmsKey = keyof typeof KEYS;
 const LOCAL_META_KEY = 'pfd_cms_local_meta_v1';
 const ENGAGEMENT_OVERLAY_KEY = 'pfd_engagement_metrics_v1';
 const LIKED_LOCAL_KEY = 'pfd_liked_items_v1';
+const LEGACY_SQUARE_LOGO = '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png';
+
+function normalizeTopMenus(rawMenus: NavMenuItem[]): NavMenuItem[] {
+  const filtered = rawMenus.filter(
+    (m) =>
+      m.id !== 'nav-extension' &&
+      m.id !== 'nav-dicetube' &&
+      m.id !== 'nav-contact' &&
+      m.href !== '/contact'
+  );
+  const hasPrizeGuide = filtered.some(
+    (m) => m.id === 'nav-prize-guide' || m.href === '/prize-guide'
+  );
+  if (!hasPrizeGuide) {
+    filtered.push({
+      id: 'nav-prize-guide',
+      label: 'คู่มือพี่ไพรซ์',
+      href: '/prize-guide',
+      order: 4,
+      isVisible: true,
+      hasMegaMenu: false,
+    });
+  }
+  return filtered.sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+}
 
 interface EngagementMetricEntry {
   likesCount: number;
@@ -310,7 +338,18 @@ export const cmsStore = {
             (serverTs > 0 && serverTs !== localTs);
 
           if (shouldHydrate) {
-            window.localStorage.setItem(storageKey, JSON.stringify(serverData[logicalKey]));
+            if (logicalKey === 'fanGalleryItems' && Array.isArray(serverData[logicalKey])) {
+              const serverFan = serverData[logicalKey] as GalleryItem[];
+              const localFan = readArray<GalleryItem>(KEYS.fanGalleryItems, []);
+              const seenIds = new Set(serverFan.map((i) => i.id));
+              const recentThreshold = Date.now() - 120_000;
+              const pendingLocal = localFan.filter(
+                (i) => !seenIds.has(i.id) && typeof i.uploadedAt === 'number' && i.uploadedAt >= recentThreshold
+              );
+              window.localStorage.setItem(storageKey, JSON.stringify([...pendingLocal, ...serverFan]));
+            } else {
+              window.localStorage.setItem(storageKey, JSON.stringify(serverData[logicalKey]));
+            }
             localMeta[logicalKey] = serverTs || Date.now();
             didUpdate = true;
           }
@@ -585,9 +624,34 @@ export const cmsStore = {
     window.dispatchEvent(new Event('pfd-cms-updated'));
     return nextFan;
   },
+  async syncGalleryFromServer(): Promise<GalleryItem[]> {
+    try {
+      const res = await fetch('/api/gallery/items?fresh=1', { cache: 'no-store' });
+      if (!res.ok) return cmsStore.getGalleryItems();
+      const data = (await res.json()) as { items?: GalleryItem[] };
+      if (Array.isArray(data.items)) {
+        const localFan = readArray<GalleryItem>(KEYS.fanGalleryItems, []);
+        const seen = new Set(data.items.map((i) => i.id));
+        const recentThreshold = Date.now() - 120_000;
+        const recentLocalOnly = localFan.filter(
+          (i) => !seen.has(i.id) && typeof i.uploadedAt === 'number' && i.uploadedAt >= recentThreshold
+        );
+        const merged = [...recentLocalOnly, ...data.items];
+        window.localStorage.setItem(KEYS.fanGalleryItems, JSON.stringify(merged));
+        const meta = readLocalMeta();
+        meta.fanGalleryItems = Date.now();
+        writeLocalMeta(meta);
+        window.dispatchEvent(new Event('pfd-cms-updated'));
+      }
+    } catch {
+      // Keep local items if offline
+    }
+    return cmsStore.getGalleryItems();
+  },
   getGalleryItems: (): GalleryItem[] => {
     const fanItems = readArray<GalleryItem>(KEYS.fanGalleryItems, []);
-    const baseItems = readArray<GalleryItem>(KEYS.galleryItems, galleryItems);
+    const storedBase = readArray<GalleryItem>(KEYS.galleryItems, galleryItems);
+    const baseItems = storedBase.length > 0 ? storedBase : galleryItems;
     const seen = new Set<string>();
     const combined: GalleryItem[] = [];
     for (const item of [...fanItems, ...baseItems]) {
@@ -656,11 +720,8 @@ export const cmsStore = {
   resetTrends: () => removeKey(KEYS.trends, diceTrendsXList),
 
   // 10. Menus, Mega Menu Spotlights, Site Settings & Homepage Sections Visibility/Order
-  getMenus: () =>
-    readArray<NavMenuItem>(KEYS.menus, navMenuItems).filter(
-      (m) => m.id !== 'nav-extension' && m.id !== 'nav-dicetube'
-    ),
-  saveMenus: (items: NavMenuItem[]) => writeValue('menus', items),
+  getMenus: () => normalizeTopMenus(readArray<NavMenuItem>(KEYS.menus, navMenuItems)),
+  saveMenus: (items: NavMenuItem[]) => writeValue('menus', normalizeTopMenus(items)),
   resetMenus: () => removeKey(KEYS.menus, navMenuItems),
 
   getSpotlights: () => readArray<MegaMenuSpotlight>(KEYS.spotlights, megaMenuSpotlights),
@@ -676,10 +737,14 @@ export const cmsStore = {
         const h = (l?.handle || '').toLowerCase();
         return h.includes('dice.sonray') || h.includes('dice_sonray');
       });
+    const rawLogo = (saved.websiteLogo || '').trim();
+    const resolvedWebsiteLogo =
+      !rawLogo || rawLogo === LEGACY_SQUARE_LOGO ? siteSettings.websiteLogo : rawLogo;
 
     return {
       ...siteSettings,
       ...saved,
+      websiteLogo: resolvedWebsiteLogo,
       socialLinks:
         savedSocial.length === 0 || isLegacyArtistOnlyLinks
           ? siteSettings.socialLinks
@@ -695,6 +760,18 @@ export const cmsStore = {
         ...(saved.contactPage ?? {}),
         channels: saved.contactPage?.channels ?? siteSettings.contactPage!.channels,
       },
+      preLaunchEnabled:
+        typeof saved.preLaunchEnabled === 'boolean'
+          ? saved.preLaunchEnabled
+          : siteSettings.preLaunchEnabled,
+      countdownTargetIso:
+        typeof saved.countdownTargetIso === 'string' && saved.countdownTargetIso.trim()
+          ? saved.countdownTargetIso
+          : siteSettings.countdownTargetIso,
+      countdownDashMode:
+        typeof saved.countdownDashMode === 'boolean'
+          ? saved.countdownDashMode
+          : siteSettings.countdownDashMode,
     };
   },
   saveSiteSettings: (settings: SiteSettings) =>
@@ -706,6 +783,20 @@ export const cmsStore = {
   saveHomepageSections: (sections: HomepageSectionConfig[]) =>
     writeValue('homepageSections', sections),
   resetHomepageSections: () => removeKey(KEYS.homepageSections, homepageSections),
+
+  getPrizeGuideConfig: (): PrizeGuideConfig => {
+    const saved = readObject<PrizeGuideConfig>(KEYS.prizeGuide, defaultPrizeGuideConfig);
+    return {
+      ...defaultPrizeGuideConfig,
+      ...saved,
+      banners:
+        Array.isArray(saved.banners) && saved.banners.length > 0
+          ? saved.banners
+          : defaultPrizeGuideConfig.banners,
+    };
+  },
+  savePrizeGuideConfig: (config: PrizeGuideConfig) => writeValue('prizeGuide', config),
+  resetPrizeGuideConfig: () => removeKey(KEYS.prizeGuide, defaultPrizeGuideConfig),
 
   getLastUpdatedTimestamp(): number | null {
     const meta = readLocalMeta();

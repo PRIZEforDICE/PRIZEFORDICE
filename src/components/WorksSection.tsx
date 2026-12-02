@@ -4,18 +4,25 @@ import {
   ArrowUpRight,
   Disc3,
   ExternalLink,
+  Film,
   ListMusic,
   Music,
   Play,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { WorkCategoryBlock, WorkItem, WorkSectionSlug } from '../types/cms';
+import { resolveAppAssetUrl } from '../utils/assetUrl';
 import { DiceMark } from './DiceMark';
 import { MediaPlate } from './MediaPlate';
 import { ModalPortal } from './ModalPortal';
 import { SmartMedia } from './SmartMedia';
+
+const DICETUBE_LOGO_WHITE = '/assets/aistudio/DICETUBEWT-Photoroom_c644f3c9.png';
+const DICETUBE_LOGO_BLACK = '/assets/aistudio/DICETUBEBK-Photoroom_63650f97.png';
+const DICETUBE_URL = 'https://dicetube.prizefordice.com';
 
 interface WorksSectionProps {
   blocks: WorkCategoryBlock[];
@@ -109,16 +116,30 @@ export function WorksSection({
           </div>
 
           {!isFullPage && (
-            <div className="flex flex-wrap items-center gap-2 self-start lg:self-end">
+            <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-end">
               <a
-                href="https://dicetube.prizefordice.com"
+                href={DICETUBE_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] transition-all cursor-pointer"
+                aria-label="DICETUBE"
+                className="group inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[#DFD6FF]/90 dark:border-[#392E63] bg-white/90 dark:bg-[#1E1736]/90 backdrop-blur-md hover:border-[#6D4AFF] shadow-xs transition-all cursor-pointer"
               >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>DICETUBE</span>
-                <ExternalLink className="w-3 h-3" />
+                <span className="w-5 h-5 rounded-full bg-rose-500/15 text-rose-500 inline-flex items-center justify-center shrink-0">
+                  <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
+                </span>
+                <span className="relative block w-[82px] h-[22px] overflow-hidden shrink-0">
+                  <img
+                    src={resolveAppAssetUrl(DICETUBE_LOGO_BLACK)}
+                    alt="DICETUBE"
+                    className="w-full h-full object-cover object-center dark:hidden"
+                  />
+                  <img
+                    src={resolveAppAssetUrl(DICETUBE_LOGO_WHITE)}
+                    alt="DICETUBE"
+                    className="w-full h-full object-cover object-center hidden dark:block"
+                  />
+                </span>
+                <ExternalLink className="w-3 h-3 text-[#6D4AFF] dark:text-[#C5B6FF] group-hover:translate-x-0.5 transition-transform shrink-0" />
               </a>
               <button
                 type="button"
@@ -211,49 +232,95 @@ export function WorksSection({
               })}
             </div>
 
-            {/* Separate DICETUBE Video Portal Banner */}
-            <div className="relative overflow-hidden rounded-3xl border border-[#DFD6FF]/85 dark:border-[#392E63] bg-gradient-to-br from-[#F7F4FF] via-white to-[#F0F7FF] dark:from-[#1A152E] dark:via-[#15131E] dark:to-[#11192A] p-6 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-5 shadow-xs">
-              <div className="flex items-start gap-4 max-w-2xl">
-                <div className="w-12 h-12 rounded-2xl bg-[#6D4AFF] text-white inline-flex items-center justify-center shrink-0 shadow-sm">
-                  <Play className="w-5 h-5 fill-current ml-0.5" />
-                </div>
-                <div className="space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#6D4AFF] dark:text-[#B9A7FF]">
-                    SEPARATE VIDEO PLATFORM · DICETUBE
-                  </p>
-                  <h3 className="text-xl font-bold text-[#22212A] dark:text-[#F4F3F8]">
-                    DICETUBE — {isEn ? 'Watch DICE Video Archives' : 'คลังวิดีโอของ DICE (แยกหน้าเฉพาะ)'}
-                  </h3>
-                  <p className="text-xs sm:text-sm text-[#777584] dark:text-[#A19DB2]">
+            {/* Cinematic DICETUBE Video Portal Spotlight */}
+            <motion.a
+              href={DICETUBE_URL}
+              target="_blank"
+              rel="noreferrer"
+              whileHover={{ y: -3 }}
+              transition={{ duration: 0.25 }}
+              className="group relative block overflow-hidden rounded-3xl border border-[#3E2C75]/75 bg-gradient-to-br from-[#0F0B1D] via-[#1C1239] to-[#2D144E] p-7 sm:p-9 text-white shadow-[0_24px_56px_-18px_rgba(73,48,168,0.55)]"
+            >
+              {/* Ambient Cinema Light Blooms */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-24 -left-16 w-72 h-72 rounded-full bg-[#6D4AFF]/30 blur-3xl group-hover:bg-[#6D4AFF]/45 transition-colors duration-500"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-24 right-8 w-80 h-80 rounded-full bg-rose-500/20 blur-3xl group-hover:bg-fuchsia-500/30 transition-colors duration-500"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-[#6D4AFF] via-rose-500 to-amber-400"
+              />
+
+              <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-7">
+                <div className="space-y-4 max-w-2xl">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-semibold tracking-wider uppercase text-rose-300">
+                      <Sparkles className="w-3 h-3" />
+                      <span>DICE VIDEO PLATFORM</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-xs text-white/70">
+                      <Film className="w-3.5 h-3.5 text-[#B9A7FF]" />
+                      <span>{isEn ? 'Official & Fan Archive Portal' : 'ศูนย์รวมคลังวิดีโอของ DICE'}</span>
+                    </span>
+                  </div>
+
+                  {/* Crisp White DICETUBE Wordmark */}
+                  <div className="relative w-[220px] sm:w-[270px] h-[60px] sm:h-[74px] overflow-hidden">
+                    <img
+                      src={resolveAppAssetUrl(DICETUBE_LOGO_WHITE)}
+                      alt="DICETUBE"
+                      className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                  </div>
+
+                  <p className="text-xs sm:text-sm text-white/80 leading-relaxed">
                     {isEn
-                      ? 'Vlog, BTS, Documentary, DICE TO MEET YOU, REACTION, and special video episodes are now hosted on dicetube.prizefordice.com.'
-                      : 'Vlog, BTS, Documentary, DICE TO MEET YOU, REACTION และคลิปพิเศษทั้งหมดย้ายไปรวมไว้ที่ dicetube.prizefordice.com'}
+                      ? 'Watch official Music Videos, Performance Stages, Vlog, Behind the Scenes, Documentary, DICE TO MEET YOU, and REACTION episodes all in one cinema hub.'
+                      : 'รับชมคลังวิดีโอครบทุกโมเมนต์ ทั้ง MV, Live Performance, Vlog, BTS, Documentary, DICE TO MEET YOU และ REACTION บนแพลตฟอร์มเฉพาะของ DICE'}
                   </p>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {['MV & Live Stage', 'Vlog & BTS', 'Documentary', 'DICE TO MEET YOU', 'REACTION'].map(
+                      (tag) => (
+                        <span
+                          key={tag}
+                          className="px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-medium text-white/90"
+                        >
+                          {tag}
+                        </span>
+                      )
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row lg:flex-col items-start sm:items-center lg:items-end gap-4 shrink-0">
+                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-rose-500 via-fuchsia-500 to-[#6D4AFF] p-0.5 shadow-[0_14px_34px_-6px_rgba(244,63,94,0.65)] group-hover:scale-105 transition-transform duration-300">
+                    <div className="w-full h-full rounded-full bg-[#160F2B]/85 flex items-center justify-center">
+                      <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-white text-white ml-1" />
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-[#1A1333] group-hover:bg-[#EFEAFF] text-xs font-bold shadow-md transition-colors whitespace-nowrap">
+                    <span>{isEn ? 'Watch on DICETUBE' : 'เข้าชม DICETUBE'}</span>
+                    <ExternalLink className="w-3.5 h-3.5 text-[#6D4AFF]" />
+                  </span>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <a
-                  href="https://dicetube.prizefordice.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-xs transition-all"
-                >
-                  <span>dicetube.prizefordice.com</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              </div>
-            </div>
+            </motion.a>
           </div>
         ) : (
           <>
             {/* Quick Category Switcher Strip on Sub-Pages or Homepage Preview */}
-            <div className="flex flex-wrap items-center gap-1.5 pb-1">
+            <div className="flex flex-wrap items-center gap-2 pb-1">
               {blocks.map((block) => (
                 <button
                   key={block.slug}
                   type="button"
                   onClick={() => onNavigateWorks(block.href)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-4 py-1.5 rounded-full text-xs font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     activeSlug === block.slug
                       ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white shadow-xs'
                       : 'bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
@@ -263,14 +330,26 @@ export function WorksSection({
                 </button>
               ))}
               <a
-                href="https://dicetube.prizefordice.com"
+                href={DICETUBE_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#6D4AFF] hover:text-white hover:border-[#6D4AFF] transition-all whitespace-nowrap shrink-0"
+                aria-label="DICETUBE"
+                className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border bg-white/85 dark:bg-[#1F1736]/85 border-[#DFD6FF]/90 dark:border-[#392E63] hover:border-[#6D4AFF] transition-all whitespace-nowrap shrink-0"
               >
-                <Play className="w-3 h-3 fill-current" />
-                <span>DICETUBE</span>
-                <ExternalLink className="w-3 h-3" />
+                <Play className="w-3 h-3 fill-rose-500 text-rose-500 shrink-0" />
+                <span className="relative block w-[74px] h-[20px] overflow-hidden shrink-0">
+                  <img
+                    src={resolveAppAssetUrl(DICETUBE_LOGO_BLACK)}
+                    alt="DICETUBE"
+                    className="w-full h-full object-cover object-center dark:hidden"
+                  />
+                  <img
+                    src={resolveAppAssetUrl(DICETUBE_LOGO_WHITE)}
+                    alt="DICETUBE"
+                    className="w-full h-full object-cover object-center hidden dark:block"
+                  />
+                </span>
+                <ExternalLink className="w-3 h-3 text-[#6D4AFF] dark:text-[#C5B6FF]" />
               </a>
             </div>
 
@@ -357,6 +436,53 @@ export function WorksSection({
                   </article>
                 ))}
               </div>
+            )}
+
+            {/* Compact DICETUBE Spotlight Banner below homepage / subpage grid */}
+            {!activeSlug && (
+              <motion.a
+                href={DICETUBE_URL}
+                target="_blank"
+                rel="noreferrer"
+                whileHover={{ y: -2 }}
+                transition={{ duration: 0.22 }}
+                className="group relative block overflow-hidden rounded-3xl border border-[#3E2C75]/65 bg-gradient-to-r from-[#110C22] via-[#1E143D] to-[#2B144C] p-5 sm:p-7 text-white shadow-[0_18px_44px_-16px_rgba(73,48,168,0.45)]"
+              >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-12 -top-16 w-64 h-64 rounded-full bg-rose-500/20 blur-3xl group-hover:bg-fuchsia-500/30 transition-colors"
+                />
+                <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 to-[#6D4AFF] text-white inline-flex items-center justify-center shrink-0 shadow-md group-hover:scale-105 transition-transform">
+                      <Play className="w-5 h-5 fill-current ml-0.5" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <div className="relative w-[135px] sm:w-[155px] h-[36px] sm:h-[42px] overflow-hidden shrink-0">
+                          <img
+                            src={resolveAppAssetUrl(DICETUBE_LOGO_WHITE)}
+                            alt="DICETUBE"
+                            className="w-full h-full object-cover object-center"
+                          />
+                        </div>
+                        <span className="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 text-[10px] font-semibold tracking-wider uppercase text-rose-200">
+                          VIDEO ARCHIVE
+                        </span>
+                      </div>
+                      <p className="text-xs sm:text-sm text-white/80 leading-relaxed max-w-2xl">
+                        {isEn
+                          ? 'Stream DICE MVs, Vlog, BTS, Documentary, DICE TO MEET YOU & REACTION videos on dicetube.prizefordice.com.'
+                          : 'รวมคลิป MV, Vlog, BTS, Documentary, DICE TO MEET YOU และ REACTION ของ DICE ไว้ครบจบที่ dicetube.prizefordice.com'}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-white text-[#1A1333] group-hover:bg-[#EFEAFF] text-xs font-bold shadow-sm transition-colors whitespace-nowrap shrink-0 self-start md:self-center">
+                    <span>{isEn ? 'Open DICETUBE' : 'เปิดดู DICETUBE'}</span>
+                    <ExternalLink className="w-3.5 h-3.5 text-[#6D4AFF]" />
+                  </span>
+                </div>
+              </motion.a>
             )}
           </>
         )}

@@ -564,10 +564,11 @@
     "workCategoryBlocks": 1795959594160,
     "artists": 1795959449128,
     "diceCategoryBlocks": 1795959449128,
-    "fanGalleryItems": 1796032950056
+    "fanGalleryItems": 1796032950056,
+    "news": 1796203937350
   },
   "_updatedBy": "prizeofdice@gmail.com",
-  "_updatedAt": 1796202567386,
+  "_updatedAt": 1796203937350,
   "banners": [
     {
       "id": "banner-1795944072847",
@@ -1301,5 +1302,29 @@
       "images": []
     }
   ],
-  "fanGalleryItems": []
+  "fanGalleryItems": [],
+  "news": [
+    {
+      "id": "news-1",
+      "slug": "dice-fancon-thedicecovery-taipei",
+      "title": "DICERED \"สอนที (Teach Me)\" ยอดวิวครบ 1,000,000 ครั้งใน YouTube ภายในเวลาแค่ 5 วันเท่านั้น!!!",
+      "category": "Update",
+      "publishedAt": "2026-11-21",
+      "displayDate": "21 พ.ย. 2569",
+      "readTime": "3 นาทีในการอ่าน",
+      "description": "",
+      "content": [],
+      "coverImage": "/uploads/1796129031533-yt_teachme1m-8fe69a62.mp4",
+      "author": "Editorial Desk",
+      "tags": [
+        "#DICERED_สอนที_MV"
+      ],
+      "isFeatured": true,
+      "status": "published",
+      "likesCount": 284,
+      "viewsCount": 1640,
+      "sourceUrl": "https://www.youtube.com/watch?v=WumsLvZhHhk",
+      "sourceName": "Watch MV NOW!!"
+    }
+  ]
 }

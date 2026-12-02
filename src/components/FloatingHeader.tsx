@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   LogIn,
   LogOut,
+  Mail,
   Menu,
   Moon,
   Search,
@@ -143,7 +144,7 @@ export function FloatingHeader({
     >
       <div className="max-w-7xl mx-auto pointer-events-auto">
         <header
-          className={`relative flex items-center justify-between gap-2 sm:gap-4 h-16 sm:h-[70px] px-3.5 sm:px-5 rounded-3xl border transition-all duration-200 backdrop-blur-xl ${
+          className={`relative flex items-center justify-between gap-2 sm:gap-4 h-[70px] sm:h-[78px] px-3.5 sm:px-5 rounded-3xl border transition-all duration-200 backdrop-blur-xl ${
             isScrolled || isMegaOpen
               ? 'bg-white/82 dark:bg-[#15131E]/82 border-[#E2DCFF] dark:border-[#2F274B] shadow-[0_12px_34px_-12px_rgba(109,74,255,0.2)] dark:shadow-[0_14px_34px_-12px_rgba(0,0,0,0.55)]'
               : 'bg-white/74 dark:bg-[#15131E]/74 border-[#E6E3EF]/85 dark:border-[#282438]/85 shadow-[0_6px_22px_-8px_rgba(109,74,255,0.12)]'
@@ -155,7 +156,7 @@ export function FloatingHeader({
           >
             <span className="block w-full h-[2.5px] bg-[linear-gradient(to_right,#6D4AFF,#D946EF,#0EA5E9,#F43F5E)]" />
           </div>
-          {/* Zone 1: Uploaded PRIZE FOR DICE Logo (Enlarged) */}
+          {/* Zone 1: Uploaded PRIZE FOR DICE | WEBSITE Logo (Enlarged) */}
           <a
             href="/"
             onClick={(e) => {
@@ -163,13 +164,28 @@ export function FloatingHeader({
               handleLinkClick('/');
             }}
             aria-label={isEn ? 'PRIZE FOR DICE Home' : 'PRIZE FOR DICE หน้าแรก'}
-            className="flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] rounded-lg"
+            className="flex items-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] rounded-lg"
           >
-            <img
-              src={resolveAppAssetUrl(websiteLogo)}
-              alt="PRIZE FOR DICE"
-              className="h-10 sm:h-11 lg:h-12 w-auto object-contain dark:invert"
-            />
+            {websiteLogo.includes('WEBSITEBK-Photoroom') || websiteLogo.includes('WEBSITEWT-Photoroom') ? (
+              <div className="relative h-12 sm:h-14 lg:h-[60px] w-[178px] sm:w-[216px] lg:w-[248px] overflow-hidden flex items-center justify-start">
+                <img
+                  src={resolveAppAssetUrl('/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png')}
+                  alt="PRIZE FOR DICE | WEBSITE"
+                  className="block dark:hidden h-full w-full object-contain scale-[1.52] origin-center -translate-x-1"
+                />
+                <img
+                  src={resolveAppAssetUrl('/assets/aistudio/WEBSITEWT-Photoroom_3e750556.png')}
+                  alt="PRIZE FOR DICE | WEBSITE"
+                  className="hidden dark:block h-full w-full object-contain scale-[1.52] origin-center -translate-x-1"
+                />
+              </div>
+            ) : (
+              <img
+                src={resolveAppAssetUrl(websiteLogo)}
+                alt="PRIZE FOR DICE"
+                className="h-12 sm:h-14 lg:h-[58px] w-auto object-contain dark:invert"
+              />
+            )}
           </a>
 
           {/* Zone 2: Primary Navigation + Mega Menu Trigger ONLY on All Pages */}
@@ -434,6 +450,19 @@ export function FloatingHeader({
                       </span>
                     </button>
 
+                    {/* Contact Page Link inside Profile Dropdown */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsProfileMenuOpen(false);
+                        handleLinkClick('/contact');
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-full text-xs font-semibold text-[#22212A] dark:text-[#F4F3F8] hover:bg-[#EFEAFF]/80 dark:hover:bg-[#2A214B]/75 hover:text-[#4930A8] dark:hover:text-[#D5C9FF] transition-colors cursor-pointer"
+                    >
+                      <Mail className="w-4 h-4 text-[#6D4AFF] dark:text-[#B9A7FF]" />
+                      <span>{isEn ? 'Contact' : 'ติดต่อ'}</span>
+                    </button>
+
                     {/* Help Page Link inside Profile Dropdown */}
                     <button
                       type="button"
@@ -630,13 +659,15 @@ export function FloatingHeader({
                     {item.label}
                   </button>
                 ))}
-                <button
-                  type="button"
-                  onClick={() => handleLinkClick('/prize-guide')}
-                  className="py-2.5 px-3 rounded-xl hover:bg-[#F6F4FC] dark:hover:bg-[#1E1933] text-sm font-medium text-[#22212A] dark:text-[#F4F3F8] hover:text-[#6D4AFF] dark:hover:text-[#D5C9FF] text-left transition-colors cursor-pointer"
-                >
-                  {isEn ? "P'PRIZE Guide" : 'คู่มือพี่ไพรซ์'}
-                </button>
+                {!menuItems.some((m) => m.href === '/prize-guide') && (
+                  <button
+                    type="button"
+                    onClick={() => handleLinkClick('/prize-guide')}
+                    className="py-2.5 px-3 rounded-xl hover:bg-[#F6F4FC] dark:hover:bg-[#1E1933] text-sm font-medium text-[#22212A] dark:text-[#F4F3F8] hover:text-[#6D4AFF] dark:hover:text-[#D5C9FF] text-left transition-colors cursor-pointer"
+                  >
+                    {isEn ? "P'PRIZE Guide" : 'คู่มือพี่ไพรซ์'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleLinkClick('/roadmap')}
@@ -650,6 +681,13 @@ export function FloatingHeader({
                   className="py-2.5 px-3 rounded-xl hover:bg-[#F6F4FC] dark:hover:bg-[#1E1933] text-sm font-medium text-[#22212A] dark:text-[#F4F3F8] hover:text-[#6D4AFF] dark:hover:text-[#D5C9FF] text-left transition-colors cursor-pointer"
                 >
                   {isEn ? 'About' : 'เกี่ยวกับ'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleLinkClick('/contact')}
+                  className="py-2.5 px-3 rounded-xl hover:bg-[#EFEAFF]/70 dark:hover:bg-[#2A214B]/70 text-sm font-medium text-[#22212A] dark:text-[#F4F3F8] hover:text-[#6D4AFF] dark:hover:text-[#D5C9FF] text-left transition-colors cursor-pointer"
+                >
+                  {isEn ? 'Contact' : 'ติดต่อ'}
                 </button>
                 <button
                   type="button"

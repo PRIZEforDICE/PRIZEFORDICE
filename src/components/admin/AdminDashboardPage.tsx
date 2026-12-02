@@ -1,6 +1,7 @@
 import {
   Activity,
   BarChart3,
+  BookOpen,
   Calendar,
   CheckCircle2,
   Dices,
@@ -35,6 +36,7 @@ import {
   AdminHomepageSectionsManager,
   AdminMenusManager,
   AdminNewsManager,
+  AdminPrizeGuideManager,
   AdminScheduleManager,
   AdminSiteSettingsManager,
   AdminSpotlightsManager,
@@ -63,6 +65,7 @@ type AdminSectionId =
   | 'works'
   | 'gallery'
   | 'artists'
+  | 'prize-guide'
   | 'ext-chart'
   | 'ext-live'
   | 'ext-trends'
@@ -99,6 +102,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
       { id: 'works', label: 'ผลงานของ DICE', icon: Video },
       { id: 'gallery', label: 'คลังภาพ (Gallery)', icon: ImageIcon },
       { id: 'artists', label: 'ข้อมูลศิลปิน & เมมเบอร์', icon: Users },
+      { id: 'prize-guide', label: 'คู่มือพี่ไพรซ์', icon: BookOpen },
     ],
   },
   {
@@ -393,6 +397,7 @@ function AdminDashboardShell({
           {activeSection === 'works' && <AdminWorksManager />}
           {activeSection === 'gallery' && <AdminGalleryManager />}
           {activeSection === 'artists' && <AdminArtistsManager />}
+          {activeSection === 'prize-guide' && <AdminPrizeGuideManager />}
           {activeSection === 'ext-chart' && <AdminDiceChartManager />}
           {activeSection === 'ext-live' && <AdminDiceLiveCountManager />}
           {activeSection === 'ext-trends' && <AdminDiceTrendsManager />}

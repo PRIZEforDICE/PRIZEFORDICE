@@ -29,6 +29,7 @@ const NAV_LABELS_EN: Record<string, string> = {
   'nav-home': 'Home',
   'nav-news': 'News',
   'nav-schedule': 'Schedule',
+  'nav-prize-guide': "P'PRIZE Guide",
   'nav-works': 'Works',
   'nav-dice': 'DICE',
   'nav-gallery': 'Gallery',
@@ -195,8 +196,8 @@ const DICE_PICKS_EN: Record<string, { category: string; title: string; note: str
   },
   'pick-6': {
     category: 'Extension Tools',
-    title: 'DICE CHART & LIVE COUNT',
-    note: 'Track music chart rankings, real-time MV view milestones, X trend hashtags, and generate downloadable fan celebration posters.',
+    title: 'Extension Tools for PRIZE',
+    note: 'DICE CHART, DICE LIVE COUNT, and DICE TrendsX are currently under further development. We apologize for the inconvenience.',
     ctaLabel: 'Open Extension Hub',
   },
 };
@@ -869,21 +870,19 @@ export function localizeDiceBlocks(
 // ---------------------------------------------------------------------------
 
 const EXT_CARDS_EN: Record<ExtensionSlug, string> = {
-  'dice-chart':
-    'Track DICE song rankings, chart scores, and streaming performance across T-POP Stage and major platforms.',
-  'dice-live-count':
-    'Monitor official DICE music video views and follower milestones with real-time progress indicators.',
-  'dice-trends-x':
-    'Browse official #DICESCHEDULE hashtags, X Thailand Trends rankings, and one-click trend post templates.',
+  'dice-chart': 'Currently under further development. We apologize for the inconvenience.',
+  'dice-live-count': 'Currently under further development. We apologize for the inconvenience.',
+  'dice-trends-x': 'Currently under further development. We apologize for the inconvenience.',
 };
 
 export function localizeExtensionCards<
-  T extends { slug: ExtensionSlug; description: string }
+  T extends { slug: ExtensionSlug; description: string; badge?: string }
 >(cards: T[], lang: Language): T[] {
   if (lang === 'th') return cards;
   return cards.map((c) => ({
     ...c,
     description: EXT_CARDS_EN[c.slug] ?? c.description,
+    badge: 'Under Development',
   }));
 }
 

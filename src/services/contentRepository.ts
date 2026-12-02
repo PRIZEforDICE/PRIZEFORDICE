@@ -54,6 +54,10 @@ export const contentRepository = {
     };
   },
 
+  getPrizeGuideConfig() {
+    return cmsStore.getPrizeGuideConfig();
+  },
+
   getPublishedNews(category?: NewsCategory | 'All') {
     const published = cmsStore.getNews().filter((item) => item.status === 'published');
     if (!category || category === 'All') {

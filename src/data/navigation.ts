@@ -4,10 +4,10 @@ export const navMenuItems: NavMenuItem[] = [
   { id: 'nav-home', label: 'หน้าหลัก', href: '/', order: 1, isVisible: true, hasMegaMenu: false },
   { id: 'nav-news', label: 'ข่าวสาร', href: '/news', order: 2, isVisible: true, hasMegaMenu: false },
   { id: 'nav-schedule', label: 'ตารางงาน', href: '/schedule', order: 3, isVisible: true, hasMegaMenu: false },
-  { id: 'nav-works', label: 'ผลงาน', href: '/works', order: 4, isVisible: true, hasMegaMenu: false },
-  { id: 'nav-dice', label: 'DICE', href: '/dice', order: 5, isVisible: true, hasMegaMenu: false },
-  { id: 'nav-gallery', label: 'Gallery', href: '/gallery', order: 6, isVisible: true, hasMegaMenu: false },
-  { id: 'nav-contact', label: 'ติดต่อ', href: '/contact', order: 7, isVisible: true, hasMegaMenu: false },
+  { id: 'nav-prize-guide', label: 'คู่มือพี่ไพรซ์', href: '/prize-guide', order: 4, isVisible: true, hasMegaMenu: false },
+  { id: 'nav-works', label: 'ผลงาน', href: '/works', order: 5, isVisible: true, hasMegaMenu: false },
+  { id: 'nav-dice', label: 'DICE', href: '/dice', order: 6, isVisible: true, hasMegaMenu: false },
+  { id: 'nav-gallery', label: 'Gallery', href: '/gallery', order: 7, isVisible: true, hasMegaMenu: false },
 ];
 
 export const megaMenuColumns: MegaMenuColumn[] = [

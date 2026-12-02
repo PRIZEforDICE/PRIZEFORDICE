@@ -379,6 +379,9 @@ export interface SiteSettings {
     note: string;
     channels: ContactChannelItem[];
   };
+  preLaunchEnabled?: boolean;
+  countdownTargetIso?: string;
+  countdownDashMode?: boolean;
 }
 
 export type ExtensionSlug =
@@ -434,4 +437,34 @@ export interface DiceRollPick {
   targetPath: string;
   ctaLabel: string;
   accentImage?: string;
+}
+
+export type PrizeGuideAccentTheme =
+  | 'purple'
+  | 'blue'
+  | 'rose'
+  | 'violet'
+  | 'amber'
+  | 'emerald';
+
+export interface PrizeGuideBannerItem {
+  id: string;
+  title: string;
+  titleEn?: string;
+  cta: string;
+  ctaEn?: string;
+  href: string;
+  image: string;
+  accentTheme: PrizeGuideAccentTheme;
+  isVisible: boolean;
+}
+
+export interface PrizeGuideConfig {
+  heroBannerImage: string;
+  heroBannerAlt: string;
+  banners: PrizeGuideBannerItem[];
+  showDocumentary: boolean;
+  documentaryButtonLabel: string;
+  documentaryUrl: string;
+  documentaryMembersImage: string;
 }

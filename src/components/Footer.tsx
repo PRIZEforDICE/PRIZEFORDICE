@@ -1,4 +1,6 @@
-import { Globe } from 'lucide-react';
+import { Check, Globe } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { cmsStore } from '../services/cmsStore';
 import { LOCKED_COPYRIGHT, MegaMenuColumn, SiteSettings } from '../types/cms';
@@ -16,6 +18,28 @@ const DEFAULT_LAST_UPDATED_TS = new Date(2026, 10, 30, 12, 0, 0).getTime();
 
 export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterProps) {
   const { lang, setLang, isEn } = useLanguage();
+  const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
+  const langMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(event.target as Node)) {
+        setIsLangMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsLangMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
   const latestTs = cmsStore.getLastUpdatedTimestamp() || DEFAULT_LAST_UPDATED_TS;
   const formattedUpdatedAt = new Date(latestTs).toLocaleDateString(
     isEn ? 'en-US' : 'th-TH',
@@ -29,7 +53,7 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
   return (
     <footer
       id="footer"
-      className="relative overflow-hidden bg-[#F7F7FA] dark:bg-[#0B0A10] border-t border-[#E6E3EF] dark:border-[#282438] py-12 sm:py-16"
+      className="relative bg-[#F7F7FA] dark:bg-[#0B0A10] border-t border-[#E6E3EF] dark:border-[#282438] py-12 sm:py-16"
     >
       <div
         aria-hidden="true"
@@ -60,11 +84,26 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
           {/* Enlarged Brand & Artist Logos + Black Dice Strip */}
           <div className="lg:col-span-4 space-y-4">
             <div className="flex items-center gap-4">
-              <img
-                src={resolveAppAssetUrl(settings.websiteLogo)}
-                alt={settings.websiteName}
-                className="h-12 sm:h-14 w-auto object-contain dark:invert"
-              />
+              {settings.websiteLogo.includes('WEBSITEBK-Photoroom') || settings.websiteLogo.includes('WEBSITEWT-Photoroom') ? (
+                <div className="relative h-14 sm:h-16 w-[205px] sm:w-[245px] overflow-hidden flex items-center justify-start">
+                  <img
+                    src={resolveAppAssetUrl('/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png')}
+                    alt={settings.websiteName}
+                    className="block dark:hidden h-full w-full object-contain scale-[1.5] origin-center -translate-x-1"
+                  />
+                  <img
+                    src={resolveAppAssetUrl('/assets/aistudio/WEBSITEWT-Photoroom_3e750556.png')}
+                    alt={settings.websiteName}
+                    className="hidden dark:block h-full w-full object-contain scale-[1.5] origin-center -translate-x-1"
+                  />
+                </div>
+              ) : (
+                <img
+                  src={resolveAppAssetUrl(settings.websiteLogo)}
+                  alt={settings.websiteName}
+                  className="h-14 sm:h-16 w-auto object-contain dark:invert"
+                />
+              )}
               <span className="text-[#E6E3EF] dark:text-[#282438] text-xl font-light">|</span>
               <img
                 src={resolveAppAssetUrl(settings.artistLogo)}
@@ -120,7 +159,7 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
                     }
                   >
                       {col.links
-                        .filter((l) => l.isVisible)
+                        .filter((l) => l.isVisible && l.id !== 'mm-all-correspondence')
                         .map((link) => {
                           const isExternal = link.href.startsWith('http');
                           return (
@@ -149,7 +188,7 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
           </div>
         </div>
 
-        {/* Locked Copyright, Legal Links, Cookie Settings, Official Socials & Last Updated */}
+        {/* Locked Copyright, Legal Links, Cookie Settings, Official Socials & Language Dropdown Matching Top Menu */}
         <div className="pt-6 border-t border-[#E6E3EF] dark:border-[#282438] space-y-4 text-xs text-[#777584] dark:text-[#A19DB2]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -202,14 +241,6 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <a
-                href="https://correspondence.prizefordice.com"
-                target="_blank"
-                rel="noreferrer"
-                className="px-3.5 py-1 rounded-full bg-[#EFEAFF]/80 dark:bg-[#241C42]/80 border border-[#6D4AFF]/30 text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#6D4AFF] hover:text-white font-semibold backdrop-blur-md transition-all"
-              >
-                CORRESPONDENCE.PRIZEFORDICE.COM
-              </a>
               {settings.socialLinks.map((social) => (
                 <a
                   key={social.label}
@@ -221,40 +252,70 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
                   {social.label}: <span className="font-semibold">{social.handle}</span>
                 </a>
               ))}
-              <div className="inline-flex items-center gap-1 border border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 rounded-full p-1 bg-[#EFEAFF]/75 dark:bg-[#241C42]/75 backdrop-blur-md">
-                <Globe className="w-3.5 h-3.5 text-[#6D4AFF] dark:text-[#B9A7FF] ml-1.5 mr-0.5 shrink-0" />
+
+              {/* Language Switcher Matching Top Menu Dropdown */}
+              <div ref={langMenuRef} className="relative">
                 <button
                   type="button"
-                  onClick={() => setLang('th')}
-                  aria-label="ภาษาไทย"
-                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold cursor-pointer transition-all ${
-                    lang === 'th'
-                      ? 'bg-[#6D4AFF]/90 text-white shadow-xs'
-                      : 'text-[#4930A8] dark:text-[#A19DB2] hover:text-[#22212A] dark:hover:text-white'
+                  onClick={() => setIsLangMenuOpen((prev) => !prev)}
+                  aria-expanded={isLangMenuOpen}
+                  aria-label={isEn ? `Change language (${lang.toUpperCase()})` : `เปลี่ยนภาษา (${lang.toUpperCase()})`}
+                  title={isEn ? 'Switch language' : 'สลับภาษาเว็บไซต์'}
+                  className={`inline-flex items-center justify-center w-9 h-9 rounded-full border backdrop-blur-md transition-all cursor-pointer ${
+                    isLangMenuOpen
+                      ? 'border-[#6D4AFF] bg-[#6D4AFF]/88 text-white shadow-xs'
+                      : 'border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF]/80 dark:bg-[#2A214B]/75 hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF]'
                   }`}
                 >
-                  TH
+                  <Globe className="w-[18px] h-[18px] shrink-0" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setLang('en')}
-                  aria-label="English"
-                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold cursor-pointer transition-all ${
-                    lang === 'en'
-                      ? 'bg-[#6D4AFF]/90 text-white shadow-xs'
-                      : 'text-[#4930A8] dark:text-[#A19DB2] hover:text-[#22212A] dark:hover:text-white'
-                  }`}
-                >
-                  EN
-                </button>
+
+                <AnimatePresence>
+                  {isLangMenuOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 4, scale: 0.96 }}
+                      transition={{ duration: 0.14 }}
+                      className="absolute right-0 bottom-full mb-2 w-44 rounded-2xl bg-white/92 dark:bg-[#191529]/95 backdrop-blur-xl border border-[#E2DCFF] dark:border-[#322B4A] shadow-2xl p-1.5 z-50"
+                    >
+                      <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#8E89A3] dark:text-[#8E88A8]">
+                        {isEn ? 'Language' : 'เลือกภาษา'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLang('th');
+                          setIsLangMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                          lang === 'th'
+                            ? 'bg-[#6D4AFF]/88 text-white'
+                            : 'text-[#22212A] dark:text-[#F4F3F8] hover:bg-[#EFEAFF]/70 dark:hover:bg-[#2A214B]/70'
+                        }`}
+                      >
+                        <span>ภาษาไทย (TH)</span>
+                        {lang === 'th' && <Check className="w-3.5 h-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLang('en');
+                          setIsLangMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-full text-xs font-semibold cursor-pointer transition-colors mt-0.5 ${
+                          lang === 'en'
+                            ? 'bg-[#6D4AFF]/88 text-white'
+                            : 'text-[#22212A] dark:text-[#F4F3F8] hover:bg-[#EFEAFF]/70 dark:hover:bg-[#2A214B]/70'
+                        }`}
+                      >
+                        <span>English (EN)</span>
+                        {lang === 'en' && <Check className="w-3.5 h-3.5" />}
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
-              <button
-                type="button"
-                onClick={onOpenAdmin}
-                className="px-3 py-1 rounded-full bg-[#EFEAFF]/75 dark:bg-[#241C42]/75 border border-[#6D4AFF]/25 font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E2D8FF] cursor-pointer whitespace-nowrap shrink-0 transition-all"
-              >
-                Admin Portal
-              </button>
             </div>
           </div>
 
@@ -264,11 +325,21 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
                 ? 'PRIZEFORDICE.COM is an independent fan-made website and is not affiliated with, endorsed by, or officially associated with DICE or their management. All rights to third-party content belong to their respective owners.'
                 : 'PRIZEFORDICE.COM เป็นเว็บไซต์แฟนคลับอิสระที่จัดทำขึ้นเพื่อสนับสนุนและเผยแพร่ข้อมูลเกี่ยวกับ DICE โดยไม่ได้มีความเกี่ยวข้องอย่างเป็นทางการกับศิลปิน ค่ายเพลง หรือต้นสังกัดแต่อย่างใด ลิขสิทธิ์ของเนื้อหาและผลงานที่เป็นของบุคคลที่สามเป็นของเจ้าของสิทธิ์นั้น ๆ'}
             </p>
-            <p className="text-[11px] text-[#777584] dark:text-[#9691A8] tabular-nums whitespace-nowrap shrink-0 sm:text-right">
-              {isEn
-                ? `Last updated: ${formattedUpdatedAt}`
-                : `อัปเดตเว็บไซต์ล่าสุด: ${formattedUpdatedAt}`}
-            </p>
+            <div className="flex items-center gap-2 whitespace-nowrap shrink-0 sm:justify-end">
+              <p className="text-[11px] text-[#777584] dark:text-[#9691A8] tabular-nums">
+                {isEn
+                  ? `Last updated: ${formattedUpdatedAt}`
+                  : `อัปเดตเว็บไซต์ล่าสุด: ${formattedUpdatedAt}`}
+              </p>
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                aria-label="Admin Portal"
+                className="text-[10px] font-normal text-[#777584]/40 dark:text-[#9691A8]/35 hover:text-[#777584]/80 dark:hover:text-[#9691A8]/75 cursor-pointer transition-colors"
+              >
+                · Admin
+              </button>
+            </div>
           </div>
         </div>
       </div>
