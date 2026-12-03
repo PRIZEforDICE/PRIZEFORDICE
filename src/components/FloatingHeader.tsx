@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useLanguage } from '../context/LanguageContext';
+import { LANGUAGE_OPTIONS, useLanguage } from '../context/LanguageContext';
 import { useMemberAuth } from '../context/MemberAuthContext';
 import { MegaMenuColumn, MegaMenuSpotlight, NavMenuItem } from '../types/cms';
 import { resolveAppAssetUrl } from '../utils/assetUrl';
@@ -144,7 +144,7 @@ export function FloatingHeader({
     >
       <div className="max-w-7xl mx-auto pointer-events-auto">
         <header
-          className={`relative flex items-center justify-between gap-2 sm:gap-4 h-[70px] sm:h-[78px] px-3.5 sm:px-5 rounded-3xl border transition-all duration-200 backdrop-blur-xl ${
+          className={`relative flex items-center justify-between gap-2 sm:gap-4 h-[62px] sm:h-[68px] px-3.5 sm:px-5 rounded-3xl border transition-all duration-200 backdrop-blur-xl ${
             isScrolled || isMegaOpen
               ? 'bg-white/82 dark:bg-[#15131E]/82 border-[#E2DCFF] dark:border-[#2F274B] shadow-[0_12px_34px_-12px_rgba(109,74,255,0.2)] dark:shadow-[0_14px_34px_-12px_rgba(0,0,0,0.55)]'
               : 'bg-white/74 dark:bg-[#15131E]/74 border-[#E6E3EF]/85 dark:border-[#282438]/85 shadow-[0_6px_22px_-8px_rgba(109,74,255,0.12)]'
@@ -156,7 +156,7 @@ export function FloatingHeader({
           >
             <span className="block w-full h-[2.5px] bg-[linear-gradient(to_right,#6D4AFF,#D946EF,#0EA5E9,#F43F5E)]" />
           </div>
-          {/* Zone 1: Uploaded PRIZE FOR DICE | WEBSITE Logo (Enlarged) */}
+          {/* Zone 1: Responsive PRIZE FOR DICE | WEBSITE Logo */}
           <a
             href="/"
             onClick={(e) => {
@@ -167,23 +167,23 @@ export function FloatingHeader({
             className="flex items-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] rounded-lg"
           >
             {websiteLogo.includes('WEBSITEBK-Photoroom') || websiteLogo.includes('WEBSITEWT-Photoroom') ? (
-              <div className="relative h-12 sm:h-14 lg:h-[60px] w-[178px] sm:w-[216px] lg:w-[248px] overflow-hidden flex items-center justify-start">
+              <div className="relative h-8 sm:h-9 lg:h-10 w-[116px] sm:w-[136px] lg:w-[152px] overflow-hidden flex items-center justify-start">
                 <img
                   src={resolveAppAssetUrl('/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png')}
                   alt="PRIZE FOR DICE | WEBSITE"
-                  className="block dark:hidden h-full w-full object-contain scale-[1.52] origin-center -translate-x-1"
+                  className="block dark:hidden h-full w-full object-contain object-left"
                 />
                 <img
                   src={resolveAppAssetUrl('/assets/aistudio/WEBSITEWT-Photoroom_3e750556.png')}
                   alt="PRIZE FOR DICE | WEBSITE"
-                  className="hidden dark:block h-full w-full object-contain scale-[1.52] origin-center -translate-x-1"
+                  className="hidden dark:block h-full w-full object-contain object-left"
                 />
               </div>
             ) : (
               <img
                 src={resolveAppAssetUrl(websiteLogo)}
                 alt="PRIZE FOR DICE"
-                className="h-12 sm:h-14 lg:h-[58px] w-auto object-contain dark:invert"
+                className="h-8 sm:h-9 lg:h-10 w-auto max-w-[152px] object-contain dark:invert"
               />
             )}
           </a>
@@ -274,41 +274,31 @@ export function FloatingHeader({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 4, scale: 0.96 }}
                     transition={{ duration: 0.14 }}
-                    className="absolute right-0 mt-2 w-44 rounded-2xl bg-white/88 dark:bg-[#191529]/90 backdrop-blur-xl border border-[#E2DCFF] dark:border-[#322B4A] shadow-2xl p-1.5 z-50"
+                    className="absolute right-0 mt-2 w-52 max-h-80 overflow-y-auto rounded-2xl bg-white/92 dark:bg-[#191529]/95 backdrop-blur-xl border border-[#E2DCFF] dark:border-[#322B4A] shadow-2xl p-1.5 z-50"
                   >
                     <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#8E89A3] dark:text-[#8E88A8]">
                       {isEn ? 'Language' : 'เลือกภาษา'}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLang('th');
-                        setIsLangMenuOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
-                        lang === 'th'
-                          ? 'bg-[#6D4AFF]/88 text-white'
-                          : 'text-[#22212A] dark:text-[#F4F3F8] hover:bg-[#EFEAFF]/70 dark:hover:bg-[#2A214B]/70'
-                      }`}
-                    >
-                      <span>ภาษาไทย (TH)</span>
-                      {lang === 'th' && <Check className="w-3.5 h-3.5" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLang('en');
-                        setIsLangMenuOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-full text-xs font-semibold cursor-pointer transition-colors mt-0.5 ${
-                        lang === 'en'
-                          ? 'bg-[#6D4AFF]/88 text-white'
-                          : 'text-[#22212A] dark:text-[#F4F3F8] hover:bg-[#EFEAFF]/70 dark:hover:bg-[#2A214B]/70'
-                      }`}
-                    >
-                      <span>English (EN)</span>
-                      {lang === 'en' && <Check className="w-3.5 h-3.5" />}
-                    </button>
+                    {LANGUAGE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        onClick={() => {
+                          setLang(opt.code);
+                          setIsLangMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-colors mt-0.5 first:mt-0 ${
+                          lang === opt.code
+                            ? 'bg-[#6D4AFF]/88 text-white'
+                            : 'text-[#22212A] dark:text-[#F4F3F8] hover:bg-[#EFEAFF]/70 dark:hover:bg-[#2A214B]/70'
+                        }`}
+                      >
+                        <span className="truncate">
+                          {opt.nativeLabel} ({opt.shortLabel})
+                        </span>
+                        {lang === opt.code && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </button>
+                    ))}
                   </motion.div>
                 )}
               </AnimatePresence>

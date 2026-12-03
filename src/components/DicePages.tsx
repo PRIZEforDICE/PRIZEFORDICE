@@ -27,6 +27,7 @@ import {
   OFFICIAL_DICE_TAGS,
 } from '../types/cms';
 import { DiceMark, DicePrismStrip } from './DiceMark';
+import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 import { SmartMedia } from './SmartMedia';
 import { resolveAppAssetUrl } from '../utils/assetUrl';
 
@@ -158,6 +159,14 @@ export function DicePages({
   const [copiedTag, setCopiedTag] = useState<string | null>(null);
   const brandLogoPlates = getBrandLogoPlates(isEn);
   const shadeConcepts = getShadeConcepts(isEn);
+  const pageContent = usePageContent('dice', {
+    eyebrow: 'DICE · SONRAY MUSIC (TADA Entertainment)',
+    heading: isEn ? 'Meet DICE — Official Artist Profile' : 'รู้จักศิลปินวง DICE (ไดซ์)',
+    subtitle: isEn
+      ? 'A 10-member T-POP boy group under SONRAY MUSIC (TADA Entertainment). They officially debuted on March 19, 2024 with the digital single “Mona Lisa” and their official fandom name is PRIZE.'
+      : 'ศิลปินบอยกรุ๊ป T-POP 10 คน ภายใต้สังกัด SONRAY MUSIC ในเครือ TADA Entertainment เดบิวต์อย่างเป็นทางการเมื่อวันที่ 19 มีนาคม พ.ศ. 2567 ด้วยซิงเกิลแรก “Mona Lisa” และมีชื่อแฟนคลับอย่างเป็นทางการว่า PRIZE (ไพรซ์)',
+  });
+  if (pageContent.isHidden) return null;
 
   const handleCopyTag = async (tag: string) => {
     try {
@@ -208,7 +217,7 @@ export function DicePages({
               <div className="flex flex-wrap items-center gap-3">
                 <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-[#6D4AFF] dark:text-[#B9A7FF]">
                   <DiceMark className="w-4 h-4" pips={6} colorful />
-                  <span>DICE · SONRAY MUSIC (TADA Entertainment)</span>
+                  <span>{pageContent.eyebrow}</span>
                 </p>
                 <DicePrismStrip size="xs" />
               </div>
@@ -225,14 +234,10 @@ export function DicePages({
                       ? isEn
                         ? 'About DICE — Meaning & Brand Identity'
                         : 'About DICE · ความหมายและโลโก้ใหม่'
-                      : isEn
-                        ? 'Meet DICE — Official Artist Profile'
-                        : 'รู้จักศิลปินวง DICE (ไดซ์)'}
+                      : pageContent.heading}
               </h1>
               <p className="text-sm text-[#777584] dark:text-[#A19DB2] leading-relaxed">
-                {isEn
-                  ? 'A 10-member T-POP boy group under SONRAY MUSIC (TADA Entertainment). They officially debuted on March 19, 2024 with the digital single “Mona Lisa” and their official fandom name is PRIZE.'
-                  : 'ศิลปินบอยกรุ๊ป T-POP 10 คน ภายใต้สังกัด SONRAY MUSIC ในเครือ TADA Entertainment เดบิวต์อย่างเป็นทางการเมื่อวันที่ 19 มีนาคม พ.ศ. 2567 ด้วยซิงเกิลแรก “Mona Lisa” และมีชื่อแฟนคลับอย่างเป็นทางการว่า PRIZE (ไพรซ์)'}
+                {pageContent.subtitle}
               </p>
             </div>
           </div>
@@ -938,6 +943,8 @@ export function DicePages({
             ))}
           </div>
         </div>
+
+        <PageCustomBlocks pageKey="dice" onNavigate={onNavigate} />
       </div>
 
       {/* Lightbox Modal for Member Portraits & Brand Identity Sheets */}

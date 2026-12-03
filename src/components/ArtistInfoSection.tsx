@@ -5,6 +5,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { ArtistMember, MEMBER_HASHTAGS, OFFICIAL_DICE_TAGS } from '../types/cms';
 import { resolveAppAssetUrl } from '../utils/assetUrl';
 import { DiceMark, DicePrismStrip } from './DiceMark';
+import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 import { SmartMedia } from './SmartMedia';
 
 interface ArtistInfoSectionProps {
@@ -26,6 +27,14 @@ export function ArtistInfoSection({
 }: ArtistInfoSectionProps) {
   const { isEn } = useLanguage();
   const [copiedTag, setCopiedTag] = useState<string | null>(null);
+  const pageContent = usePageContent('information', {
+    eyebrow: 'ARTIST INFORMATION · SONRAY MUSIC (TADA Entertainment)',
+    heading: isEn ? 'DICE Artist Profile' : 'ข้อมูลศิลปินวง DICE (ไดซ์)',
+    subtitle: isEn
+      ? 'A 10-member T-POP boy group under SONRAY MUSIC (TADA Entertainment), officially debuted on March 19, 2024 with the digital single “Mona Lisa”.'
+      : 'บอยกรุ๊ป T-POP สมาชิกทั้ง 10 คน ภายใต้สังกัด SONRAY MUSIC ในเครือ TADA Entertainment เดบิวต์อย่างเป็นทางการเมื่อวันที่ 19 มีนาคม 2567 ด้วยซิงเกิล Mona Lisa',
+  });
+  if (pageContent.isHidden) return null;
 
   const handleCopyTag = async (tag: string) => {
     try {
@@ -43,7 +52,7 @@ export function ArtistInfoSection({
       className={
         isFullPage
           ? 'pt-28 pb-16'
-          : 'py-12 sm:py-16 border-t border-[#E6E3EF] dark:border-[#282438]'
+          : 'pfd-cv-section py-12 sm:py-16 border-t border-[#E6E3EF] dark:border-[#282438]'
       }
     >
       <motion.div
@@ -65,15 +74,13 @@ export function ArtistInfoSection({
             <div className="space-y-2">
               <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-emerald-600 dark:text-emerald-400">
                 <DiceMark className="w-4 h-4" pips={6} colorful />
-                <span>ARTIST INFORMATION · SONRAY MUSIC (TADA Entertainment)</span>
+                <span>{pageContent.eyebrow}</span>
               </p>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
-                {isEn ? 'DICE Artist Profile' : 'ข้อมูลศิลปินวง DICE (ไดซ์)'}
+                {pageContent.heading}
               </h2>
               <p className="text-sm text-[#777584] dark:text-[#A19DB2] leading-relaxed">
-                {isEn
-                  ? 'A 10-member T-POP boy group under SONRAY MUSIC (TADA Entertainment), officially debuted on March 19, 2024 with the digital single “Mona Lisa”.'
-                  : 'บอยกรุ๊ป T-POP สมาชิกทั้ง 10 คน ภายใต้สังกัด SONRAY MUSIC ในเครือ TADA Entertainment เดบิวต์อย่างเป็นทางการเมื่อวันที่ 19 มีนาคม 2567 ด้วยซิงเกิล Mona Lisa'}
+                {pageContent.subtitle}
               </p>
             </div>
           </div>
@@ -370,6 +377,9 @@ export function ArtistInfoSection({
           </>
         )}
       </motion.div>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-6">
+        <PageCustomBlocks pageKey="information" />
+      </div>
     </section>
   );
 }

@@ -14,6 +14,7 @@ import {
   Moon,
   Newspaper,
   Settings,
+  Share2,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -36,9 +37,11 @@ import {
   AdminHomepageSectionsManager,
   AdminMenusManager,
   AdminNewsManager,
+  AdminPageBlocksManager,
   AdminPrizeGuideManager,
   AdminScheduleManager,
   AdminSiteSettingsManager,
+  AdminSocialFeedManager,
   AdminSpotlightsManager,
   AdminTodayUpdateManager,
   AdminWorksManager,
@@ -66,6 +69,8 @@ type AdminSectionId =
   | 'gallery'
   | 'artists'
   | 'prize-guide'
+  | 'social-update'
+  | 'page-blocks'
   | 'ext-chart'
   | 'ext-live'
   | 'ext-trends'
@@ -99,10 +104,12 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     items: [
       { id: 'news', label: 'ข่าวสาร & ประกาศ', icon: Newspaper },
       { id: 'schedule', label: 'ตารางงาน (#DICESCHEDULE)', icon: Calendar },
+      { id: 'social-update', label: 'DICE Social Update', icon: Share2 },
       { id: 'works', label: 'ผลงานของ DICE', icon: Video },
       { id: 'gallery', label: 'คลังภาพ (Gallery)', icon: ImageIcon },
       { id: 'artists', label: 'ข้อมูลศิลปิน & เมมเบอร์', icon: Users },
       { id: 'prize-guide', label: 'คู่มือพี่ไพรซ์', icon: BookOpen },
+      { id: 'page-blocks', label: 'หัวข้อ & บล็อกทุกหน้า', icon: LayoutList },
     ],
   },
   {
@@ -398,6 +405,8 @@ function AdminDashboardShell({
           {activeSection === 'gallery' && <AdminGalleryManager />}
           {activeSection === 'artists' && <AdminArtistsManager />}
           {activeSection === 'prize-guide' && <AdminPrizeGuideManager />}
+          {activeSection === 'social-update' && <AdminSocialFeedManager />}
+          {activeSection === 'page-blocks' && <AdminPageBlocksManager />}
           {activeSection === 'ext-chart' && <AdminDiceChartManager />}
           {activeSection === 'ext-live' && <AdminDiceLiveCountManager />}
           {activeSection === 'ext-trends' && <AdminDiceTrendsManager />}

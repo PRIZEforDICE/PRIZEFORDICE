@@ -4,6 +4,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { SiteSettings } from '../types/cms';
 import { resolveAppAssetUrl } from '../utils/assetUrl';
 import { DicePrismStrip } from './DiceMark';
+import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 
 interface AboutWebsitePageProps {
   settings: SiteSettings;
@@ -14,11 +15,18 @@ export function AboutWebsitePage({ settings, onNavigate }: AboutWebsitePageProps
   const { isEn } = useLanguage();
   const about = settings.aboutWebsite;
 
-  const heading = isEn ? 'ABOUT WEBSITE' : about?.heading || 'ABOUT WEBSITE';
-  const lead = isEn
-    ? 'PRIZEFORDICE.COM is created to promote DICE news, schedules, and works so fans and newcomers alike can get to know DICE better.'
-    : about?.lead ||
-      'PRIZEFORDICE.COM เว็บไซต์ที่จัดทำขึ้นเพื่อประชาสัมพันธ์ข่าวสาร ตารางงาน และผลงานของวง DICE เพื่อให้แฟนคลับและผู้ที่สนใจรู้จัก DICE มากขึ้น';
+  const pageContent = usePageContent('about', {
+    eyebrow: 'PRIZEFORDICE.COM',
+    heading: isEn ? 'ABOUT WEBSITE' : about?.heading || 'ABOUT WEBSITE',
+    subtitle: isEn
+      ? 'PRIZEFORDICE.COM is created to promote DICE news, schedules, and works so fans and newcomers alike can get to know DICE better.'
+      : about?.lead ||
+        'PRIZEFORDICE.COM เว็บไซต์ที่จัดทำขึ้นเพื่อประชาสัมพันธ์ข่าวสาร ตารางงาน และผลงานของวง DICE เพื่อให้แฟนคลับและผู้ที่สนใจรู้จัก DICE มากขึ้น',
+  });
+  if (pageContent.isHidden) return null;
+
+  const heading = pageContent.heading;
+  const lead = pageContent.subtitle;
   const story = isEn
     ? 'This fan platform was built with dedication to invite both longtime PRIZE and anyone curious about T-POP to discover DICE.'
     : about?.story ||
@@ -123,6 +131,10 @@ export function AboutWebsitePage({ settings, onNavigate }: AboutWebsitePageProps
             </div>
           </div>
         </motion.div>
+
+        <div className="mt-6">
+          <PageCustomBlocks pageKey="about" onNavigate={onNavigate} />
+        </div>
       </div>
     </section>
   );

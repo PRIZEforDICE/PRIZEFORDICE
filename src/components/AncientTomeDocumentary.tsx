@@ -311,7 +311,7 @@ function removeStudioBackground(img: HTMLImageElement): string | null {
 
 export function AncientTomeDocumentary({
   standalone = false,
-  buttonLabel = 'สารคดีน้องไดซ์',
+  buttonLabel = 'DOCUMENTARY OF DICE',
   documentaryUrl = 'https://documentary.prizefordice.com',
   coverMembersImage = '/assets/aistudio/DICEPOSDEBUTnoBG_678bd2d8.png',
 }: AncientTomeDocumentaryProps) {
@@ -802,7 +802,7 @@ export function AncientTomeDocumentary({
         {/* Ground Contact Shadow Below Levitating Tome */}
         <div
           aria-hidden="true"
-          className="tome-shadow-pulse pointer-events-none absolute bottom-[10%] left-1/2 -translate-x-1/2 w-[260px] sm:w-[340px] h-10 rounded-full blur-xl z-[9]"
+          className="tome-shadow-pulse pointer-events-none absolute bottom-[11%] left-1/2 -translate-x-1/2 w-[210px] sm:w-[260px] h-9 rounded-full blur-xl z-[9]"
           style={{
             background:
               'radial-gradient(ellipse at center, rgba(0,0,0,0.94) 0%, rgba(0,0,0,0.48) 55%, transparent 80%)',
@@ -814,7 +814,7 @@ export function AncientTomeDocumentary({
           className="relative z-20 flex flex-col items-center justify-center"
           style={{ perspective: '1200px' }}
         >
-          <div className="tome-levitate-wrap relative w-[285px] sm:w-[365px] md:w-[405px] aspect-[3/4]">
+          <div className="tome-levitate-wrap relative w-[225px] sm:w-[270px] md:w-[300px] aspect-[3/4]">
             <div className="tome-surge-shell relative w-full h-full">
               <div
                 className="relative w-full h-full"
@@ -888,7 +888,7 @@ export function AncientTomeDocumentary({
                 {/* DICE 10-Member Cutout Embedded Naturally Inside the Aged Leather Frame */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-[16%] right-[22%] top-[21%] bottom-[20%] z-[26] flex items-end justify-center"
+                  className="pointer-events-none absolute left-[10%] right-[12%] top-[13%] bottom-[16%] z-[26] flex items-end justify-center"
                   style={{
                     transform:
                       'translate3d(calc(var(--px, 0px) * 9), calc(var(--py, 0px) * 7), 16px)',
@@ -975,6 +975,20 @@ export function AncientTomeDocumentary({
           </a>
         </div>
       </div>
+
+      {standalone && (
+        <footer className="relative z-40 pb-4 px-4 text-center flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] text-white/35">
+          <span>Copyright © 2026 prizefordice.com. All Rights Reserved.</span>
+          <a
+            href="https://correspondence.prizefordice.com"
+            target="_blank"
+            rel="noreferrer"
+            className="text-white/30 hover:text-white/70 transition-colors"
+          >
+            จดหมายถึงSONRAY
+          </a>
+        </footer>
+      )}
     </section>
   );
 }

@@ -4,6 +4,7 @@ import { PointerEvent, useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { DiceRollPick } from '../types/cms';
 import { DICE_SPECTRUM, DiceFace, DiceMark } from './DiceMark';
+import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 import { SmartMedia } from './SmartMedia';
 
 interface DiceRollGimmickProps {
@@ -313,8 +314,14 @@ export function DiceRollGimmick({ picks, onNavigate }: DiceRollGimmickProps) {
     };
   }, []);
 
+  const pageContent = usePageContent('dice-roll', {
+    eyebrow: 'INTERACTIVE 2-DICE STAGE · PRIZE FOR DICE',
+    heading: isEn ? 'Roll Two 3D Prism Dice' : 'ทอยลูกเต๋าคู่ 3 มิติเพื่อสุ่มเปิดไฮไลต์ของ DICE',
+    subtitle: '',
+  });
+
   const activePicks = picks;
-  if (activePicks.length === 0) return null;
+  if (pageContent.isHidden || activePicks.length === 0) return null;
 
   const safeIndex = index % activePicks.length;
   const current = activePicks[safeIndex];
@@ -439,11 +446,16 @@ export function DiceRollGimmick({ picks, onNavigate }: DiceRollGimmickProps) {
             <div className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.2em] uppercase text-[#6D4AFF] dark:text-[#B9A7FF]">
               <DiceMark className="w-4 h-4" pips={faceA} colorful />
               <DiceMark className="w-4 h-4" pips={faceB} colorful />
-              <span>INTERACTIVE 2-DICE STAGE · PRIZE FOR DICE</span>
+              <span>{pageContent.eyebrow}</span>
             </div>
             <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
-              {isEn ? 'Roll Two 3D Prism Dice' : 'ทอยลูกเต๋าคู่ 3 มิติเพื่อสุ่มเปิดไฮไลต์ของ DICE'}
+              {pageContent.heading}
             </h2>
+            {pageContent.subtitle && (
+              <p className="text-xs sm:text-sm text-[#777584] dark:text-[#A19DB2]">
+                {pageContent.subtitle}
+              </p>
+            )}
           </div>
 
           {/* Random Roll Pool Badge */}
@@ -651,6 +663,7 @@ export function DiceRollGimmick({ picks, onNavigate }: DiceRollGimmickProps) {
             </AnimatePresence>
           </div>
         </div>
+        <PageCustomBlocks pageKey="dice-roll" onNavigate={onNavigate} />
       </div>
     </section>
   );

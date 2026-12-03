@@ -1,7 +1,8 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Eye, EyeOff, Globe, Lock, ShieldCheck, X } from 'lucide-react';
+import { FormEvent, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { CalendarClock, Check, Eye, EyeOff, Globe, Lock, ShieldCheck, X } from 'lucide-react';
 import { useAdminAuth } from '../context/AdminAuthContext';
-import { useLanguage } from '../context/LanguageContext';
+import { LANGUAGE_OPTIONS, useLanguage } from '../context/LanguageContext';
+import { cmsStore } from '../services/cmsStore';
 import { CountdownMood, PreLaunchDiceCanvas } from './PreLaunchDiceCanvas';
 
 interface PreLaunchCountdownPageProps {
@@ -101,11 +102,14 @@ function computeCountdownParts(targetMs: number): CountdownParts {
   return { days, hours, minutes, seconds, completed: false };
 }
 
-function SevenSegmentDigit({ digit, color }: { digit: string; color: string }) {
+const SevenSegmentDigit = memo(function SevenSegmentDigit({
+  digit,
+  color,
+}: {
+  digit: string;
+  color: string;
+}) {
   const active = SEGMENT_MAP[digit] || SEGMENT_MAP['0'];
-
-  const segClass = (on: boolean) =>
-    `transition-opacity duration-200 ${on ? 'opacity-95' : 'opacity-[0.07]'}`;
 
   return (
     <svg
@@ -117,52 +121,58 @@ function SevenSegmentDigit({ digit, color }: { digit: string; color: string }) {
       <polygon
         points="10,4 44,4 39,12 15,12"
         fill={color}
-        className={segClass(active[0])}
+        opacity={active[0] ? 0.95 : 0.07}
       />
       {/* Segment B (top-right) */}
       <polygon
         points="46,7 50,12 47,44 41,47 38,41 41,14"
         fill={color}
-        className={segClass(active[1])}
+        opacity={active[1] ? 0.95 : 0.07}
       />
       {/* Segment C (bottom-right) */}
       <polygon
         points="41,49 46,53 43,85 38,90 35,82 37,55"
         fill={color}
-        className={segClass(active[2])}
+        opacity={active[2] ? 0.95 : 0.07}
       />
       {/* Segment D (bottom) */}
       <polygon
         points="11,84 36,84 40,92 6,92"
         fill={color}
-        className={segClass(active[3])}
+        opacity={active[3] ? 0.95 : 0.07}
       />
       {/* Segment E (bottom-left) */}
       <polygon
         points="7,53 12,49 15,55 12,82 6,89 4,84"
         fill={color}
-        className={segClass(active[4])}
+        opacity={active[4] ? 0.95 : 0.07}
       />
       {/* Segment F (top-left) */}
       <polygon
         points="11,7 16,14 14,41 8,47 5,43 8,12"
         fill={color}
-        className={segClass(active[5])}
+        opacity={active[5] ? 0.95 : 0.07}
       />
       {/* Segment G (middle) */}
       <polygon
         points="13,44 40,44 43,48 39,52 12,52 9,48"
         fill={color}
-        className={segClass(active[6])}
+        opacity={active[6] ? 0.95 : 0.07}
       />
     </svg>
   );
-}
+});
 
-function SevenSegmentColon({ color, blink }: { color: string; blink: boolean }) {
+const SevenSegmentColon = memo(function SevenSegmentColon({
+  color,
+  blink,
+}: {
+  color: string;
+  blink: boolean;
+}) {
   return (
     <div
-      className={`flex flex-col justify-center gap-2.5 sm:gap-3.5 px-0.5 sm:px-1.5 transition-opacity duration-300 ${
+      className={`flex flex-col justify-center gap-2.5 sm:gap-3.5 px-0.5 sm:px-1.5 ${
         blink ? 'opacity-85' : 'opacity-30'
       }`}
       aria-hidden="true"
@@ -177,28 +187,22 @@ function SevenSegmentColon({ color, blink }: { color: string; blink: boolean }) 
       />
     </div>
   );
-}
+});
 
-export function PreLaunchCountdownPage({
+const CountdownClockPanel = memo(function CountdownClockPanel({
   targetIso,
-  dashMode = false,
-  onNavigateAdmin,
-  onNavigateHome,
+  dashMode,
+  accentHex,
+  lang,
   onCountdownComplete,
-}: PreLaunchCountdownPageProps) {
-  const { lang, setLang } = useLanguage();
-  const { status, adminUser, signIn, signOut } = useAdminAuth();
-  const [mood, setMood] = useState<CountdownMood>('prize');
-  const [langMenuOpen, setLangMenuOpen] = useState(false);
-  const [adminModalOpen, setAdminModalOpen] = useState(false);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
-  const langMenuRef = useRef<HTMLDivElement>(null);
+}: {
+  targetIso?: string;
+  dashMode: boolean;
+  accentHex: string;
+  lang: string;
+  onCountdownComplete?: () => void;
+}) {
   const completeNotifiedRef = useRef(false);
-
   const parsedTargetMs = useMemo(() => {
     const candidate = Date.parse(targetIso || DEFAULT_COUNTDOWN_ISO);
     if (Number.isFinite(candidate)) return candidate;
@@ -225,6 +229,125 @@ export function PreLaunchCountdownPage({
     return () => window.clearInterval(timer);
   }, [dashMode, parsedTargetMs, onCountdownComplete]);
 
+  const daysStr = dashMode ? '--' : String(countdown.days).padStart(2, '0');
+  const hoursStr = dashMode ? '--' : String(countdown.hours).padStart(2, '0');
+  const minutesStr = dashMode ? '--' : String(countdown.minutes).padStart(2, '0');
+  const secondsStr = dashMode ? '--' : String(countdown.seconds).padStart(2, '0');
+  const colonBlink = dashMode ? true : countdown.seconds % 2 === 0;
+
+  return (
+    <div
+      className="w-full max-w-[660px] rounded-2xl border border-white/15 bg-[rgba(14,15,24,0.42)] px-4 py-4 sm:px-7 sm:py-5 shadow-[0_24px_64px_rgba(0,0,0,0.48)] [contain:layout_style]"
+      role="timer"
+      aria-live="off"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 mb-4 border-b border-white/10 text-[10px] sm:text-xs">
+        <span className="tracking-[0.2em] uppercase text-white/75 font-medium">
+          OFFICIAL LAUNCH COUNTDOWN
+        </span>
+        <span className="text-[#889FF5] font-normal">
+          {lang === 'th'
+            ? 'นับถอยหลังสู่การเปิดตัวอย่างเป็นทางการ'
+            : 'Countdown to Official Launch'}
+        </span>
+      </div>
+
+      <div className="flex items-center justify-center gap-1.5 sm:gap-3">
+        {/* Days */}
+        <div className="flex flex-col items-center gap-2">
+          <div
+            data-no-translate
+            className="rounded-xl border border-white/12 bg-[rgba(255,255,255,0.03)] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-1 sm:gap-1.5"
+          >
+            {daysStr.split('').map((digit, idx) => (
+              <SevenSegmentDigit key={`d-${idx}`} digit={digit} color={accentHex} />
+            ))}
+          </div>
+          <span className="text-[10px] sm:text-[11px] tracking-[0.12em] text-white/50 font-medium uppercase">
+            {lang === 'th' ? 'วัน' : 'DAYS'}
+          </span>
+        </div>
+
+        <div data-no-translate className="pb-6">
+          <SevenSegmentColon color={accentHex} blink={colonBlink} />
+        </div>
+
+        {/* Hours */}
+        <div className="flex flex-col items-center gap-2">
+          <div
+            data-no-translate
+            className="rounded-xl border border-white/12 bg-[rgba(255,255,255,0.03)] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-1 sm:gap-1.5"
+          >
+            {hoursStr.split('').map((digit, idx) => (
+              <SevenSegmentDigit key={`h-${idx}`} digit={digit} color={accentHex} />
+            ))}
+          </div>
+          <span className="text-[10px] sm:text-[11px] tracking-[0.12em] text-white/50 font-medium uppercase">
+            {lang === 'th' ? 'ชั่วโมง' : 'HOURS'}
+          </span>
+        </div>
+
+        <div data-no-translate className="pb-6">
+          <SevenSegmentColon color={accentHex} blink={colonBlink} />
+        </div>
+
+        {/* Minutes */}
+        <div className="flex flex-col items-center gap-2">
+          <div
+            data-no-translate
+            className="rounded-xl border border-white/12 bg-[rgba(255,255,255,0.03)] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-1 sm:gap-1.5"
+          >
+            {minutesStr.split('').map((digit, idx) => (
+              <SevenSegmentDigit key={`m-${idx}`} digit={digit} color={accentHex} />
+            ))}
+          </div>
+          <span className="text-[10px] sm:text-[11px] tracking-[0.12em] text-white/50 font-medium uppercase">
+            {lang === 'th' ? 'นาที' : 'MIN'}
+          </span>
+        </div>
+
+        <div data-no-translate className="pb-6">
+          <SevenSegmentColon color={accentHex} blink={colonBlink} />
+        </div>
+
+        {/* Seconds */}
+        <div className="flex flex-col items-center gap-2">
+          <div
+            data-no-translate
+            className="rounded-xl border border-white/12 bg-[rgba(255,255,255,0.03)] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-1 sm:gap-1.5"
+          >
+            {secondsStr.split('').map((digit, idx) => (
+              <SevenSegmentDigit key={`s-${idx}`} digit={digit} color={accentHex} />
+            ))}
+          </div>
+          <span className="text-[10px] sm:text-[11px] tracking-[0.12em] text-white/50 font-medium uppercase">
+            {lang === 'th' ? 'วินาที' : 'SEC'}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+export function PreLaunchCountdownPage({
+  targetIso,
+  dashMode = false,
+  onNavigateAdmin,
+  onNavigateHome,
+  onCountdownComplete,
+}: PreLaunchCountdownPageProps) {
+  const { lang, setLang } = useLanguage();
+  const { status, adminUser, signIn, signOut } = useAdminAuth();
+  const [mood, setMood] = useState<CountdownMood>('prize');
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const langMenuRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
       if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
@@ -248,11 +371,44 @@ export function PreLaunchCountdownPage({
   const activeMoodTheme =
     MOOD_THEME_ITEMS.find((item) => item.id === mood) || MOOD_THEME_ITEMS[0];
 
-  const daysStr = dashMode ? '--' : String(countdown.days).padStart(2, '0');
-  const hoursStr = dashMode ? '--' : String(countdown.hours).padStart(2, '0');
-  const minutesStr = dashMode ? '--' : String(countdown.minutes).padStart(2, '0');
-  const secondsStr = dashMode ? '--' : String(countdown.seconds).padStart(2, '0');
-  const colonBlink = dashMode ? true : countdown.seconds % 2 === 0;
+  const [quickTargetLocal, setQuickTargetLocal] = useState('');
+  const [quickDashMode, setQuickDashMode] = useState(dashMode);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickSavedNotice, setQuickSavedNotice] = useState(false);
+
+  useEffect(() => {
+    setQuickDashMode(dashMode);
+  }, [dashMode]);
+
+  useEffect(() => {
+    if (!adminModalOpen) return;
+    const ms = Date.parse(targetIso || '');
+    const date = Number.isFinite(ms) ? new Date(ms) : new Date(Date.now() + 7 * 86400_000);
+    // Format in +07:00 Bangkok local string YYYY-MM-DDTHH:mm
+    const bkk = new Date(date.getTime() + 7 * 3600_000);
+    setQuickTargetLocal(bkk.toISOString().slice(0, 16));
+    setQuickSavedNotice(false);
+  }, [adminModalOpen, targetIso]);
+
+  const handleQuickSaveCountdown = async () => {
+    if (!quickTargetLocal) return;
+    setQuickSaving(true);
+    setQuickSavedNotice(false);
+    try {
+      const currentSettings = cmsStore.getSiteSettings();
+      const normalizedIso =
+        quickTargetLocal.length === 16 ? `${quickTargetLocal}:00+07:00` : `${quickTargetLocal}+07:00`;
+      cmsStore.saveSiteSettings({
+        ...currentSettings,
+        countdownTargetIso: normalizedIso,
+        countdownDashMode: quickDashMode,
+      });
+      await cmsStore.flushServerSync();
+      setQuickSavedNotice(true);
+    } finally {
+      setQuickSaving(false);
+    }
+  };
 
   const handleAdminSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -288,24 +444,14 @@ export function PreLaunchCountdownPage({
 
   return (
     <div className="relative min-h-screen w-full overflow-hidden bg-[#07070D] text-white flex flex-col justify-between select-none">
-      {/* Ambient soft mood gradients behind background text and 3D dice */}
+      {/* Ambient soft mood gradients behind background text and 3D dice (composite background avoids full-screen transition-all repaints) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-0 transition-opacity duration-700"
-      >
-        <div
-          className="absolute inset-0 transition-all duration-700"
-          style={{ background: activeMoodTheme.primaryGlow }}
-        />
-        <div
-          className="absolute inset-0 transition-all duration-700"
-          style={{ background: activeMoodTheme.secondaryGlow }}
-        />
-        <div
-          className="absolute inset-0 transition-all duration-700"
-          style={{ background: activeMoodTheme.tertiaryGlow }}
-        />
-      </div>
+        className="pointer-events-none fixed inset-0 z-0"
+        style={{
+          backgroundImage: `${activeMoodTheme.primaryGlow}, ${activeMoodTheme.secondaryGlow}, ${activeMoodTheme.tertiaryGlow}`,
+        }}
+      />
 
       {/* Giant condensed background display typography (positioned behind 3D crystal dice) */}
       <div
@@ -344,12 +490,12 @@ export function PreLaunchCountdownPage({
             className="mx-auto flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-lg"
             aria-label="PRIZE FOR DICE"
           >
-            <span className="h-14 sm:h-16 w-[210px] sm:w-[285px] overflow-hidden flex items-center justify-center">
+            <span className="h-9 sm:h-11 w-[134px] sm:w-[168px] overflow-hidden flex items-center justify-center">
               <img
                 src="/assets/aistudio/WEBSITEWT-Photoroom_3e750556.png"
                 alt="PRIZE FOR DICE WEBSITE"
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-contain scale-[1.52] origin-center drop-shadow-[0_4px_18px_rgba(255,255,255,0.12)]"
+                className="w-full h-full object-contain drop-shadow-[0_4px_18px_rgba(255,255,255,0.12)]"
               />
             </span>
           </button>
@@ -396,38 +542,28 @@ export function PreLaunchCountdownPage({
               {langMenuOpen && (
                 <div
                   onMouseDown={(e) => e.stopPropagation()}
-                  className="absolute right-0 mt-2 w-40 rounded-xl bg-[rgba(14,15,26,0.98)] border border-white/15 py-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.75)] z-50"
+                  className="absolute right-0 mt-2 w-48 max-h-72 overflow-y-auto rounded-xl bg-[rgba(14,15,26,0.98)] border border-white/15 py-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.75)] z-50"
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLang('th');
-                      setLangMenuOpen(false);
-                    }}
-                    className={`w-full px-3.5 py-2 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
-                      lang === 'th'
-                        ? 'text-white bg-white/[0.1] font-semibold'
-                        : 'text-white/75 hover:bg-white/[0.06] hover:text-white'
-                    }`}
-                  >
-                    <span>ภาษาไทย (TH)</span>
-                    {lang === 'th' && <Check className="w-3.5 h-3.5 text-white/90" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLang('en');
-                      setLangMenuOpen(false);
-                    }}
-                    className={`w-full px-3.5 py-2 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
-                      lang === 'en'
-                        ? 'text-white bg-white/[0.1] font-semibold'
-                        : 'text-white/75 hover:bg-white/[0.06] hover:text-white'
-                    }`}
-                  >
-                    <span>English (EN)</span>
-                    {lang === 'en' && <Check className="w-3.5 h-3.5 text-white/90" />}
-                  </button>
+                  {LANGUAGE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      onClick={() => {
+                        setLang(opt.code);
+                        setLangMenuOpen(false);
+                      }}
+                      className={`w-full px-3.5 py-2 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                        lang === opt.code
+                          ? 'text-white bg-white/[0.1] font-semibold'
+                          : 'text-white/75 hover:bg-white/[0.06] hover:text-white'
+                      }`}
+                    >
+                      <span className="truncate">
+                        {opt.nativeLabel} ({opt.shortLabel})
+                      </span>
+                      {lang === opt.code && <Check className="w-3.5 h-3.5 text-white/90 shrink-0" />}
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
@@ -437,100 +573,13 @@ export function PreLaunchCountdownPage({
 
       {/* Center Digital Clock & 4 Desaturated Theme Icons */}
       <main className="relative z-20 flex-1 flex flex-col items-center justify-end px-4 pb-8 sm:pb-12 pt-28">
-        <div
-          className="w-full max-w-[660px] rounded-2xl border border-white/15 bg-[rgba(14,15,24,0.42)] px-4 py-4 sm:px-7 sm:py-5 shadow-[0_24px_64px_rgba(0,0,0,0.48)]"
-          role="timer"
-          aria-live="off"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 mb-4 border-b border-white/10 text-[10px] sm:text-xs">
-            <span className="tracking-[0.2em] uppercase text-white/75 font-medium">
-              OFFICIAL LAUNCH COUNTDOWN
-            </span>
-            <span className="text-[#889FF5] font-normal">
-              {lang === 'th'
-                ? 'นับถอยหลังสู่การเปิดตัวอย่างเป็นทางการ'
-                : 'Countdown to Official Launch'}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-center gap-1.5 sm:gap-3">
-            {/* Days */}
-            <div className="flex flex-col items-center gap-2">
-              <div className="rounded-xl border border-white/12 bg-[rgba(255,255,255,0.03)] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-1 sm:gap-1.5">
-                {daysStr.split('').map((digit, idx) => (
-                  <SevenSegmentDigit
-                    key={`d-${idx}`}
-                    digit={digit}
-                    color={activeMoodTheme.accentHex}
-                  />
-                ))}
-              </div>
-              <span className="text-[10px] sm:text-[11px] tracking-[0.12em] text-white/50 font-medium uppercase">
-                {lang === 'th' ? 'วัน' : 'DAYS'}
-              </span>
-            </div>
-
-            <div className="pb-6">
-              <SevenSegmentColon color={activeMoodTheme.accentHex} blink={colonBlink} />
-            </div>
-
-            {/* Hours */}
-            <div className="flex flex-col items-center gap-2">
-              <div className="rounded-xl border border-white/12 bg-[rgba(255,255,255,0.03)] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-1 sm:gap-1.5">
-                {hoursStr.split('').map((digit, idx) => (
-                  <SevenSegmentDigit
-                    key={`h-${idx}`}
-                    digit={digit}
-                    color={activeMoodTheme.accentHex}
-                  />
-                ))}
-              </div>
-              <span className="text-[10px] sm:text-[11px] tracking-[0.12em] text-white/50 font-medium uppercase">
-                {lang === 'th' ? 'ชั่วโมง' : 'HOURS'}
-              </span>
-            </div>
-
-            <div className="pb-6">
-              <SevenSegmentColon color={activeMoodTheme.accentHex} blink={colonBlink} />
-            </div>
-
-            {/* Minutes */}
-            <div className="flex flex-col items-center gap-2">
-              <div className="rounded-xl border border-white/12 bg-[rgba(255,255,255,0.03)] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-1 sm:gap-1.5">
-                {minutesStr.split('').map((digit, idx) => (
-                  <SevenSegmentDigit
-                    key={`m-${idx}`}
-                    digit={digit}
-                    color={activeMoodTheme.accentHex}
-                  />
-                ))}
-              </div>
-              <span className="text-[10px] sm:text-[11px] tracking-[0.12em] text-white/50 font-medium uppercase">
-                {lang === 'th' ? 'นาที' : 'MIN'}
-              </span>
-            </div>
-
-            <div className="pb-6">
-              <SevenSegmentColon color={activeMoodTheme.accentHex} blink={colonBlink} />
-            </div>
-
-            {/* Seconds */}
-            <div className="flex flex-col items-center gap-2">
-              <div className="rounded-xl border border-white/12 bg-[rgba(255,255,255,0.03)] px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-1 sm:gap-1.5">
-                {secondsStr.split('').map((digit, idx) => (
-                  <SevenSegmentDigit
-                    key={`s-${idx}`}
-                    digit={digit}
-                    color={activeMoodTheme.accentHex}
-                  />
-                ))}
-              </div>
-              <span className="text-[10px] sm:text-[11px] tracking-[0.12em] text-white/50 font-medium uppercase">
-                {lang === 'th' ? 'วินาที' : 'SEC'}
-              </span>
-            </div>
-          </div>
-        </div>
+        <CountdownClockPanel
+          targetIso={targetIso}
+          dashMode={dashMode}
+          accentHex={activeMoodTheme.accentHex}
+          lang={lang}
+          onCountdownComplete={onCountdownComplete}
+        />
 
         {/* 4 Desaturated Rounded-Square Theme Icons */}
         <div className="mt-5 sm:mt-6 flex flex-col items-center gap-2.5">
@@ -567,10 +616,18 @@ export function PreLaunchCountdownPage({
       </main>
 
       {/* Clean Minimal Footer */}
-      <footer className="relative z-20 w-full px-4 pb-5 pt-2 text-center">
+      <footer className="relative z-20 w-full px-4 pb-5 pt-2 text-center flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
         <p className="text-[11px] sm:text-xs text-white/45 tracking-wide">
           Copyright © 2026 prizefordice.com. All Rights Reserved.
         </p>
+        <a
+          href="https://correspondence.prizefordice.com"
+          target="_blank"
+          rel="noreferrer"
+          className="text-[10px] text-white/30 hover:text-white/70 transition-colors"
+        >
+          จดหมายถึงSONRAY
+        </a>
       </footer>
 
       {/* Admin-Only Login Modal (rgba solid dark overlay, NO backdrop-blur over WebGL) */}
@@ -613,12 +670,60 @@ export function PreLaunchCountdownPage({
 
             {status === 'authenticated' && adminUser ? (
               <div className="space-y-3">
-                <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-xs text-white/80 space-y-1">
+                <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3 text-xs text-white/80 space-y-1">
                   <p className="text-white/50 text-[11px]">
                     {lang === 'th' ? 'เข้าสู่ระบบอยู่แล้วในชื่อ' : 'Signed in as'}
                   </p>
                   <p className="font-semibold text-white truncate">{adminUser.email}</p>
                 </div>
+
+                {/* Quick Countdown Timer Editor for Admin */}
+                <div className="rounded-xl border border-white/12 bg-white/[0.03] p-3.5 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-white/90">
+                    <CalendarClock className="w-3.5 h-3.5 text-[#889FF5]" />
+                    <span>{lang === 'th' ? 'ตั้งเวลานับถอยหลังด่วน (เวลาไทย +07:00)' : 'Quick Countdown Schedule (+07:00)'}</span>
+                  </div>
+                  <input
+                    type="datetime-local"
+                    value={quickTargetLocal}
+                    onChange={(e) => {
+                      setQuickTargetLocal(e.target.value);
+                      setQuickSavedNotice(false);
+                    }}
+                    className="w-full rounded-lg bg-[#07070D] border border-white/15 px-3 py-2 text-xs text-white [color-scheme:dark] focus:outline-none focus:border-white/45"
+                  />
+                  <label className="flex items-center justify-between gap-2 text-[11px] text-white/75 cursor-pointer pt-0.5">
+                    <span>{lang === 'th' ? 'แสดงขีดแดช (-- : -- : -- : --)' : 'Show dashes (--:--:--:--)'}</span>
+                    <input
+                      type="checkbox"
+                      checked={quickDashMode}
+                      onChange={(e) => {
+                        setQuickDashMode(e.target.checked);
+                        setQuickSavedNotice(false);
+                      }}
+                      className="w-4 h-4 accent-[#6D4AFF] cursor-pointer"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={quickSaving || !quickTargetLocal}
+                    onClick={() => void handleQuickSaveCountdown()}
+                    className="w-full py-2 px-3 rounded-lg bg-[#6D4AFF] hover:bg-[#5A35F0] disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    {quickSaving
+                      ? lang === 'th'
+                        ? 'กำลังบันทึก...'
+                        : 'Saving...'
+                      : quickSavedNotice
+                        ? lang === 'th'
+                          ? '✓ บันทึกเวลาเรียบร้อยแล้ว'
+                          : '✓ Countdown Updated'
+                        : lang === 'th'
+                          ? 'บันทึกเวลานับถอยหลัง'
+                          : 'Save Countdown Time'}
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => {

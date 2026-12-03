@@ -34,6 +34,7 @@ import {
 import { DiceMark } from './DiceMark';
 import { EventPosterCard } from './EventPosterCard';
 import { ModalPortal } from './ModalPortal';
+import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 
 interface ScheduleSectionProps {
   events: ScheduleEvent[];
@@ -275,6 +276,17 @@ export function ScheduleSection({
 }: ScheduleSectionProps) {
   const { isEn } = useLanguage();
   const today = useMemo(() => getTodayInfo(isEn), [isEn]);
+  const pageContent = usePageContent('schedule', {
+    eyebrow: '#DICESCHEDULE',
+    heading: isEn ? 'DICE Schedule Calendar' : 'ปฏิทินตารางงาน DICE',
+    subtitle: isFullPage
+      ? isEn
+        ? 'Select a month and click any date on the left calendar to inspect event details on the right.'
+        : 'เลือกเดือนและคลิกวันที่ในปฏิทินด้านซ้าย เพื่อดูรายละเอียดงานแบบเต็มทางด้านขวา'
+      : isEn
+        ? 'Showing today’s official DICE schedule. Open the full calendar to view this month and next month.'
+        : 'แสดงตารางงานประจำวันนี้ของ DICE กดเข้าสู่หน้าปฏิทินเต็มเพื่อดูตารางงานทั้งเดือนนี้และเดือนล่วงหน้า',
+  });
 
   const [viewMode, setViewMode] = useState<'calendar' | 'list'>('calendar');
   const [artistFilter, setArtistFilter] = useState<string>('ALL');
@@ -608,8 +620,8 @@ export function ScheduleSection({
       className={`relative ${
         isFullPage
           ? 'pt-28 pb-16'
-          : 'py-8 sm:py-11 border-t border-[#E6E3EF] dark:border-[#282438]'
-      } bg-[#F7F7FA]/90 dark:bg-[#110F19]/92`}
+          : 'pfd-cv-section py-8 sm:py-11 border-t border-[#E6E3EF] dark:border-[#282438]'
+      } bg-[#F7F7FA]/95 dark:bg-[#110F19]/95`}
     >
       <motion.div
         initial={{ opacity: 0, y: 12 }}
@@ -640,16 +652,10 @@ export function ScheduleSection({
               </span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
-              {isEn ? 'DICE Schedule Calendar' : 'ปฏิทินตารางงาน DICE'}
+              {pageContent.heading}
             </h2>
             <p className="text-sm text-[#777584] dark:text-[#A19DB2]">
-              {isFullPage
-                ? isEn
-                  ? 'Select a month and click any date on the left calendar to inspect event details on the right.'
-                  : 'เลือกเดือนและคลิกวันที่ในปฏิทินด้านซ้าย เพื่อดูรายละเอียดงานแบบเต็มทางด้านขวา'
-                : isEn
-                  ? 'Showing today’s official DICE schedule. Open the full calendar to view this month and next month.'
-                  : 'แสดงตารางงานประจำวันนี้ของ DICE กดเข้าสู่หน้าปฏิทินเต็มเพื่อดูตารางงานทั้งเดือนนี้และเดือนล่วงหน้า'}
+              {pageContent.subtitle}
             </p>
           </div>
 
@@ -658,10 +664,10 @@ export function ScheduleSection({
               <button
                 type="button"
                 onClick={() => setOnlyMyAppointments((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border backdrop-blur-md transition-all cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border transition-all cursor-pointer whitespace-nowrap ${
                   onlyMyAppointments
-                    ? 'bg-emerald-600/90 border-emerald-500 text-white shadow-[0_10px_24px_-10px_rgba(16,185,129,0.55)]'
-                    : 'bg-[#EFEAFF]/80 dark:bg-[#231C3E]/80 border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
+                    ? 'bg-emerald-600/95 border-emerald-500 text-white shadow-[0_10px_24px_-10px_rgba(16,185,129,0.55)]'
+                    : 'bg-[#EFEAFF] dark:bg-[#231C3E] border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
                 }`}
               >
                 <BellRing className="w-3.5 h-3.5" />
@@ -673,7 +679,7 @@ export function ScheduleSection({
               </button>
 
               {/* Online / Onsite Filter */}
-              <div className="flex items-center gap-1 p-1 rounded-full bg-[#EFEAFF]/75 dark:bg-[#1E1833]/75 backdrop-blur-md border border-[#DFD6FF]/80 dark:border-[#342A5B]">
+              <div className="flex items-center gap-1 p-1 rounded-full bg-[#EFEAFF] dark:bg-[#1E1833] border border-[#DFD6FF]/80 dark:border-[#342A5B]">
                 {(['ALL', 'Online', 'Onsite'] as const).map((mode) => (
                   <button
                     key={mode}
@@ -681,7 +687,7 @@ export function ScheduleSection({
                     onClick={() => setTypeFilter(mode)}
                     className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                       typeFilter === mode
-                        ? 'bg-[#6D4AFF]/90 text-white shadow-xs'
+                        ? 'bg-[#6D4AFF]/95 text-white shadow-xs'
                         : 'text-[#4930A8] dark:text-[#D5C9FF] hover:bg-white/60 dark:hover:bg-[#2A2245]'
                     }`}
                   >
@@ -691,13 +697,13 @@ export function ScheduleSection({
               </div>
 
               {/* Calendar / List Mode */}
-              <div className="flex items-center gap-1 p-1 rounded-full bg-[#EFEAFF]/75 dark:bg-[#1E1833]/75 backdrop-blur-md border border-[#DFD6FF]/80 dark:border-[#342A5B]">
+              <div className="flex items-center gap-1 p-1 rounded-full bg-[#EFEAFF] dark:bg-[#1E1833] border border-[#DFD6FF]/80 dark:border-[#342A5B]">
                 <button
                   type="button"
                   onClick={() => setViewMode('calendar')}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                     viewMode === 'calendar'
-                      ? 'bg-[#6D4AFF]/90 text-white shadow-xs'
+                      ? 'bg-[#6D4AFF]/95 text-white shadow-xs'
                       : 'text-[#4930A8] dark:text-[#D5C9FF] hover:bg-white/60 dark:hover:bg-[#2A2245]'
                   }`}
                 >
@@ -709,7 +715,7 @@ export function ScheduleSection({
                   onClick={() => setViewMode('list')}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                     viewMode === 'list'
-                      ? 'bg-[#6D4AFF]/90 text-white shadow-xs'
+                      ? 'bg-[#6D4AFF]/95 text-white shadow-xs'
                       : 'text-[#4930A8] dark:text-[#D5C9FF] hover:bg-white/60 dark:hover:bg-[#2A2245]'
                   }`}
                 >
@@ -723,7 +729,7 @@ export function ScheduleSection({
               <button
                 type="button"
                 onClick={onOpenFullPage}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#6D4AFF]/88 hover:bg-[#5B35F0] text-white text-xs sm:text-sm font-semibold shadow-[0_12px_28px_-10px_rgba(109,74,255,0.55)] backdrop-blur-md transition-all cursor-pointer self-start lg:self-end whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#6D4AFF] hover:bg-[#5B35F0] text-white text-xs sm:text-sm font-semibold shadow-[0_12px_28px_-10px_rgba(109,74,255,0.55)] transition-all cursor-pointer self-start lg:self-end whitespace-nowrap"
               >
                 <CalendarIcon className="w-4 h-4" />
                 <span>
@@ -737,7 +743,7 @@ export function ScheduleSection({
 
         {/* HOMEPAGE VIEW — COMPACT TODAY ONLY */}
         {!isFullPage ? (
-          <div className="rounded-3xl bg-white/78 dark:bg-[#15131E]/78 backdrop-blur-xl border border-white/70 dark:border-[#2C2642]/80 shadow-[0_16px_40px_-20px_rgba(73,48,168,0.16)] p-4 sm:p-5 space-y-4">
+          <div className="rounded-3xl bg-white/95 dark:bg-[#15131E]/95 border border-white/80 dark:border-[#2C2642]/80 shadow-[0_16px_40px_-20px_rgba(73,48,168,0.16)] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-[#E6E3EF]/75 dark:border-[#282438]">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-[#6D4AFF]/90 text-white flex flex-col items-center justify-center shrink-0 shadow-xs">
@@ -882,7 +888,7 @@ export function ScheduleSection({
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                 {/* LEFT COLUMN: FROSTED TRANSLUCENT CALENDAR WITH ROUNDED-SQUARE DATE TILES & UNIT COLORS */}
                 <div className="lg:col-span-5 space-y-3.5">
-                  <div className="rounded-3xl bg-white/78 dark:bg-[#15131E]/78 backdrop-blur-xl border border-white/70 dark:border-[#2C2642]/80 overflow-hidden shadow-[0_18px_46px_-20px_rgba(109,74,255,0.2)]">
+                  <div className="rounded-3xl bg-white/95 dark:bg-[#15131E]/95 border border-white/80 dark:border-[#2C2642]/80 overflow-hidden shadow-[0_18px_46px_-20px_rgba(109,74,255,0.2)]">
                     {/* Compact Month Header */}
                     <div className="px-4 py-3 border-b border-[#E6E3EF]/75 dark:border-[#282438] flex flex-wrap items-center justify-between gap-2 bg-[#F8F5FF]/55 dark:bg-[#1B172C]/55">
                       <div className="flex items-center gap-2.5">
@@ -980,7 +986,7 @@ export function ScheduleSection({
                             key={day}
                             type="button"
                             onClick={() => handleSelectCalendarDay(day, dayEvents)}
-                            className={`relative aspect-square min-h-[44px] sm:min-h-[50px] rounded-2xl p-1.5 flex flex-col items-center justify-between transition-all cursor-pointer border backdrop-blur-xs ${
+                            className={`relative aspect-square min-h-[44px] sm:min-h-[50px] rounded-2xl p-1.5 flex flex-col items-center justify-between transition-all cursor-pointer border ${
                               isSelected
                                 ? hasEvents
                                   ? primaryStyle.selectedTileClass
@@ -1065,7 +1071,7 @@ export function ScheduleSection({
 
                   {/* Quick Jump Mini List for Selected Month */}
                   {monthEvents.length > 0 && (
-                    <div className="rounded-3xl bg-white/78 dark:bg-[#15131E]/78 backdrop-blur-xl border border-white/70 dark:border-[#2C2642]/80 p-4 space-y-2 shadow-[0_14px_34px_-18px_rgba(109,74,255,0.16)]">
+                    <div className="rounded-3xl bg-white/95 dark:bg-[#15131E]/95 border border-white/80 dark:border-[#2C2642]/80 p-4 space-y-2 shadow-[0_14px_34px_-18px_rgba(109,74,255,0.16)]">
                       <p className="text-xs font-semibold text-[#22212A] dark:text-[#F4F3F8]">
                         {isEn
                           ? `Events in ${activeMonth.label} (${monthEvents.length})`
@@ -1115,7 +1121,7 @@ export function ScheduleSection({
 
                   {/* Official December 2026 Overview Posters (1/2 & 2/2) */}
                   {activeMonth.ymKey === '2026-12' && (
-                    <div className="rounded-3xl bg-white/78 dark:bg-[#15131E]/78 backdrop-blur-xl border border-white/70 dark:border-[#2C2642]/80 p-4 space-y-2.5 shadow-[0_14px_34px_-18px_rgba(109,74,255,0.16)]">
+                    <div className="rounded-3xl bg-white/95 dark:bg-[#15131E]/95 border border-white/80 dark:border-[#2C2642]/80 p-4 space-y-2.5 shadow-[0_14px_34px_-18px_rgba(109,74,255,0.16)]">
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-xs font-semibold text-[#22212A] dark:text-[#F4F3F8]">
                           {isEn ? 'December Official Schedule Posters' : 'โปสเตอร์ตารางงานรวมเดือนธันวาคม (1/2 · 2/2)'}
@@ -1143,7 +1149,7 @@ export function ScheduleSection({
                               alt={poster.label}
                               className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                             />
-                            <span className="absolute bottom-1.5 inset-x-1.5 px-2 py-1 rounded-full bg-black/65 backdrop-blur-sm text-white text-[10px] font-semibold inline-flex items-center justify-center gap-1">
+                            <span className="absolute bottom-1.5 inset-x-1.5 px-2 py-1 rounded-full bg-black/72 text-white text-[10px] font-semibold inline-flex items-center justify-center gap-1">
                               <Maximize2 className="w-2.5 h-2.5" />
                               <span className="truncate">{poster.label}</span>
                             </span>
@@ -1154,9 +1160,9 @@ export function ScheduleSection({
                   )}
                 </div>
 
-                {/* RIGHT COLUMN: FROSTED TRANSLUCENT EVENT DETAILS PANEL */}
+                {/* RIGHT COLUMN: EVENT DETAILS PANEL */}
                 <div className="lg:col-span-7 lg:sticky lg:top-24">
-                  <div className="rounded-3xl bg-white/78 dark:bg-[#15131E]/78 backdrop-blur-xl border border-white/70 dark:border-[#2C2642]/80 shadow-[0_20px_50px_-20px_rgba(109,74,255,0.2)] overflow-hidden">
+                  <div className="rounded-3xl bg-white/95 dark:bg-[#15131E]/95 border border-white/80 dark:border-[#2C2642]/80 shadow-[0_20px_50px_-20px_rgba(109,74,255,0.2)] overflow-hidden">
                     {/* Right Panel Top Bar */}
                     <div className="px-5 sm:px-6 py-4 border-b border-[#E6E3EF]/75 dark:border-[#282438] flex flex-wrap items-center justify-between gap-2 bg-[#F8F5FF]/65 dark:bg-[#181429]/65">
                       <span className="text-xs font-semibold text-[#6D4AFF] dark:text-[#B9A7FF] tabular-nums">
@@ -1432,7 +1438,7 @@ export function ScheduleSection({
                 </div>
 
                 {monthEvents.length === 0 ? (
-                  <div className="rounded-3xl bg-white/78 dark:bg-[#15131E]/78 backdrop-blur-xl border border-white/70 dark:border-[#2C2642] p-10 text-center text-sm text-[#777584] dark:text-[#A19DB2] space-y-3">
+                  <div className="rounded-3xl bg-white/95 dark:bg-[#15131E]/95 border border-white/80 dark:border-[#2C2642] p-10 text-center text-sm text-[#777584] dark:text-[#A19DB2] space-y-3">
                     <p>
                       {onlyMyAppointments
                         ? isEn
@@ -1454,7 +1460,7 @@ export function ScheduleSection({
                     )}
                   </div>
                 ) : (
-                  <div className="rounded-3xl bg-white/78 dark:bg-[#15131E]/78 backdrop-blur-xl border border-white/70 dark:border-[#2C2642] divide-y divide-[#E6E3EF]/75 dark:divide-[#282438] overflow-hidden">
+                  <div className="rounded-3xl bg-white/95 dark:bg-[#15131E]/95 border border-white/80 dark:border-[#2C2642] divide-y divide-[#E6E3EF]/75 dark:divide-[#282438] overflow-hidden">
                     {monthEvents.map((ev) => {
                       const isToday =
                         activeMonth.ymKey === today.ymKey && today.dayOfMonth === ev.dayOfMonth;
@@ -1698,6 +1704,9 @@ export function ScheduleSection({
           )}
         </AnimatePresence>
       </ModalPortal>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-6">
+        <PageCustomBlocks pageKey="schedule" />
+      </div>
     </section>
   );
 }

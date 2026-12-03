@@ -7,6 +7,12 @@ import {
   SiteSettings,
   TodayUpdateItem,
 } from '../types/cms';
+import {
+  OFFICIAL_DICE_SOCIAL_LINKS,
+  OFFICIAL_DICE_STREAMING_LINKS,
+  OFFICIAL_DICE_YOUTUBE_CHANNELS,
+  OFFICIAL_SONRAY_EMAILS,
+} from './artists';
 
 export const siteSettings: SiteSettings = {
   websiteName: 'PRIZE FOR DICE',
@@ -51,6 +57,8 @@ export const siteSettings: SiteSettings = {
   preLaunchEnabled: true,
   countdownTargetIso: '2026-12-16T20:00:00+07:00',
   countdownDashMode: true,
+  pageOverrides: {},
+  customBlocks: [],
 };
 
 export const defaultHeroBanners: HeroBannerItem[] = [
@@ -299,7 +307,19 @@ export const defaultPrizeGuideConfig: PrizeGuideConfig = {
     },
   ],
   showDocumentary: true,
-  documentaryButtonLabel: 'สารคดีน้องไดซ์',
+  documentaryButtonLabel: 'DOCUMENTARY OF DICE',
   documentaryUrl: 'https://documentary.prizefordice.com',
   documentaryMembersImage: '/assets/aistudio/DICEPOSDEBUTnoBG_678bd2d8.png',
+  directory: {
+    showDirectory: true,
+    groupSocials: OFFICIAL_DICE_SOCIAL_LINKS.map((s, idx) => ({
+      id: `grp-soc-${idx + 1}`,
+      label: s.label,
+      handle: s.handle,
+      url: s.url,
+    })),
+    youtubeChannels: OFFICIAL_DICE_YOUTUBE_CHANNELS,
+    streamingPlatforms: OFFICIAL_DICE_STREAMING_LINKS,
+    sonrayEmails: OFFICIAL_SONRAY_EMAILS,
+  },
 };

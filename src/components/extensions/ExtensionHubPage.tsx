@@ -5,6 +5,7 @@ import { localizeExtensionCards } from '../../data/enTranslations';
 import { extensionMenuCards } from '../../data/extensions';
 import { ExtensionSlug } from '../../types/cms';
 import { DiceMark, DicePrismStrip } from '../DiceMark';
+import { PageCustomBlocks, usePageContent } from '../PageCustomBlocks';
 
 interface ExtensionHubPageProps {
   onNavigate: (path: string) => void;
@@ -43,6 +44,14 @@ const EXT_PALETTES = [
 export function ExtensionHubPage({ onNavigate }: ExtensionHubPageProps) {
   const { lang, isEn } = useLanguage();
   const cards = localizeExtensionCards(extensionMenuCards, lang);
+  const pageContent = usePageContent('extension', {
+    eyebrow: 'PRIZE FOR DICE · EXTENSION TOOLS',
+    heading: isEn ? 'Fan Tracking Extensions for PRIZE' : 'Extension เครื่องมือติดตามสำหรับ PRIZE',
+    subtitle: isEn
+      ? 'Currently under further development. We apologize for the inconvenience.'
+      : 'อยู่ในระหว่างการพัฒนาเพิ่มเติมขออภัยในความไม่สะดวก',
+  });
+  if (pageContent.isHidden) return null;
 
   return (
     <section className="pt-28 pb-16">
@@ -56,20 +65,16 @@ export function ExtensionHubPage({ onNavigate }: ExtensionHubPageProps) {
           <div className="flex items-center gap-3">
             <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-[#6D4AFF] dark:text-[#B9A7FF]">
               <DiceMark className="w-4 h-4" pips={6} colorful />
-              <span>PRIZE FOR DICE · EXTENSION TOOLS</span>
+              <span>{pageContent.eyebrow}</span>
             </p>
             <DicePrismStrip size="xs" />
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
-            {isEn ? 'Fan Tracking Extensions for PRIZE' : 'Extension เครื่องมือติดตามสำหรับ PRIZE'}
+            {pageContent.heading}
           </h1>
           <div className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#F8F5FF] dark:bg-[#191529] border border-[#DFD6FF]/85 dark:border-[#392E63] text-sm font-medium text-[#4930A8] dark:text-[#D5C9FF]">
             <Wrench className="w-4 h-4 text-[#6D4AFF] dark:text-[#B9A7FF] shrink-0" />
-            <span>
-              {isEn
-                ? 'Currently under further development. We apologize for the inconvenience.'
-                : 'อยู่ในระหว่างการพัฒนาเพิ่มเติมขออภัยในความไม่สะดวก'}
-            </span>
+            <span>{pageContent.subtitle}</span>
           </div>
         </motion.div>
 
@@ -128,6 +133,8 @@ export function ExtensionHubPage({ onNavigate }: ExtensionHubPageProps) {
             );
           })}
         </div>
+
+        <PageCustomBlocks pageKey="extension" onNavigate={onNavigate} />
       </div>
     </section>
   );

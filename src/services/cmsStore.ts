@@ -72,6 +72,8 @@ const ENGAGEMENT_OVERLAY_KEY = 'pfd_engagement_metrics_v1';
 const LIKED_LOCAL_KEY = 'pfd_liked_items_v1';
 const LEGACY_SQUARE_LOGO = '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png';
 
+const LEGACY_DEFAULT_GALLERY_IDS = new Set(['gal-1', 'gal-2', 'gal-3', 'gal-4', 'gal-5', 'gal-6']);
+
 function normalizeTopMenus(rawMenus: NavMenuItem[]): NavMenuItem[] {
   const filtered = rawMenus.filter(
     (m) =>
@@ -89,6 +91,19 @@ function normalizeTopMenus(rawMenus: NavMenuItem[]): NavMenuItem[] {
       label: 'คู่มือพี่ไพรซ์',
       href: '/prize-guide',
       order: 4,
+      isVisible: true,
+      hasMegaMenu: false,
+    });
+  }
+  const hasSocialUpdate = filtered.some(
+    (m) => m.id === 'nav-social-update' || m.href === '/social-update'
+  );
+  if (!hasSocialUpdate) {
+    filtered.push({
+      id: 'nav-social-update',
+      label: 'DICE Social Update',
+      href: '/social-update',
+      order: 5,
       isVisible: true,
       hasMegaMenu: false,
     });
@@ -650,11 +665,12 @@ export const cmsStore = {
   },
   getGalleryItems: (): GalleryItem[] => {
     const fanItems = readArray<GalleryItem>(KEYS.fanGalleryItems, []);
-    const storedBase = readArray<GalleryItem>(KEYS.galleryItems, galleryItems);
-    const baseItems = storedBase.length > 0 ? storedBase : galleryItems;
+    const storedBase = readArray<GalleryItem>(KEYS.galleryItems, galleryItems).filter(
+      (item) => item && !LEGACY_DEFAULT_GALLERY_IDS.has(item.id)
+    );
     const seen = new Set<string>();
     const combined: GalleryItem[] = [];
-    for (const item of [...fanItems, ...baseItems]) {
+    for (const item of [...fanItems, ...storedBase]) {
       if (!seen.has(item.id)) {
         seen.add(item.id);
         const mediaKind = resolveGalleryMediaKind(item);
@@ -674,7 +690,7 @@ export const cmsStore = {
   },
   saveGalleryItems: (items: GalleryItem[]) => {
     const fanItems = items.filter((i) => i.isFanUpload);
-    const adminItems = items.filter((i) => !i.isFanUpload);
+    const adminItems = items.filter((i) => !i.isFanUpload && !LEGACY_DEFAULT_GALLERY_IDS.has(i.id));
     writeValue('fanGalleryItems', fanItems);
     return writeValue('galleryItems', adminItems);
   },
@@ -772,6 +788,11 @@ export const cmsStore = {
         typeof saved.countdownDashMode === 'boolean'
           ? saved.countdownDashMode
           : siteSettings.countdownDashMode,
+      pageOverrides:
+        saved.pageOverrides && typeof saved.pageOverrides === 'object' && !Array.isArray(saved.pageOverrides)
+          ? saved.pageOverrides
+          : {},
+      customBlocks: Array.isArray(saved.customBlocks) ? saved.customBlocks : [],
     };
   },
   saveSiteSettings: (settings: SiteSettings) =>
@@ -786,17 +807,87 @@ export const cmsStore = {
 
   getPrizeGuideConfig: (): PrizeGuideConfig => {
     const saved = readObject<PrizeGuideConfig>(KEYS.prizeGuide, defaultPrizeGuideConfig);
+    const rawDocLabel = (saved.documentaryButtonLabel || '').trim();
+    const resolvedDocLabel =
+      !rawDocLabel || rawDocLabel === 'สารคดีน้องไดซ์'
+        ? defaultPrizeGuideConfig.documentaryButtonLabel
+        : rawDocLabel;
+
     return {
       ...defaultPrizeGuideConfig,
       ...saved,
+      documentaryButtonLabel: resolvedDocLabel,
       banners:
         Array.isArray(saved.banners) && saved.banners.length > 0
           ? saved.banners
           : defaultPrizeGuideConfig.banners,
+      directory: {
+        showDirectory: saved.directory?.showDirectory ?? defaultPrizeGuideConfig.directory!.showDirectory,
+        groupSocials:
+          saved.directory?.groupSocials && saved.directory.groupSocials.length > 0
+            ? saved.directory.groupSocials
+            : defaultPrizeGuideConfig.directory!.groupSocials,
+        youtubeChannels:
+          saved.directory?.youtubeChannels && saved.directory.youtubeChannels.length > 0
+            ? saved.directory.youtubeChannels
+            : defaultPrizeGuideConfig.directory!.youtubeChannels,
+        streamingPlatforms:
+          saved.directory?.streamingPlatforms && saved.directory.streamingPlatforms.length > 0
+            ? saved.directory.streamingPlatforms
+            : defaultPrizeGuideConfig.directory!.streamingPlatforms,
+        sonrayEmails:
+          saved.directory?.sonrayEmails && saved.directory.sonrayEmails.length > 0
+            ? saved.directory.sonrayEmails
+            : defaultPrizeGuideConfig.directory!.sonrayEmails,
+      },
     };
   },
   savePrizeGuideConfig: (config: PrizeGuideConfig) => writeValue('prizeGuide', config),
   resetPrizeGuideConfig: () => removeKey(KEYS.prizeGuide, defaultPrizeGuideConfig),
+
+  subscribeRealtimeSync(): () => void {
+    let es: EventSource | null = null;
+    let pollTimer: number | null = null;
+    let lastKnownUpdatedAt = 0;
+
+    const triggerHydrate = () => {
+      void cmsStore.hydrateFromServer({ force: true });
+    };
+
+    try {
+      if (typeof EventSource !== 'undefined') {
+        es = new EventSource('/api/cms/stream');
+        es.addEventListener('cms_updated', () => {
+          triggerHydrate();
+        });
+      }
+    } catch {
+      es = null;
+    }
+
+    // Lightweight version heartbeat for reverse proxies / Hostinger / multi-cloud environments
+    pollTimer = window.setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const res = await fetch('/api/cms/version', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { updatedAt?: number };
+        if (typeof data.updatedAt === 'number' && data.updatedAt > lastKnownUpdatedAt) {
+          if (lastKnownUpdatedAt > 0) {
+            triggerHydrate();
+          }
+          lastKnownUpdatedAt = data.updatedAt;
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    }, 15000);
+
+    return () => {
+      es?.close();
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+    };
+  },
 
   getLastUpdatedTimestamp(): number | null {
     const meta = readLocalMeta();

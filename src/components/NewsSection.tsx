@@ -23,6 +23,7 @@ import { resolveAppAssetUrl } from '../utils/assetUrl';
 import { DiceMark } from './DiceMark';
 import { MediaPlate } from './MediaPlate';
 import { ModalPortal, useBodyScrollLock } from './ModalPortal';
+import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 import { isSafeHttpOrRelativeUrl } from './SmartMedia';
 
 interface NewsSectionProps {
@@ -50,6 +51,13 @@ export function NewsSection({
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>(() =>
     cmsStore.getLikedIds('news')
   );
+  const pageContent = usePageContent('news', {
+    eyebrow: 'DICE NEWS & UPDATES',
+    heading: isEn ? 'Latest News & Announcements' : 'ข่าวสารและประกาศล่าสุด',
+    subtitle: isEn
+      ? 'Clearly categorized, easy to scan, and ordered by priority and the latest DICE updates.'
+      : 'จัดหมวดหมู่ชัดเจน อ่านง่าย เรียงตามความสำคัญและวันที่อัปเดตล่าสุดของวง DICE',
+  });
 
   // Record a read/view count once per session whenever a news article modal is opened
   useEffect(() => {
@@ -84,9 +92,10 @@ export function NewsSection({
   };
 
   const filteredNews = useMemo(() => {
+    const published = items.filter((item) => item.status !== 'draft');
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter(
+    if (!q) return published;
+    return published.filter(
       (item) =>
         item.title.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
@@ -116,13 +125,15 @@ export function NewsSection({
     onSelectArticle(filteredNews[nextIdx]);
   };
 
+  if (pageContent.isHidden) return null;
+
   return (
     <section
       id="news"
       className={
         isFullPage
           ? 'pt-28 pb-16'
-          : 'py-12 sm:py-16 border-t border-[#E6E3EF] dark:border-[#282438]'
+          : 'pfd-cv-section py-12 sm:py-16 border-t border-[#E6E3EF] dark:border-[#282438]'
       }
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
@@ -137,28 +148,26 @@ export function NewsSection({
           <div className="space-y-1.5 max-w-2xl">
             <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-sky-600 dark:text-sky-400">
               <DiceMark className="w-4 h-4" pips={2} colorful />
-              <span>DICE NEWS & UPDATES</span>
+              <span>{pageContent.eyebrow}</span>
             </p>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
-              {isEn ? 'Latest News & Announcements' : 'ข่าวสารและประกาศล่าสุด'}
+              {pageContent.heading}
             </h2>
             <p className="text-sm text-[#777584] dark:text-[#A19DB2]">
-              {isEn
-                ? 'Clearly categorized, easy to scan, and ordered by priority and the latest DICE updates.'
-                : 'จัดหมวดหมู่ชัดเจน อ่านง่าย เรียงตามความสำคัญและวันที่อัปเดตล่าสุดของวง DICE'}
+              {pageContent.subtitle}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             {isFullPage && (
-              <div className="inline-flex items-center p-1 rounded-full bg-[#EFEAFF]/75 dark:bg-[#1E1833]/75 backdrop-blur-md border border-[#DFD6FF]/80 dark:border-[#342A5B]">
+              <div className="inline-flex items-center p-1 rounded-full bg-[#EFEAFF] dark:bg-[#1E1833] border border-[#DFD6FF]/80 dark:border-[#342A5B]">
                 <button
                   type="button"
                   onClick={() => setViewMode('list')}
                   aria-label={isEn ? 'Readable list view' : 'มุมมองแบบรายการอ่านง่าย'}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                     viewMode === 'list'
-                      ? 'bg-[#6D4AFF]/90 text-white shadow-xs'
+                      ? 'bg-[#6D4AFF]/95 text-white shadow-xs'
                       : 'text-[#4930A8] dark:text-[#D5C9FF]'
                   }`}
                 >
@@ -171,7 +180,7 @@ export function NewsSection({
                   aria-label={isEn ? 'Card grid view' : 'มุมมองแบบการ์ด'}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                     viewMode === 'grid'
-                      ? 'bg-[#6D4AFF]/90 text-white shadow-xs'
+                      ? 'bg-[#6D4AFF]/95 text-white shadow-xs'
                       : 'text-[#4930A8] dark:text-[#D5C9FF]'
                   }`}
                 >
@@ -185,7 +194,7 @@ export function NewsSection({
               <button
                 type="button"
                 onClick={onOpenFullPage}
-                className="px-5 py-2.5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] transition-all cursor-pointer"
+                className="px-5 py-2.5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] transition-all cursor-pointer"
               >
                 {isEn ? 'All News →' : 'อ่านข่าวทั้งหมด →'}
               </button>
@@ -203,7 +212,7 @@ export function NewsSection({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={isEn ? 'Search headlines...' : 'ค้นหาหัวข้อข่าว...'}
-                className="w-full h-10 pl-10 pr-4 rounded-full bg-white/80 dark:bg-[#15131E]/80 backdrop-blur-md border border-[#DFD6FF] dark:border-[#342B59] text-xs sm:text-sm focus:outline-none focus:border-[#6D4AFF]"
+                className="w-full h-10 pl-10 pr-4 rounded-full bg-white/92 dark:bg-[#15131E]/92 border border-[#DFD6FF] dark:border-[#342B59] text-xs sm:text-sm focus:outline-none focus:border-[#6D4AFF]"
               />
             </div>
           </div>
@@ -355,10 +364,10 @@ export function NewsSection({
                               }));
                             }}
                             aria-label={isEn ? 'Bookmark article' : 'บันทึกข่าว'}
-                            className={`w-8 h-8 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] backdrop-blur-md inline-flex items-center justify-center transition-all cursor-pointer ${
+                            className={`w-8 h-8 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] inline-flex items-center justify-center transition-all cursor-pointer ${
                               savedIds[leadStory.id]
-                                ? 'bg-[#6D4AFF]/88 text-white'
-                                : 'bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
+                                ? 'bg-[#6D4AFF]/95 text-white'
+                                : 'bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
                             }`}
                           >
                             <Bookmark
@@ -380,7 +389,7 @@ export function NewsSection({
                           )
                         }
                         aria-label={isEn ? 'Previous news' : 'ข่าวก่อนหน้า'}
-                        className="w-10 h-10 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer shadow-xs"
+                        className="w-10 h-10 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer shadow-xs"
                       >
                         <ArrowLeft className="w-4 h-4" />
                       </button>
@@ -390,7 +399,7 @@ export function NewsSection({
                           setFeaturedIndex((prev) => (prev + 1) % featuredCandidates.length)
                         }
                         aria-label={isEn ? 'Next news' : 'ข่าวถัดไป'}
-                        className="w-10 h-10 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer shadow-xs"
+                        className="w-10 h-10 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer shadow-xs"
                       >
                         <ArrowRight className="w-4 h-4" />
                       </button>
@@ -720,6 +729,9 @@ export function NewsSection({
           )}
         </AnimatePresence>
       </ModalPortal>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-6">
+        <PageCustomBlocks pageKey="news" />
+      </div>
     </section>
   );
 }

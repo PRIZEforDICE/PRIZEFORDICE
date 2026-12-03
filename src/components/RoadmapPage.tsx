@@ -1,14 +1,36 @@
 import { motion } from 'motion/react';
 import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 
 interface RoadmapPageProps {
   onNavigate?: (path: string) => void;
 }
 
-export function RoadmapPage(_props: RoadmapPageProps) {
+export function RoadmapPage(props: RoadmapPageProps) {
+  const pageContent = usePageContent('roadmap', {
+    eyebrow: 'DICE ROADMAP',
+    heading: 'DICE Roadmap',
+    subtitle: '',
+  });
+  if (pageContent.isHidden) return null;
+
   return (
     <section className="pt-28 pb-16">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 space-y-6">
+        {(pageContent.heading !== 'DICE Roadmap' || pageContent.subtitle) && (
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold tracking-wider uppercase text-[#6D4AFF] dark:text-[#B9A7FF]">
+              {pageContent.eyebrow}
+            </p>
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#22212A] dark:text-[#F4F3F8]">
+              {pageContent.heading}
+            </h1>
+            {pageContent.subtitle && (
+              <p className="text-sm text-[#777584] dark:text-[#A19DB2]">{pageContent.subtitle}</p>
+            )}
+          </div>
+        )}
+
         <motion.div
           initial={{ opacity: 0, y: 12, scale: 0.99 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -23,6 +45,8 @@ export function RoadmapPage(_props: RoadmapPageProps) {
             className="w-full h-auto block object-contain"
           />
         </motion.div>
+
+        <PageCustomBlocks pageKey="roadmap" onNavigate={props.onNavigate} />
       </div>
     </section>
   );

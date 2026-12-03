@@ -4,9 +4,11 @@ import { FormEvent, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { SiteSettings } from '../types/cms';
 import { DiceMark, DicePrismStrip } from './DiceMark';
+import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 
 interface ContactPageProps {
   settings: SiteSettings;
+  onNavigate?: (path: string) => void;
 }
 
 const TOPIC_OPTIONS = [
@@ -17,7 +19,7 @@ const TOPIC_OPTIONS = [
   { value: 'อื่นๆ (โปรดระบุ)', th: 'อื่นๆ (โปรดระบุ)', en: 'Other (Please specify)' },
 ] as const;
 
-export function ContactPage({ settings }: ContactPageProps) {
+export function ContactPage({ settings, onNavigate }: ContactPageProps) {
   const { isEn } = useLanguage();
   const contact = settings.contactPage;
 
@@ -28,10 +30,17 @@ export function ContactPage({ settings }: ContactPageProps) {
   const [message, setMessage] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
-  const heading = isEn ? 'CONTACT' : contact?.heading || 'CONTACT';
-  const subtitle = isEn
-    ? 'Ask questions, report issues, or get in touch regarding website usage here.'
-    : contact?.subtitle || 'สอบถาม แจ้งปัญหา ติดต่อเรื่องการใช้งานเว็บไซต์ได้ที่นี่';
+  const pageContent = usePageContent('contact', {
+    eyebrow: 'PRIZE FOR DICE',
+    heading: isEn ? 'CONTACT' : contact?.heading || 'CONTACT',
+    subtitle: isEn
+      ? 'Ask questions, report issues, or get in touch regarding website usage here.'
+      : contact?.subtitle || 'สอบถาม แจ้งปัญหา ติดต่อเรื่องการใช้งานเว็บไซต์ได้ที่นี่',
+  });
+  if (pageContent.isHidden) return null;
+
+  const heading = pageContent.heading;
+  const subtitle = pageContent.subtitle;
   const contactEmail = settings.contactEmail || 'contact@prizefordice.com';
 
   const handleSubmit = (e: FormEvent) => {
@@ -57,7 +66,7 @@ export function ContactPage({ settings }: ContactPageProps) {
           <div className="flex items-center gap-3">
             <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-widest uppercase text-sky-600 dark:text-sky-400">
               <DiceMark className="w-4 h-4" pips={2} colorful />
-              <span>PRIZE FOR DICE</span>
+              <span>{pageContent.eyebrow}</span>
             </p>
             <DicePrismStrip size="xs" />
           </div>
@@ -120,18 +129,6 @@ export function ContactPage({ settings }: ContactPageProps) {
                     </a>
                   ))}
                 </div>
-              </div>
-
-              <div className="pt-2 border-t border-[#E6E3EF] dark:border-[#282438] text-[11px] text-[#777584] dark:text-[#A19DB2]">
-                <span>{isEn ? 'Portal Archive: ' : 'คลังเอกสาร/จดหมาย: '}</span>
-                <a
-                  href="https://correspondence.prizefordice.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hover:text-[#6D4AFF] dark:hover:text-[#B9A7FF] hover:underline transition-colors"
-                >
-                  correspondence.prizefordice.com
-                </a>
               </div>
             </div>
           </div>
@@ -256,6 +253,8 @@ export function ContactPage({ settings }: ContactPageProps) {
             </form>
           </div>
         </div>
+
+        <PageCustomBlocks pageKey="contact" onNavigate={onNavigate} />
       </div>
     </section>
   );

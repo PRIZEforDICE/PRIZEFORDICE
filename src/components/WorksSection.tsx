@@ -18,6 +18,7 @@ import { resolveAppAssetUrl } from '../utils/assetUrl';
 import { DiceMark } from './DiceMark';
 import { MediaPlate } from './MediaPlate';
 import { ModalPortal } from './ModalPortal';
+import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 import { SmartMedia } from './SmartMedia';
 
 const DICETUBE_LOGO_WHITE = '/assets/aistudio/DICETUBEWT-Photoroom_c644f3c9.png';
@@ -54,6 +55,13 @@ export function WorksSection({
     () => blocks.find((b) => b.slug === activeSlug),
     [blocks, activeSlug]
   );
+  const pageContent = usePageContent('works', {
+    eyebrow: 'WORKS & DISCOGRAPHY',
+    heading: isEn ? 'DICE Discography & Works' : 'ผลงานเพลงและอัลบั้มของ DICE',
+    subtitle: isEn
+      ? 'Browse All Song (all singles & OST tracks) and Album releases. Video archives have moved to DICETUBE.'
+      : 'รวมผลงานเพลงครบทุกซิงเกิลในหมวด All Song และอัลบั้มทั้งหมดในหมวด Album ส่วนคลังวิดีโอแยกไปที่หน้า DICETUBE',
+  });
 
   const filteredWorks = useMemo(() => {
     if (!activeSlug) {
@@ -68,13 +76,15 @@ export function WorksSection({
 
   const showCategoryHub = isFullPage && !activeSlug;
 
+  if (pageContent.isHidden) return null;
+
   return (
     <section
       id="works"
       className={
         isFullPage
           ? 'pt-28 pb-16'
-          : 'py-12 sm:py-16 border-t border-[#E6E3EF] dark:border-[#282438]'
+          : 'pfd-cv-section py-12 sm:py-16 border-t border-[#E6E3EF] dark:border-[#282438]'
       }
     >
       <motion.div
@@ -99,19 +109,15 @@ export function WorksSection({
             ) : (
               <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-fuchsia-600 dark:text-fuchsia-400">
                 <DiceMark className="w-4 h-4" pips={4} colorful />
-                <span>WORKS & DISCOGRAPHY</span>
+                <span>{pageContent.eyebrow}</span>
               </p>
             )}
 
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
-              {activeBlock ? activeBlock.label : isEn ? 'DICE Discography & Works' : 'ผลงานเพลงและอัลบั้มของ DICE'}
+              {activeBlock ? activeBlock.label : pageContent.heading}
             </h2>
             <p className="text-sm text-[#777584] dark:text-[#A19DB2]">
-              {activeBlock
-                ? activeBlock.description
-                : isEn
-                  ? 'Browse All Song (all singles & OST tracks) and Album releases. Video archives have moved to DICETUBE.'
-                  : 'รวมผลงานเพลงครบทุกซิงเกิลในหมวด All Song และอัลบั้มทั้งหมดในหมวด Album ส่วนคลังวิดีโอแยกไปที่หน้า DICETUBE'}
+              {activeBlock ? activeBlock.description : pageContent.subtitle}
             </p>
           </div>
 
@@ -122,7 +128,7 @@ export function WorksSection({
                 target="_blank"
                 rel="noreferrer"
                 aria-label="DICETUBE"
-                className="group inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[#DFD6FF]/90 dark:border-[#392E63] bg-white/90 dark:bg-[#1E1736]/90 backdrop-blur-md hover:border-[#6D4AFF] shadow-xs transition-all cursor-pointer"
+                className="group inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[#DFD6FF]/90 dark:border-[#392E63] bg-white/95 dark:bg-[#1E1736]/95 hover:border-[#6D4AFF] shadow-xs transition-all cursor-pointer"
               >
                 <span className="w-5 h-5 rounded-full bg-rose-500/15 text-rose-500 inline-flex items-center justify-center shrink-0">
                   <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
@@ -144,7 +150,7 @@ export function WorksSection({
               <button
                 type="button"
                 onClick={() => onNavigateWorks('/works')}
-                className="px-5 py-2.5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] transition-all cursor-pointer"
+                className="px-5 py-2.5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] transition-all cursor-pointer"
               >
                 {isEn ? 'All Song & Album →' : 'ดู All Song & Album →'}
               </button>
@@ -641,6 +647,9 @@ export function WorksSection({
           )}
         </AnimatePresence>
       </ModalPortal>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-6">
+        <PageCustomBlocks pageKey="works" onNavigate={onNavigateWorks} />
+      </div>
     </section>
   );
 }

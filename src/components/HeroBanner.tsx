@@ -174,7 +174,7 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
                       ? 'เล่นสไลด์อัตโนมัติ'
                       : 'หยุดสไลด์ชั่วคราว'
                 }
-                className="w-9 h-9 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer"
+                className="w-9 h-9 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer"
               >
                 {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
               </button>
@@ -182,7 +182,7 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
                 type="button"
                 onClick={handlePrev}
                 aria-label={isEn ? 'Previous banner' : 'แบนเนอร์ก่อนหน้า'}
-                className="w-9 h-9 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer"
+                className="w-9 h-9 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -205,7 +205,7 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
                 type="button"
                 onClick={handleNext}
                 aria-label={isEn ? 'Next banner' : 'แบนเนอร์ถัดไป'}
-                className="w-9 h-9 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer"
+                className="w-9 h-9 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>

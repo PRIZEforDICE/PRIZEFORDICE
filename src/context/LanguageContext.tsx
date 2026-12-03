@@ -1,12 +1,43 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
-export type Language = 'th' | 'en';
+export type Language = 'th' | 'en' | 'zh' | 'ja' | 'ko' | 'id' | 'vi' | 'ms';
+
+export interface LanguageOption {
+  code: Language;
+  label: string;
+  nativeLabel: string;
+  shortLabel: string;
+  locale: string;
+}
+
+export const LANGUAGE_OPTIONS: LanguageOption[] = [
+  { code: 'th', label: 'ภาษาไทย', nativeLabel: 'ภาษาไทย', shortLabel: 'TH', locale: 'th-TH' },
+  { code: 'en', label: 'English', nativeLabel: 'English', shortLabel: 'EN', locale: 'en-US' },
+  { code: 'zh', label: '中文', nativeLabel: '简体中文', shortLabel: 'ZH', locale: 'zh-CN' },
+  { code: 'ja', label: '日本語', nativeLabel: '日本語', shortLabel: 'JA', locale: 'ja-JP' },
+  { code: 'ko', label: '한국어', nativeLabel: '한국어', shortLabel: 'KO', locale: 'ko-KR' },
+  { code: 'id', label: 'Bahasa Indonesia', nativeLabel: 'Bahasa Indonesia', shortLabel: 'ID', locale: 'id-ID' },
+  { code: 'vi', label: 'Tiếng Việt', nativeLabel: 'Tiếng Việt', shortLabel: 'VI', locale: 'vi-VN' },
+  { code: 'ms', label: 'Bahasa Melayu', nativeLabel: 'Bahasa Melayu', shortLabel: 'MS', locale: 'ms-MY' },
+];
+
+const VALID_LANGS = new Set<Language>(LANGUAGE_OPTIONS.map((item) => item.code));
+
+export function isSupportedLanguage(value: unknown): value is Language {
+  return typeof value === 'string' && VALID_LANGS.has(value as Language);
+}
+
+export function getLanguageOption(lang: Language): LanguageOption {
+  return LANGUAGE_OPTIONS.find((item) => item.code === lang) ?? LANGUAGE_OPTIONS[0];
+}
 
 interface LanguageContextValue {
   lang: Language;
   setLang: (lang: Language) => void;
   toggleLang: () => void;
   isEn: boolean;
+  isTranslating: boolean;
+  setTranslating: (value: boolean) => void;
 }
 
 const STORAGE_KEY = 'pfd_lang';
@@ -17,11 +48,11 @@ function getInitialLanguage(): Language {
   try {
     const params = new URLSearchParams(window.location.search);
     const paramLang = params.get('lang');
-    if (paramLang === 'en' || paramLang === 'th') {
+    if (isSupportedLanguage(paramLang)) {
       return paramLang;
     }
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved === 'en' || saved === 'th') {
+    if (isSupportedLanguage(saved)) {
       return saved;
     }
   } catch {
@@ -32,6 +63,7 @@ function getInitialLanguage(): Language {
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Language>(getInitialLanguage);
+  const [isTranslating, setTranslating] = useState(false);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -43,7 +75,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   }, [lang]);
 
   const setLang = useCallback((nextLang: Language) => {
-    setLangState(nextLang);
+    setLangState(isSupportedLanguage(nextLang) ? nextLang : 'th');
   }, []);
 
   const toggleLang = useCallback(() => {
@@ -55,16 +87,14 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
       lang,
       setLang,
       toggleLang,
-      isEn: lang === 'en',
+      isEn: lang !== 'th',
+      isTranslating,
+      setTranslating,
     }),
-    [lang, setLang, toggleLang]
+    [lang, setLang, toggleLang, isTranslating]
   );
 
-  return (
-    <LanguageContext.Provider value={value}>
-      {children}
-    </LanguageContext.Provider>
-  );
+  return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
 }
 
 export function useLanguage(): LanguageContextValue {

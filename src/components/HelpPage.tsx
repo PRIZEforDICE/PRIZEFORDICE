@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { SiteSettings } from '../types/cms';
 import { DiceMark, DicePrismStrip } from './DiceMark';
+import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 
 interface HelpPageProps {
   settings: SiteSettings;
@@ -24,6 +25,14 @@ interface HelpPageProps {
 export function HelpPage({ settings, onNavigate }: HelpPageProps) {
   const { isEn } = useLanguage();
   const [openFaqId, setOpenFaqId] = useState<string | null>('faq-account');
+  const pageContent = usePageContent('help', {
+    eyebrow: 'PRIZE FOR DICE · HELP CENTER',
+    heading: isEn ? 'Help Center & Usage Guide' : 'ศูนย์ช่วยเหลือและคำแนะนำการใช้งาน',
+    subtitle: isEn
+      ? 'Find quick answers on signing in, connecting X & Google accounts, uploading to Gallery, using the color-coded DICE Schedule Calendar, or contacting our team.'
+      : 'รวมคำตอบและวิธีใช้งาน PRIZE FOR DICE ตั้งแต่การเข้าสู่ระบบ เชื่อมบัญชี X กับ Google การใช้งาน Gallery และปฏิทินตารางงาน รวมถึงช่องทางติดต่อทีมงาน',
+  });
+  if (pageContent.isHidden) return null;
 
   const faqs = [
     {
@@ -96,15 +105,13 @@ export function HelpPage({ settings, onNavigate }: HelpPageProps) {
           />
           <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-[#6D4AFF] dark:text-[#B9A7FF]">
             <DiceMark className="w-4 h-4" pips={5} colorful />
-            <span>PRIZE FOR DICE · HELP CENTER</span>
+            <span>{pageContent.eyebrow}</span>
           </p>
           <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
-            {isEn ? 'Help Center & Usage Guide' : 'ศูนย์ช่วยเหลือและคำแนะนำการใช้งาน'}
+            {pageContent.heading}
           </h1>
           <p className="text-sm sm:text-base text-[#6E6A7C] dark:text-[#A19DB2] max-w-2xl leading-relaxed">
-            {isEn
-              ? 'Find quick answers on signing in, connecting X & Google accounts, uploading to Gallery, using the color-coded DICE Schedule Calendar, or contacting our team.'
-              : 'รวมคำตอบและวิธีใช้งาน PRIZE FOR DICE ตั้งแต่การเข้าสู่ระบบ เชื่อมบัญชี X กับ Google การใช้งาน Gallery และปฏิทินตารางงาน รวมถึงช่องทางติดต่อทีมงาน'}
+            {pageContent.subtitle}
           </p>
 
           <div className="flex flex-wrap items-center gap-2.5 pt-2">
@@ -224,19 +231,9 @@ export function HelpPage({ settings, onNavigate }: HelpPageProps) {
               <span>{settings.contactEmail || 'contact@prizefordice.com'}</span>
             </a>
           </div>
-
-          <p className="pt-1 text-[11px] text-[#8E89A3] dark:text-[#8E88A8]">
-            {isEn ? 'Correspondence portal: ' : 'พอร์ทัลเอกสารและจดหมาย: '}
-            <a
-              href="https://correspondence.prizefordice.com"
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-[#6D4AFF] dark:hover:text-[#B9A7FF] hover:underline transition-colors"
-            >
-              correspondence.prizefordice.com
-            </a>
-          </p>
         </div>
+
+        <PageCustomBlocks pageKey="help" onNavigate={onNavigate} />
       </div>
     </section>
   );

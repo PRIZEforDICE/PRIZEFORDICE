@@ -1,4 +1,4 @@
-import { CSSProperties } from 'react';
+import { CSSProperties, useEffect, useRef } from 'react';
 import { resolveAppAssetUrl } from '../utils/assetUrl';
 
 export function isVideoMediaUrl(src?: string): boolean {
@@ -36,6 +36,57 @@ interface SmartMediaProps {
   onError?: () => void;
 }
 
+function SmartVideo({
+  src,
+  alt,
+  className,
+  style,
+  onError,
+}: {
+  src: string;
+  alt: string;
+  className: string;
+  style?: CSSProperties;
+  onError?: () => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (entry.isIntersecting) {
+          void el.play().catch(() => {});
+        } else if (!el.paused) {
+          el.pause();
+        }
+      },
+      { threshold: 0.08 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [src]);
+
+  return (
+    <video
+      ref={videoRef}
+      src={src}
+      aria-label={alt}
+      muted
+      autoPlay
+      loop
+      playsInline
+      preload="metadata"
+      onError={onError}
+      style={style}
+      className={className}
+    />
+  );
+}
+
 export function SmartMedia({
   src,
   alt,
@@ -51,14 +102,9 @@ export function SmartMedia({
 
   if (isVideoMediaUrl(resolvedSrc)) {
     return (
-      <video
+      <SmartVideo
         src={resolvedSrc}
-        aria-label={alt}
-        muted
-        autoPlay
-        loop
-        playsInline
-        preload="metadata"
+        alt={alt}
         onError={onError}
         style={style}
         className={className}

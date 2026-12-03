@@ -1,5 +1,3 @@
-import { motion } from 'motion/react';
-
 function WireframeDiceSvg({
   className = '',
   pips = 5,
@@ -166,12 +164,8 @@ export function DiceBackgroundDecor() {
         }}
       />
 
-      {/* Floating Colorful Isometric 3D Dice Motifs (GPU-only translate/rotate) */}
-      <motion.div
-        animate={{ y: [0, -14, 0], rotate: [0, 7, 0] }}
-        transition={{ duration: 11, repeat: Infinity, ease: 'easeInOut' }}
-        className="hidden sm:block absolute top-24 right-[4%] opacity-75 dark:opacity-65 will-change-transform transform-gpu"
-      >
+      {/* Floating Colorful Isometric 3D Dice Motifs (CSS GPU-only translate3d/rotate) */}
+      <div className="hidden sm:block absolute top-24 right-[4%] opacity-75 dark:opacity-65 pfd-bg-float-a will-change-transform">
         <WireframeDiceSvg
           className="w-32 h-32 lg:w-40 lg:h-40"
           pips={5}
@@ -179,26 +173,18 @@ export function DiceBackgroundDecor() {
           secondaryHex="#0EA5E9"
           tertiaryHex="#F43F5E"
         />
-      </motion.div>
+      </div>
 
-      <motion.div
-        animate={{ y: [0, 12, 0], rotate: [0, -6, 0] }}
-        transition={{ duration: 12, repeat: Infinity, ease: 'easeInOut' }}
-        className="hidden xl:block absolute top-[22%] left-[2.5%] opacity-70 dark:opacity-55 will-change-transform transform-gpu"
-      >
+      <div className="hidden xl:block absolute top-[22%] left-[2.5%] opacity-70 dark:opacity-55 pfd-bg-float-b will-change-transform">
         <PipConstellationSvg
           className="w-20 h-20"
           accentA="#D946EF"
           accentB="#0EA5E9"
           accentC="#F59E0B"
         />
-      </motion.div>
+      </div>
 
-      <motion.div
-        animate={{ y: [0, 16, 0], rotate: [0, -8, 0] }}
-        transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }}
-        className="hidden md:block absolute top-[48%] left-[2.5%] opacity-70 dark:opacity-60 will-change-transform transform-gpu"
-      >
+      <div className="hidden md:block absolute top-[48%] left-[2.5%] opacity-70 dark:opacity-60 pfd-bg-float-c will-change-transform">
         <WireframeDiceSvg
           className="w-28 h-28 lg:w-36 lg:h-36"
           pips={6}
@@ -206,13 +192,9 @@ export function DiceBackgroundDecor() {
           secondaryHex="#10B981"
           tertiaryHex="#6D4AFF"
         />
-      </motion.div>
+      </div>
 
-      <motion.div
-        animate={{ y: [0, -12, 0], rotate: [0, 6, 0] }}
-        transition={{ duration: 13, repeat: Infinity, ease: 'easeInOut' }}
-        className="hidden lg:block absolute bottom-[12%] right-[6%] opacity-70 dark:opacity-60 will-change-transform transform-gpu"
-      >
+      <div className="hidden lg:block absolute bottom-[12%] right-[6%] opacity-70 dark:opacity-60 pfd-bg-float-d will-change-transform">
         <WireframeDiceSvg
           className="w-28 h-28 lg:w-32 lg:h-32"
           pips={3}
@@ -220,20 +202,16 @@ export function DiceBackgroundDecor() {
           secondaryHex="#F59E0B"
           tertiaryHex="#D946EF"
         />
-      </motion.div>
+      </div>
 
-      <motion.div
-        animate={{ y: [0, -10, 0], rotate: [0, 5, 0] }}
-        transition={{ duration: 15, repeat: Infinity, ease: 'easeInOut' }}
-        className="hidden xl:block absolute bottom-[28%] right-[2.5%] opacity-60 dark:opacity-50 will-change-transform transform-gpu"
-      >
+      <div className="hidden xl:block absolute bottom-[28%] right-[2.5%] opacity-60 dark:opacity-50 pfd-bg-float-e will-change-transform">
         <PipConstellationSvg
           className="w-16 h-16"
           accentA="#10B981"
           accentB="#6D4AFF"
           accentC="#0EA5E9"
         />
-      </motion.div>
+      </div>
     </div>
   );
 }

@@ -404,3 +404,74 @@ body {
   animation: sparkleTwinkle 1.1s ease-in-out infinite;
 }
 
+/* Lightweight GPU-only ambient float loops for background dice motifs */
+@keyframes pfdBgFloatA {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(4px, -14px, 0) rotate(7deg);
+  }
+}
+
+@keyframes pfdBgFloatB {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-5px, 12px, 0) rotate(-6deg);
+  }
+}
+
+@keyframes pfdBgFloatC {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(6px, 15px, 0) rotate(-8deg);
+  }
+}
+
+@keyframes pfdBgFloatD {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-6px, -12px, 0) rotate(6deg);
+  }
+}
+
+@keyframes pfdBgFloatE {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(4px, -10px, 0) rotate(5deg);
+  }
+}
+
+.pfd-bg-float-a {
+  animation: pfdBgFloatA 11s ease-in-out infinite;
+}
+
+.pfd-bg-float-b {
+  animation: pfdBgFloatB 12s ease-in-out infinite;
+}
+
+.pfd-bg-float-c {
+  animation: pfdBgFloatC 14s ease-in-out infinite;
+}
+
+.pfd-bg-float-d {
+  animation: pfdBgFloatD 13s ease-in-out infinite;
+}
+
+.pfd-bg-float-e {
+  animation: pfdBgFloatE 15s ease-in-out infinite;
+}
+
+.pfd-cv-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 560px;
+}
+

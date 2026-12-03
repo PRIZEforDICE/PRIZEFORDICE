@@ -204,6 +204,8 @@ export interface ArtistMember {
   education?: string;
   xHandle?: string;
   igHandle?: string;
+  tiktokHandle?: string;
+  birthDateIso?: string;
   dataAsOf?: string;
   biography?: string;
   signatureNumber: number;
@@ -353,6 +355,45 @@ export interface ContactChannelItem {
   href?: string;
 }
 
+export type EditablePageKey =
+  | 'today-update'
+  | 'dice-roll'
+  | 'schedule'
+  | 'news'
+  | 'works'
+  | 'dice'
+  | 'information'
+  | 'prize-guide'
+  | 'gallery'
+  | 'social-update'
+  | 'extension'
+  | 'about'
+  | 'contact'
+  | 'help'
+  | 'roadmap';
+
+export interface PageOverrideConfig {
+  eyebrow?: string;
+  heading?: string;
+  subtitle?: string;
+  description?: string;
+  isHidden?: boolean;
+}
+
+export interface CustomPageBlock {
+  id: string;
+  pageKey: EditablePageKey;
+  title: string;
+  body: string;
+  badge?: string;
+  image?: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  accent?: 'purple' | 'blue' | 'rose' | 'emerald' | 'amber';
+  order: number;
+  isVisible: boolean;
+}
+
 export interface SiteSettings {
   websiteName: string;
   websiteLogo: string;
@@ -382,6 +423,8 @@ export interface SiteSettings {
   preLaunchEnabled?: boolean;
   countdownTargetIso?: string;
   countdownDashMode?: boolean;
+  pageOverrides?: Record<string, PageOverrideConfig>;
+  customBlocks?: CustomPageBlock[];
 }
 
 export type ExtensionSlug =
@@ -459,6 +502,32 @@ export interface PrizeGuideBannerItem {
   isVisible: boolean;
 }
 
+export interface PrizeGuideDirectoryLink {
+  id: string;
+  label: string;
+  handle: string;
+  url: string;
+  platform?: string;
+}
+
+export interface PrizeGuideEmailEntry {
+  id: string;
+  department: string;
+  email: string;
+  note?: string;
+}
+
+export interface PrizeGuideDirectoryConfig {
+  showDirectory?: boolean;
+  membersHeading?: string;
+  channelsHeading?: string;
+  sonrayHeading?: string;
+  groupSocials?: PrizeGuideDirectoryLink[];
+  youtubeChannels: PrizeGuideDirectoryLink[];
+  streamingPlatforms: PrizeGuideDirectoryLink[];
+  sonrayEmails: PrizeGuideEmailEntry[];
+}
+
 export interface PrizeGuideConfig {
   heroBannerImage: string;
   heroBannerAlt: string;
@@ -467,4 +536,40 @@ export interface PrizeGuideConfig {
   documentaryButtonLabel: string;
   documentaryUrl: string;
   documentaryMembersImage: string;
+  directory?: PrizeGuideDirectoryConfig;
+}
+
+export type SocialEntityKey =
+  | 'DICE'
+  | 'DICERED'
+  | 'DICEBLUE'
+  | 'MIN'
+  | 'ALEX'
+  | 'JAY'
+  | 'APO'
+  | 'JISANG'
+  | 'OBO'
+  | 'CHEESE'
+  | 'MADDOC'
+  | 'OTTO'
+  | 'FRAME';
+
+export type SocialPlatform = 'X' | 'TikTok' | 'Instagram';
+
+export interface SocialPostItem {
+  id: string;
+  entity: SocialEntityKey;
+  platform: SocialPlatform;
+  handle: string;
+  authorHandle?: string;
+  authorName: string;
+  content: string;
+  mediaUrl?: string;
+  mediaKind?: 'image' | 'video';
+  postUrl: string;
+  postedAt: string;
+  publishedAt?: string;
+  syncedAt?: number;
+  createdAtMs?: number;
+  source?: 'live-sync' | 'admin';
 }

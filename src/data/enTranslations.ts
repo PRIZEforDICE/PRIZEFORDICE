@@ -30,6 +30,7 @@ const NAV_LABELS_EN: Record<string, string> = {
   'nav-news': 'News',
   'nav-schedule': 'Schedule',
   'nav-prize-guide': "P'PRIZE Guide",
+  'nav-social-update': 'DICE Social Update',
   'nav-works': 'Works',
   'nav-dice': 'DICE',
   'nav-gallery': 'Gallery',
@@ -45,13 +46,13 @@ const MEGA_COLUMN_EN: Record<string, { heading: string; links: Record<string, st
       'mm-all-news': 'News',
       'mm-all-schedule': 'Schedule',
       'mm-all-prize-guide': "P'PRIZE Guide",
+      'mm-all-social-update': 'DICE Social Update',
       'mm-all-works': 'Works',
       'mm-all-dicetube': 'DICETUBE',
       'mm-all-dice': 'DICE',
       'mm-all-roadmap': 'ROADMAP',
       'mm-all-about': 'About',
       'mm-all-contact': 'Contact',
-      'mm-all-correspondence': 'CORRESPONDENCE',
     },
   },
   'col-works': {
@@ -632,32 +633,7 @@ const ALBUMS_EN: Record<string, { title: string; date: string }> = {
   'alb-video': { title: 'Video', date: '2026' },
 };
 
-const GALLERY_ITEMS_EN: Record<string, { caption: string; date: string }> = {
-  'gal-1': {
-    caption: 'Backstage acoustic rehearsal moments before the special stage show.',
-    date: 'Nov 19, 2026',
-  },
-  'gal-2': {
-    caption: 'A radiant purple ocean from PRIZE lighting up the entire concert hall.',
-    date: 'Nov 21, 2026',
-  },
-  'gal-3': {
-    caption: 'Sleek charcoal and plum-purple editorial look for the annual style awards.',
-    date: 'Nov 25, 2026',
-  },
-  'gal-4': {
-    caption: 'Center stage spotlight bathed in DICE’s signature purple lighting.',
-    date: 'Nov 21, 2026',
-  },
-  'gal-5': {
-    caption: 'Twilight rooftop music video production still overlooking the city skyline.',
-    date: 'Nov 8, 2026',
-  },
-  'gal-6': {
-    caption: 'Translucent violet vinyl collector edition and physical album packaging detail.',
-    date: 'Nov 2, 2026',
-  },
-};
+const GALLERY_ITEMS_EN: Record<string, { caption: string; date: string }> = {};
 
 export function localizeGallery(
   gallery: { albums: GalleryAlbum[]; items: GalleryItem[] },

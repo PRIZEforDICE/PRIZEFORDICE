@@ -6,8 +6,31 @@ import { existsSync } from 'fs';
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { promisify } from 'util';
+import zlib from 'zlib';
 import { GoogleGenAI, Type } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
+
+const gzipAsync = promisify(zlib.gzip);
+
+async function sendCompressedJson(req: Request, res: Response, payload: unknown): Promise<void> {
+  const json = JSON.stringify(payload);
+  res.setHeader('Vary', 'Accept-Encoding');
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (json.length > 1024 && /\bgzip\b/i.test(acceptEncoding)) {
+    try {
+      const gz = await gzipAsync(Buffer.from(json, 'utf8'), { level: 6 });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.send(gz);
+      return;
+    } catch {
+      // Fallback to plain JSON
+    }
+  }
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.send(json);
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -154,47 +177,49 @@ function createServerSupabaseClient(options?: { accessToken?: string; forceAnon?
   }
 }
 
-async function requireAdminRole(
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
+async function verifyAdminBearerToken(
+  token: string
+): Promise<
+  | { ok: true; user: VerifiedAdminUser }
+  | {
+      ok: false;
+      status: number;
+      body: Record<string, unknown>;
+    }
+> {
   const config = getSupabaseConfig();
   if (!config.hasServerConfig) {
-    res.status(503).json({
-      error: 'SUPABASE_NOT_CONFIGURED',
-      message: 'Supabase server configuration is missing.',
-    });
-    return;
+    return {
+      ok: false,
+      status: 503,
+      body: {
+        error: 'SUPABASE_NOT_CONFIGURED',
+        message: 'Supabase server configuration is missing.',
+      },
+    };
   }
-
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({
-      error: 'UNAUTHORIZED',
-      message: 'Authentication token is required.',
-    });
-    return;
-  }
-
-  const token = authHeader.slice('Bearer '.length).trim();
   if (!token) {
-    res.status(401).json({
-      error: 'UNAUTHORIZED',
-      message: 'Authentication token is empty.',
-    });
-    return;
+    return {
+      ok: false,
+      status: 401,
+      body: {
+        error: 'UNAUTHORIZED',
+        message: 'Authentication token is empty.',
+      },
+    };
   }
 
   try {
-    // Verify JWT with Supabase Auth
     const supabase = createServerSupabaseClient({ accessToken: token });
     if (!supabase) {
-      res.status(503).json({
-        error: 'SUPABASE_NOT_CONFIGURED',
-        message: 'Supabase client could not be initialized.',
-      });
-      return;
+      return {
+        ok: false,
+        status: 503,
+        body: {
+          error: 'SUPABASE_NOT_CONFIGURED',
+          message: 'Supabase client could not be initialized.',
+        },
+      };
     }
 
     const {
@@ -203,22 +228,22 @@ async function requireAdminRole(
     } = await supabase.auth.getUser(token);
 
     if (authError || !user) {
-      res.status(401).json({
-        error: 'INVALID_SESSION',
-        message: 'Session is invalid or expired. Please sign in again.',
-      });
-      return;
+      return {
+        ok: false,
+        status: 401,
+        body: {
+          error: 'INVALID_SESSION',
+          message: 'Session is invalid or expired. Please sign in again.',
+        },
+      };
     }
 
-    // Verify role from authoritative profiles table in Supabase (tolerant of minimal schemas)
     let { data: profile, error: profileError } = await supabase
       .from('profiles')
       .select('*')
       .eq('id', user.id)
       .maybeSingle();
 
-    // If privileged service-role lookup failed or returned null and we have an anon key,
-    // also try reading the user's own profile row using their authenticated JWT (in case RLS allows `auth.uid() = id`).
     if ((!profile || profileError) && config.usesServiceRole && config.anonKey) {
       const userScopedClient = createServerSupabaseClient({
         accessToken: token,
@@ -241,17 +266,20 @@ async function requireAdminRole(
       profileError && (profileError.code === 'PGRST205' || profileError.code === '42P01');
 
     if (profileError && !isMissingProfilesTable) {
-      res.status(403).json({
-        error: 'FORBIDDEN_ROLE',
-        reason: 'PROFILE_QUERY_ERROR',
-        diagnosticCode: profileError.code || null,
-        diagnosticDetail: profileError.message || null,
-        serviceKeyKind: config.serviceKeyKind,
-        userId: user.id,
-        role: 'Unknown',
-        message: `ไม่สามารถอ่านตาราง profiles จาก Supabase ได้ (${profileError.code || 'ERROR'}: ${profileError.message})`,
-      });
-      return;
+      return {
+        ok: false,
+        status: 403,
+        body: {
+          error: 'FORBIDDEN_ROLE',
+          reason: 'PROFILE_QUERY_ERROR',
+          diagnosticCode: profileError.code || null,
+          diagnosticDetail: profileError.message || null,
+          serviceKeyKind: config.serviceKeyKind,
+          userId: user.id,
+          role: 'Unknown',
+          message: `ไม่สามารถอ่านตาราง profiles จาก Supabase ได้ (${profileError.code || 'ERROR'}: ${profileError.message})`,
+        },
+      };
     }
 
     const rawProfileRole = typeof profile?.role === 'string' ? profile.role.trim() : undefined;
@@ -270,38 +298,71 @@ async function requireAdminRole(
               : 'PROFILE_NOT_FOUND_OR_RLS'
           : 'INSUFFICIENT_ROLE';
 
-      res.status(403).json({
-        error: 'FORBIDDEN_ROLE',
-        reason,
-        serviceKeyKind: config.serviceKeyKind,
-        userId: user.id,
-        role: rawProfileRole || rawAppRole || 'Member',
-        message: !profile
-          ? 'ไม่พบแถวข้อมูลสำหรับ User UID นี้ในตาราง profiles (หรือติดสิทธิ์ RLS)'
-          : 'Access denied. Only Admin or Super Admin accounts may access /admin.',
-      });
-      return;
+      return {
+        ok: false,
+        status: 403,
+        body: {
+          error: 'FORBIDDEN_ROLE',
+          reason,
+          serviceKeyKind: config.serviceKeyKind,
+          userId: user.id,
+          role: rawProfileRole || rawAppRole || 'Member',
+          message: !profile
+            ? 'ไม่พบแถวข้อมูลสำหรับ User UID นี้ในตาราง profiles (หรือติดสิทธิ์ RLS)'
+            : 'Access denied. Only Admin or Super Admin accounts may access /admin.',
+        },
+      };
     }
 
-    req.adminUser = {
-      id: user.id,
-      email: user.email || '',
-      role: resolvedRole,
-      displayName:
-        (typeof profile?.display_name === 'string' && profile.display_name) ||
-        (typeof profile?.username === 'string' && profile.username) ||
-        user.email ||
-        'Admin User',
-      avatarUrl: typeof profile?.avatar_url === 'string' ? profile.avatar_url : null,
+    return {
+      ok: true,
+      user: {
+        id: user.id,
+        email: user.email || '',
+        role: resolvedRole,
+        displayName:
+          (typeof profile?.display_name === 'string' && profile.display_name) ||
+          (typeof profile?.username === 'string' && profile.username) ||
+          user.email ||
+          'Admin User',
+        avatarUrl: typeof profile?.avatar_url === 'string' ? profile.avatar_url : null,
+      },
     };
-
-    next();
   } catch {
-    res.status(500).json({
-      error: 'VERIFICATION_ERROR',
-      message: 'An unexpected error occurred while verifying admin access.',
-    });
+    return {
+      ok: false,
+      status: 500,
+      body: {
+        error: 'VERIFICATION_ERROR',
+        message: 'An unexpected error occurred while verifying admin access.',
+      },
+    };
   }
+}
+
+async function requireAdminRole(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({
+      error: 'UNAUTHORIZED',
+      message: 'Authentication token is required.',
+    });
+    return;
+  }
+
+  const token = authHeader.slice('Bearer '.length).trim();
+  const result = await verifyAdminBearerToken(token);
+  if (!result.ok) {
+    res.status(result.status).json(result.body);
+    return;
+  }
+
+  req.adminUser = result.user;
+  next();
 }
 
 const ALLOWED_UPLOAD_MIME_EXT: Record<string, string> = {
@@ -590,6 +651,31 @@ const SYSTEM_CLOUD_BUCKET = 'pfd-system';
 const CLOUD_CACHE_TTL_MS = 1000;
 let systemBucketReady = false;
 const cloudJsonCache = new Map<string, { data: unknown; fetchedAt: number }>();
+const fileWriteQueues = new Map<string, Promise<unknown>>();
+const cmsSseClients = new Set<Response>();
+const socialSseClients = new Set<Response>();
+
+function broadcastCmsEvent(eventName: string, payload: unknown) {
+  const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const client of cmsSseClients) {
+    try {
+      client.write(frame);
+    } catch {
+      cmsSseClients.delete(client);
+    }
+  }
+}
+
+function broadcastSocialEvent(eventName: string, payload: unknown) {
+  const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const client of socialSseClients) {
+    try {
+      client.write(frame);
+    } catch {
+      socialSseClients.delete(client);
+    }
+  }
+}
 
 const DEFAULT_WEBSITE_SOCIAL_LINKS = [
   { label: 'TikTok', handle: 'PRIZEFORDICE', url: 'https://www.tiktok.com/@PRIZEFORDICE' },
@@ -600,6 +686,7 @@ const DEFAULT_WEBSITE_SOCIAL_LINKS = [
 
 const LEGACY_SQUARE_WEBSITE_LOGO = '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png';
 const DEFAULT_HORIZONTAL_WEBSITE_LOGO = '/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png';
+const LEGACY_SAMPLE_GALLERY_IDS = new Set(['gal-1', 'gal-2', 'gal-3', 'gal-4', 'gal-5', 'gal-6']);
 
 function migrateLegacyCmsState(state: Record<string, unknown>): Record<string, unknown> {
   let nextState = state;
@@ -647,6 +734,23 @@ function migrateLegacyCmsState(state: Record<string, unknown>): Record<string, u
     }
   }
 
+  if (Array.isArray(nextState.galleryItems)) {
+    const stripped = (nextState.galleryItems as Array<Record<string, unknown>>).filter(
+      (item) => item && !LEGACY_SAMPLE_GALLERY_IDS.has(String(item.id || ''))
+    );
+    if (stripped.length !== nextState.galleryItems.length) {
+      nextState = { ...nextState, galleryItems: stripped };
+    }
+  }
+
+  if (nextState.prizeGuide && typeof nextState.prizeGuide === 'object' && !Array.isArray(nextState.prizeGuide)) {
+    const pg = { ...(nextState.prizeGuide as Record<string, unknown>) };
+    if (pg.documentaryButtonLabel === 'สารคดีน้องไดซ์') {
+      pg.documentaryButtonLabel = 'DOCUMENTARY OF DICE';
+      nextState = { ...nextState, prizeGuide: pg };
+    }
+  }
+
   if (Array.isArray(nextState.menus)) {
     const filteredMenus = (nextState.menus as Array<Record<string, unknown>>).filter(
       (m) =>
@@ -665,6 +769,19 @@ function migrateLegacyCmsState(state: Record<string, unknown>): Record<string, u
         label: 'คู่มือพี่ไพรซ์',
         href: '/prize-guide',
         order: 4,
+        isVisible: true,
+        hasMegaMenu: false,
+      });
+    }
+    const hasSocialUpdate = filteredMenus.some(
+      (m) => m.id === 'nav-social-update' || m.href === '/social-update'
+    );
+    if (!hasSocialUpdate) {
+      filteredMenus.push({
+        id: 'nav-social-update',
+        label: 'DICE Social Update',
+        href: '/social-update',
+        order: 7,
         isVisible: true,
         hasMegaMenu: false,
       });
@@ -761,31 +878,89 @@ async function writeLocalJsonOnly(filePath: string, data: unknown): Promise<void
   await fs.rename(tmpPath, filePath);
 }
 
-async function writeJsonAtomic(filePath: string, data: unknown): Promise<boolean> {
-  const cloudKey = path.basename(filePath);
-  await writeLocalJsonOnly(filePath, data);
-  cloudJsonCache.set(cloudKey, { data, fetchedAt: Date.now() });
-
-  const sbConfig = getSupabaseConfig();
-  if (sbConfig.hasServerConfig && sbConfig.usesServiceRole) {
-    const sb = createServerSupabaseClient();
-    if (sb) {
-      try {
-        await ensureSystemCloudBucket(sb);
-        const buf = Buffer.from(JSON.stringify(data, null, 2), 'utf8');
-        const res = await sb.storage
-          .from(SYSTEM_CLOUD_BUCKET)
-          .upload(cloudKey, buf, { contentType: 'application/json', upsert: true });
-        if (!res.error) return true;
-        console.warn(`Supabase cloud sync error (${cloudKey}):`, res.error.message);
-        return false;
-      } catch (err) {
-        console.warn(`Supabase cloud sync exception (${cloudKey}):`, err instanceof Error ? err.message : err);
-        return false;
-      }
-    }
+async function relayCmsStateToPeer(state: unknown): Promise<void> {
+  const remoteBase = (process.env.REMOTE_CMS_SYNC_URL || '').trim().replace(/\/+$/, '');
+  const secret = (process.env.CMS_SYNC_SECRET || '').trim();
+  if (!remoteBase || !secret) return;
+  try {
+    const parsed = new URL(remoteBase);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return;
+    await fetch(`${parsed.origin}/api/cms/relay`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-PFD-Sync-Secret': secret,
+        'X-PFD-Relay-Hop': '1',
+      },
+      body: JSON.stringify(state),
+      signal: AbortSignal.timeout(6000),
+    });
+  } catch {
+    // Best-effort peer sync; Supabase & local JSON stay authoritative
   }
-  return true;
+}
+
+async function writeJsonAtomic(
+  filePath: string,
+  data: unknown,
+  options?: { skipRelay?: boolean }
+): Promise<boolean> {
+  const previousTask = fileWriteQueues.get(filePath) ?? Promise.resolve();
+  const nextTask = previousTask
+    .catch(() => {})
+    .then(async (): Promise<boolean> => {
+      const cloudKey = path.basename(filePath);
+      await writeLocalJsonOnly(filePath, data);
+      cloudJsonCache.set(cloudKey, { data, fetchedAt: Date.now() });
+
+      let cloudOk = true;
+      const sbConfig = getSupabaseConfig();
+      if (sbConfig.hasServerConfig && sbConfig.usesServiceRole) {
+        const sb = createServerSupabaseClient();
+        if (sb) {
+          try {
+            await ensureSystemCloudBucket(sb);
+            const buf = Buffer.from(JSON.stringify(data, null, 2), 'utf8');
+            const res = await sb.storage
+              .from(SYSTEM_CLOUD_BUCKET)
+              .upload(cloudKey, buf, { contentType: 'application/json', upsert: true });
+            if (res.error) {
+              console.warn(`Supabase cloud sync error (${cloudKey}):`, res.error.message);
+              cloudOk = false;
+            }
+          } catch (err) {
+            console.warn(
+              `Supabase cloud sync exception (${cloudKey}):`,
+              err instanceof Error ? err.message : err
+            );
+            cloudOk = false;
+          }
+        }
+      }
+
+      if (cloudKey === 'cms-state.json') {
+        const obj =
+          data && typeof data === 'object' && !Array.isArray(data)
+            ? (data as Record<string, unknown>)
+            : {};
+        broadcastCmsEvent('cms_updated', {
+          _updatedAt: obj._updatedAt ?? Date.now(),
+          _meta: obj._meta ?? {},
+        });
+        if (!options?.skipRelay) {
+          void relayCmsStateToPeer(data);
+        }
+      } else if (cloudKey === 'social-feed.json') {
+        broadcastSocialEvent('social_sync', {
+          posts: Array.isArray(data) ? data : [],
+        });
+      }
+
+      return cloudOk;
+    });
+
+  fileWriteQueues.set(filePath, nextTask);
+  return nextTask;
 }
 
 async function readFanMembersFile(
@@ -1172,7 +1347,134 @@ const ALLOWED_CMS_KEYS = new Set([
   'siteSettings',
   'homepageSections',
   'prizeGuide',
+  'pageOverrides',
+  'customBlocks',
 ]);
+
+const SUPPORTED_TRANSLATE_LANGS = new Map<string, string>([
+  ['th', 'Thai'],
+  ['en', 'English'],
+  ['zh', 'Simplified Chinese'],
+  ['ja', 'Japanese'],
+  ['ko', 'Korean'],
+  ['id', 'Indonesian'],
+  ['vi', 'Vietnamese'],
+  ['ms', 'Malay'],
+]);
+
+const SOCIAL_FEED_ENTITIES: ReadonlySet<string> = new Set([
+  'DICE',
+  'DICERED',
+  'DICEBLUE',
+  'MIN',
+  'ALEX',
+  'JAY',
+  'APO',
+  'JISANG',
+  'OBO',
+  'CHEESE',
+  'MADDOC',
+  'OTTO',
+  'FRAME',
+]);
+
+const SOCIAL_FEED_PLATFORMS: ReadonlySet<string> = new Set(['X', 'TikTok', 'Instagram']);
+
+const SOCIAL_OFFICIAL_ACCOUNTS: Record<
+  string,
+  { xHandle: string; tiktokHandle: string; igHandle: string }
+> = {
+  DICE: { xHandle: 'DICE_SONRAY', tiktokHandle: 'dice.sonray', igHandle: 'dice.sonray' },
+  DICERED: { xHandle: 'DICE_SONRAY', tiktokHandle: 'dice.sonray', igHandle: 'dice.sonray' },
+  DICEBLUE: { xHandle: 'DICE_SONRAY', tiktokHandle: 'dice.sonray', igHandle: 'dice.sonray' },
+  MIN: { xHandle: 'Min_dice_sonray', tiktokHandle: 'min.dice.sonray', igHandle: 'min.dice.sonray' },
+  ALEX: { xHandle: 'Alex_dice_sonray', tiktokHandle: 'alex.dice.sonray', igHandle: 'alex.dice.sonray' },
+  JAY: { xHandle: 'Jay_dice_sonray', tiktokHandle: 'jay.dice.sonray', igHandle: 'jay.dice.sonray' },
+  APO: { xHandle: 'Apo_dice_sonray', tiktokHandle: 'apo.dice.sonray', igHandle: 'apo.dice.sonray' },
+  JISANG: { xHandle: 'Jisang_dicesonr', tiktokHandle: 'jisang.dice.sonray', igHandle: 'jisang.dice.sonray' },
+  OBO: { xHandle: 'Obo_dice_sonray', tiktokHandle: 'obo.dice.sonray', igHandle: 'obo.dice.sonray' },
+  CHEESE: { xHandle: 'Cheese_dice', tiktokHandle: 'cheese.dice.sonray', igHandle: 'cheese.dice.sonray' },
+  MADDOC: { xHandle: 'Maddoc_dice', tiktokHandle: 'maddoc.dice.sonray', igHandle: 'maddoc.dice.sonray' },
+  OTTO: { xHandle: 'Otto_dicesonray', tiktokHandle: 'otto.dice.sonray', igHandle: 'otto.dice.sonray' },
+  FRAME: { xHandle: 'Frame_dicesonr', tiktokHandle: 'frame.dice.sonray', igHandle: 'frame.dice.sonray' },
+};
+
+function sanitizeSocialUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().slice(0, 500);
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/uploads/') && !trimmed.includes('..')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString();
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+function decodeXmlEntities(input: string): string {
+  return input
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function fetchOfficialXRssFeed(xHandle: string, entity: string): Promise<Array<Record<string, unknown>>> {
+  if (!/^[A-Za-z0-9_]{1,30}$/.test(xHandle)) return [];
+  const candidateFeeds = [
+    `https://nitter.net/${xHandle}/rss`,
+    `https://nitter.poast.org/${xHandle}/rss`,
+  ];
+  for (const feedUrl of candidateFeeds) {
+    try {
+      const resp = await fetch(feedUrl, {
+        headers: { 'User-Agent': 'PRIZEFORDICE/1.0 (+https://prizefordice.com)' },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!resp.ok) continue;
+      const xml = await resp.text();
+      if (!xml.includes('<item>')) continue;
+      const itemBlocks = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
+      const extracted: Array<Record<string, unknown>> = [];
+      for (const block of itemBlocks.slice(0, 5)) {
+        const titleRaw = block.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '';
+        const linkRaw = block.match(/<link>([\s\S]*?)<\/link>/)?.[1] || '';
+        const pubDateRaw = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || '';
+        const text = decodeXmlEntities(titleRaw).slice(0, 800);
+        if (!text) continue;
+        const postUrl = sanitizeSocialUrl(linkRaw.replace(/nitter\.[^/]+/i, 'x.com'));
+        const postedMs = Date.parse(pubDateRaw);
+        const hashId = crypto
+          .createHash('sha1')
+          .update(`X:${entity}:${postUrl || text.slice(0, 80)}`)
+          .digest('hex')
+          .slice(0, 14);
+        extracted.push({
+          id: `soc-rss-${hashId}`,
+          entity,
+          platform: 'X',
+          handle: `@${xHandle}`,
+          authorName: entity,
+          content: text,
+          postUrl: postUrl || `https://x.com/${xHandle}`,
+          postedAt: Number.isFinite(postedMs) ? new Date(postedMs).toISOString() : new Date().toISOString(),
+          syncedAt: Date.now(),
+        });
+      }
+      if (extracted.length > 0) return extracted;
+    } catch {
+      // Upstream mirror may rate-limit or block; try next mirror gracefully
+    }
+  }
+  return [];
+}
 
 async function readCmsStateFile(
   filePath: string,
@@ -1244,6 +1546,8 @@ async function startServer() {
   const fanGalleryBackupFile = path.resolve(dataDir, 'fan-gallery-backup.json');
   const fanMembersFile = path.resolve(dataDir, 'fan-members.json');
   const moderationFile = path.resolve(dataDir, 'fan-moderation.json');
+  const translationCacheFile = path.resolve(dataDir, 'translation-cache.json');
+  const socialFeedFile = path.resolve(dataDir, 'social-feed.json');
   await fs.mkdir(uploadsDir, { recursive: true });
   await fs.mkdir(fanUploadsDir, { recursive: true });
   await fs.mkdir(dataDir, { recursive: true });
@@ -1287,8 +1591,24 @@ async function startServer() {
   };
 
   app.use(express.json({ limit: '15mb' }));
-  app.use('/uploads', express.static(uploadsDir));
-  app.use('/uploads', express.static(dataUploadsDir));
+  app.use(
+    '/uploads',
+    express.static(uploadsDir, {
+      maxAge: '1d',
+      setHeaders: (res) => {
+        res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+      },
+    })
+  );
+  app.use(
+    '/uploads',
+    express.static(dataUploadsDir, {
+      maxAge: '1d',
+      setHeaders: (res) => {
+        res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+      },
+    })
+  );
   // Fallback lookup if file was persisted in Supabase Storage or matches an existing aistudio asset
   app.use('/uploads', async (req: Request, res: Response, next: NextFunction) => {
     const rel = req.path.replace(/^\/+/, '').replace(/\\/g, '/');
@@ -1338,6 +1658,124 @@ async function startServer() {
     next();
   });
 
+  // Server health check for Render / Hostinger uptime monitors
+  app.get('/api/health', (_req: Request, res: Response) => {
+    const sbConfig = getSupabaseConfig();
+    res.json({
+      ok: true,
+      timestamp: Date.now(),
+      uptimeSec: Math.round(process.uptime()),
+      cloudSyncConfigured: sbConfig.hasServerConfig && sbConfig.usesServiceRole,
+      relayConfigured: Boolean(
+        (process.env.REMOTE_CMS_SYNC_URL || '').trim() && (process.env.CMS_SYNC_SECRET || '').trim()
+      ),
+    });
+  });
+
+  // Public lightweight CMS version check
+  app.get('/api/cms/version', async (_req: Request, res: Response) => {
+    const state = await readCmsStateFile(cmsStateFile);
+    res.json({
+      ok: true,
+      _updatedAt: state._updatedAt ?? 0,
+      _meta: state._meta ?? {},
+    });
+  });
+
+  // Real-time Server-Sent Events stream for instant multi-tab / multi-device CMS propagation
+  app.get('/api/cms/stream', (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    cmsSseClients.add(res);
+    res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, at: Date.now() })}\n\n`);
+
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(heartbeat);
+        cmsSseClients.delete(res);
+      }
+    }, 25_000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      cmsSseClients.delete(res);
+    });
+  });
+
+  // Bidirectional Cross-Platform Sync Relay endpoint (Google AI Studio <-> Render <-> Hostinger)
+  app.post('/api/cms/relay', async (req: Request, res: Response) => {
+    try {
+      const configuredSecret = (process.env.CMS_SYNC_SECRET || '').trim();
+      if (!configuredSecret) {
+        res.status(503).json({ error: 'RELAY_NOT_CONFIGURED' });
+        return;
+      }
+      const provided = String(req.headers['x-pfd-sync-secret'] || '').trim();
+      const expectedBuf = Buffer.from(configuredSecret, 'utf8');
+      const providedBuf = Buffer.from(provided, 'utf8');
+      const isSecretValid =
+        expectedBuf.length > 0 &&
+        providedBuf.length === expectedBuf.length &&
+        crypto.timingSafeEqual(expectedBuf, providedBuf);
+      if (!isSecretValid) {
+        res.status(403).json({ error: 'FORBIDDEN_RELAY' });
+        return;
+      }
+
+      const incoming = req.body as Record<string, unknown>;
+      if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+        res.status(400).json({ error: 'INVALID_RELAY_PAYLOAD' });
+        return;
+      }
+
+      const current = await readCmsStateFile(cmsStateFile, { bypassCache: true });
+      const currentMeta =
+        current._meta && typeof current._meta === 'object' && !Array.isArray(current._meta)
+          ? { ...(current._meta as Record<string, number>) }
+          : {};
+      const incomingMeta =
+        incoming._meta && typeof incoming._meta === 'object' && !Array.isArray(incoming._meta)
+          ? (incoming._meta as Record<string, number>)
+          : {};
+
+      const nextState: Record<string, unknown> = { ...current };
+      let updatedCount = 0;
+
+      for (const key of ALLOWED_CMS_KEYS) {
+        if (!(key in incoming)) continue;
+        const inTs = typeof incomingMeta[key] === 'number' ? incomingMeta[key] : Number(incoming._updatedAt || 0);
+        const curTs = typeof currentMeta[key] === 'number' ? currentMeta[key] : 0;
+        if (inTs >= curTs) {
+          nextState[key] = incoming[key];
+          currentMeta[key] = inTs || Date.now();
+          updatedCount += 1;
+        }
+      }
+
+      if (updatedCount > 0) {
+        nextState._meta = currentMeta;
+        nextState._updatedAt = Math.max(
+          Number(incoming._updatedAt || 0),
+          Number(current._updatedAt || 0),
+          Date.now()
+        );
+        await writeJsonAtomic(cmsStateFile, nextState, { skipRelay: true });
+        if (Array.isArray(nextState.fanGalleryItems)) {
+          await writeJsonAtomic(fanGalleryBackupFile, nextState.fanGalleryItems, { skipRelay: true });
+        }
+      }
+
+      res.json({ ok: true, updatedCount });
+    } catch {
+      res.status(500).json({ error: 'RELAY_FAILED' });
+    }
+  });
+
   // Public CMS read endpoint so saved Admin changes persist across sessions/devices
   app.get('/api/cms', async (req: Request, res: Response) => {
     const bypassCache = req.query.fresh === '1';
@@ -1346,10 +1784,8 @@ async function startServer() {
       readFanGalleryBackup(fanGalleryBackupFile, { bypassCache }),
     ]);
     const combinedFan = mergeFanGalleryArrays(state.fanGalleryItems, backupFanItems);
-    if (combinedFan.length > 0) {
-      state.fanGalleryItems = combinedFan;
-    }
-    res.json(state);
+    state.fanGalleryItems = combinedFan;
+    await sendCompressedJson(req, res, state);
   });
 
   // Public Community Gallery read endpoint backed by redundant fan-gallery-backup.json + cms-state.json
@@ -1361,9 +1797,355 @@ async function startServer() {
         readFanGalleryBackup(fanGalleryBackupFile, { bypassCache }),
       ]);
       const items = mergeFanGalleryArrays(state.fanGalleryItems, backupFanItems);
-      res.json({ ok: true, items });
+      await sendCompressedJson(req, res, { ok: true, items });
     } catch {
       res.status(500).json({ error: 'GALLERY_READ_FAILED', items: [] });
+    }
+  });
+
+  // Automatic Multi-Language Translation Endpoint backed by Gemini + persistent disk/cloud cache
+  app.post('/api/translate', async (req: Request, res: Response) => {
+    try {
+      const clientIp = req.ip || 'unknown';
+      if (!checkFanUploadRateLimit(`translate:${clientIp}`, 120, 5 * 60 * 1000)) {
+        res.status(429).json({ error: 'RATE_LIMITED', translations: {} });
+        return;
+      }
+
+      const body = req.body as { targetLang?: unknown; texts?: unknown };
+      const targetLang = typeof body?.targetLang === 'string' ? body.targetLang.trim().toLowerCase() : '';
+      const langName = SUPPORTED_TRANSLATE_LANGS.get(targetLang);
+      if (!langName || targetLang === 'th') {
+        res.status(400).json({ error: 'UNSUPPORTED_LANGUAGE', translations: {} });
+        return;
+      }
+
+      const rawTexts = Array.isArray(body?.texts)
+        ? body.texts
+            .filter((t): t is string => typeof t === 'string')
+            .map((t) => t.trim())
+            .filter((t) => t.length >= 2 && t.length <= 1200)
+        : [];
+      const uniqueTexts = Array.from(new Set(rawTexts)).slice(0, 40);
+      if (uniqueTexts.length === 0) {
+        res.json({ ok: true, translations: {} });
+        return;
+      }
+
+      const diskCache = await readCloudBackedJson<Record<string, Record<string, string>>>(
+        translationCacheFile,
+        {}
+      );
+      const langCache =
+        diskCache[targetLang] && typeof diskCache[targetLang] === 'object'
+          ? { ...diskCache[targetLang] }
+          : {};
+
+      const translations: Record<string, string> = {};
+      const missing: string[] = [];
+      for (const text of uniqueTexts) {
+        if (typeof langCache[text] === 'string' && langCache[text].trim()) {
+          translations[text] = langCache[text];
+        } else {
+          missing.push(text);
+        }
+      }
+
+      const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+      if (missing.length > 0 && apiKey) {
+        try {
+          const ai = new GoogleGenAI({
+            apiKey,
+            httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+          });
+          const payloadPrompt =
+            `Translate the following UI/editorial strings accurately and naturally into ${langName}, keeping the exact original tone, meaning, and formatting as closely as possible.\n` +
+            `STRICT GLOSSARY RULES (NEVER translate or alter these terms/symbols):\n` +
+            `- Keep brand/group/member names verbatim: PRIZE FOR DICE, PRIZE, DICE, DICERED, DICEBLUE, SONRAY MUSIC, TADA Entertainment, TADA Labels, DICE.SONRAY, DICETUBE, DOCUMENTARY OF DICE, MIN, ALEX, JAY, APO, JISANG, OBO, CHEESE, MADDOC, OTTO, FRAME, จดหมายถึงSONRAY.\n` +
+            `- Keep all @handles, #hashtags, URLs, emails, and numbers intact.\n` +
+            `Input JSON array:\n${JSON.stringify(missing.map((text, index) => ({ index, text })))}`;
+
+          const response = await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: [{ role: 'user', parts: [{ text: payloadPrompt }] }],
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    index: { type: Type.INTEGER },
+                    translated: { type: Type.STRING },
+                  },
+                  required: ['index', 'translated'],
+                },
+              },
+            },
+          });
+
+          const parsed = JSON.parse(response.text || '[]') as Array<{
+            index?: number;
+            translated?: string;
+          }>;
+          let added = false;
+          if (Array.isArray(parsed)) {
+            for (const entry of parsed) {
+              if (
+                typeof entry?.index === 'number' &&
+                entry.index >= 0 &&
+                entry.index < missing.length &&
+                typeof entry.translated === 'string' &&
+                entry.translated.trim()
+              ) {
+                const orig = missing[entry.index];
+                const tr = entry.translated.trim();
+                translations[orig] = tr;
+                langCache[orig] = tr;
+                added = true;
+              }
+            }
+          }
+          if (added) {
+            const entries = Object.entries(langCache);
+            const trimmedCache =
+              entries.length > 2500
+                ? Object.fromEntries(entries.slice(entries.length - 2500))
+                : langCache;
+            void writeJsonAtomic(translationCacheFile, {
+              ...diskCache,
+              [targetLang]: trimmedCache,
+            }).catch(() => {});
+          }
+        } catch (err) {
+          console.warn('Translation AI fallback:', err instanceof Error ? err.message : err);
+        }
+      }
+
+      for (const text of missing) {
+        if (!translations[text]) {
+          translations[text] = text;
+        }
+      }
+
+      res.json({ ok: true, targetLang, translations });
+    } catch {
+      res.status(500).json({ error: 'TRANSLATE_FAILED', translations: {} });
+    }
+  });
+
+  // DICE Social Update: Read Feed + Live SSE Stream + Manual Sync + Admin CRUD
+  app.get('/api/social/feed', async (req: Request, res: Response) => {
+    const bypassCache = req.query.fresh === '1';
+    const posts = await readCloudBackedJson<Array<Record<string, unknown>>>(
+      socialFeedFile,
+      [],
+      { bypassCache }
+    );
+    const list = Array.isArray(posts) ? posts : [];
+    list.sort((a, b) => Date.parse(String(b.postedAt || 0)) - Date.parse(String(a.postedAt || 0)));
+    await sendCompressedJson(req, res, { ok: true, posts: list });
+  });
+
+  app.get('/api/social/stream', (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    socialSseClients.add(res);
+    res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, at: Date.now() })}\n\n`);
+
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(heartbeat);
+        socialSseClients.delete(res);
+      }
+    }, 25_000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      socialSseClients.delete(res);
+    });
+  });
+
+  app.post('/api/social/sync', async (req: Request, res: Response) => {
+    try {
+      const clientIp = req.ip || 'unknown';
+      if (!checkFanUploadRateLimit(`social-sync:${clientIp}`, 20, 5 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'RATE_LIMITED',
+          message: 'อัปเดตฟีดบ่อยเกินไป กรุณารอสักครู่',
+        });
+        return;
+      }
+
+      const rawEntity = typeof req.body?.entity === 'string' ? req.body.entity.trim().toUpperCase() : '';
+      const targetEntities =
+        rawEntity && SOCIAL_FEED_ENTITIES.has(rawEntity)
+          ? [rawEntity]
+          : ['DICE', 'MIN', 'ALEX', 'JAY', 'APO', 'JISANG', 'OBO', 'CHEESE', 'MADDOC', 'OTTO', 'FRAME'];
+
+      const existing = await readCloudBackedJson<Array<Record<string, unknown>>>(
+        socialFeedFile,
+        [],
+        { bypassCache: true }
+      );
+      const list = Array.isArray(existing) ? [...existing] : [];
+      const existingIds = new Set(list.map((p) => String(p.id || '')));
+
+      const checkedHandles = new Set<string>();
+      const newlyFetched: Array<Record<string, unknown>> = [];
+
+      for (const ent of targetEntities.slice(0, 6)) {
+        const spec = SOCIAL_OFFICIAL_ACCOUNTS[ent];
+        if (!spec || checkedHandles.has(`${ent}:${spec.xHandle}`)) continue;
+        checkedHandles.add(`${ent}:${spec.xHandle}`);
+        const items = await fetchOfficialXRssFeed(spec.xHandle, ent);
+        for (const item of items) {
+          if (!existingIds.has(String(item.id))) {
+            existingIds.add(String(item.id));
+            newlyFetched.push(item);
+          }
+        }
+      }
+
+      const merged = [...newlyFetched, ...list].sort(
+        (a, b) => Date.parse(String(b.postedAt || 0)) - Date.parse(String(a.postedAt || 0))
+      );
+
+      if (newlyFetched.length > 0) {
+        await writeJsonAtomic(socialFeedFile, merged);
+      }
+
+      res.json({
+        ok: true,
+        addedCount: newlyFetched.length,
+        posts: merged,
+      });
+    } catch {
+      res.status(500).json({ error: 'SOCIAL_SYNC_FAILED', posts: [] });
+    }
+  });
+
+  app.post('/api/admin/social/posts', requireAdminRole, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const body = req.body as Record<string, unknown>;
+      const entity = typeof body?.entity === 'string' ? body.entity.trim().toUpperCase() : '';
+      const platform = typeof body?.platform === 'string' ? body.platform.trim() : '';
+      const content = sanitizeFanText(body?.content, 1200);
+      if (!SOCIAL_FEED_ENTITIES.has(entity) || !SOCIAL_FEED_PLATFORMS.has(platform) || !content) {
+        res.status(400).json({ error: 'INVALID_SOCIAL_POST' });
+        return;
+      }
+
+      const spec = SOCIAL_OFFICIAL_ACCOUNTS[entity];
+      const defaultHandle =
+        platform === 'X'
+          ? `@${spec.xHandle}`
+          : `@${platform === 'TikTok' ? spec.tiktokHandle : spec.igHandle}`;
+      const handle = sanitizeFanText(body?.handle, 60) || defaultHandle;
+      const authorName = sanitizeFanText(body?.authorName, 80) || entity;
+      const postUrl = sanitizeSocialUrl(body?.postUrl);
+      const mediaUrl = sanitizeSocialUrl(body?.mediaUrl);
+      const postedAt =
+        typeof body?.postedAt === 'string' && Number.isFinite(Date.parse(body.postedAt))
+          ? new Date(body.postedAt).toISOString()
+          : new Date().toISOString();
+
+      const now = Date.now();
+      const newPost: Record<string, unknown> = {
+        id: `soc-${now}-${crypto.randomBytes(3).toString('hex')}`,
+        entity,
+        platform,
+        handle,
+        authorName,
+        content,
+        postUrl,
+        mediaUrl: mediaUrl || undefined,
+        postedAt,
+        syncedAt: now,
+      };
+
+      const existing = await readCloudBackedJson<Array<Record<string, unknown>>>(
+        socialFeedFile,
+        [],
+        { bypassCache: true }
+      );
+      const nextList = [newPost, ...(Array.isArray(existing) ? existing : [])].sort(
+        (a, b) => Date.parse(String(b.postedAt || 0)) - Date.parse(String(a.postedAt || 0))
+      );
+      await writeJsonAtomic(socialFeedFile, nextList);
+      res.status(201).json({ ok: true, post: newPost, posts: nextList });
+    } catch {
+      res.status(500).json({ error: 'SOCIAL_CREATE_FAILED' });
+    }
+  });
+
+  app.put('/api/admin/social/posts/:id', requireAdminRole, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const targetId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+      const body = req.body as Record<string, unknown>;
+      const existing = await readCloudBackedJson<Array<Record<string, unknown>>>(
+        socialFeedFile,
+        [],
+        { bypassCache: true }
+      );
+      const list = Array.isArray(existing) ? [...existing] : [];
+      const idx = list.findIndex((p) => p && p.id === targetId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'SOCIAL_POST_NOT_FOUND' });
+        return;
+      }
+
+      const prev = list[idx];
+      const entity =
+        typeof body?.entity === 'string' && SOCIAL_FEED_ENTITIES.has(body.entity.trim().toUpperCase())
+          ? body.entity.trim().toUpperCase()
+          : String(prev.entity || 'DICE');
+      const platform =
+        typeof body?.platform === 'string' && SOCIAL_FEED_PLATFORMS.has(body.platform.trim())
+          ? body.platform.trim()
+          : String(prev.platform || 'X');
+      const content = sanitizeFanText(body?.content, 1200) || String(prev.content || '');
+      const handle = sanitizeFanText(body?.handle, 60) || String(prev.handle || '');
+      const postUrl = body?.postUrl !== undefined ? sanitizeSocialUrl(body.postUrl) : String(prev.postUrl || '');
+      const mediaUrl =
+        body?.mediaUrl !== undefined ? sanitizeSocialUrl(body.mediaUrl) : String(prev.mediaUrl || '');
+
+      list[idx] = {
+        ...prev,
+        entity,
+        platform,
+        content,
+        handle,
+        postUrl,
+        mediaUrl: mediaUrl || undefined,
+        syncedAt: Date.now(),
+      };
+      await writeJsonAtomic(socialFeedFile, list);
+      res.json({ ok: true, post: list[idx], posts: list });
+    } catch {
+      res.status(500).json({ error: 'SOCIAL_UPDATE_FAILED' });
+    }
+  });
+
+  app.delete('/api/admin/social/posts/:id', requireAdminRole, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const targetId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+      const existing = await readCloudBackedJson<Array<Record<string, unknown>>>(
+        socialFeedFile,
+        [],
+        { bypassCache: true }
+      );
+      const list = Array.isArray(existing) ? existing : [];
+      const nextList = list.filter((p) => p && p.id !== targetId);
+      await writeJsonAtomic(socialFeedFile, nextList);
+      res.json({ ok: true, deletedId: targetId, posts: nextList });
+    } catch {
+      res.status(500).json({ error: 'SOCIAL_DELETE_FAILED' });
     }
   });
 
@@ -2191,13 +2973,38 @@ async function startServer() {
     }
   });
 
-  // Member Account Dashboard: Delete Own Posted Gallery Media
-  app.delete('/api/gallery/items/:id', requireMemberSession, async (req: MemberRequest, res: Response) => {
+  // Member Account OR Admin: Delete Posted Gallery Media
+  app.delete('/api/gallery/items/:id', async (req: MemberRequest, res: Response) => {
     try {
       const targetId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
       if (!targetId) {
         res.status(400).json({ error: 'INVALID_ID', message: 'ไม่พบรหัสรายการ' });
         return;
+      }
+
+      // Check Admin Bearer JWT first; otherwise verify PRIZE Member session
+      let isAdminCaller = false;
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        const bearerToken = authHeader.slice('Bearer '.length).trim();
+        const adminCheck = await verifyAdminBearerToken(bearerToken);
+        if (adminCheck.ok) {
+          isAdminCaller = true;
+        }
+      }
+
+      let memberOwnerId: string | null = null;
+      if (!isAdminCaller) {
+        const memberToken = extractMemberToken(req);
+        const decoded = memberToken ? verifyMemberToken(memberToken) : null;
+        if (!decoded) {
+          res.status(401).json({
+            error: 'AUTH_REQUIRED',
+            message: 'กรุณาเข้าสู่ระบบสมาชิกหรือแอดมินก่อนลบรายการ',
+          });
+          return;
+        }
+        memberOwnerId = decoded.id;
       }
 
       const [cmsState, backupFan] = await Promise.all([
@@ -2212,7 +3019,7 @@ async function startServer() {
         return;
       }
 
-      if (match.uploadedById !== req.memberUser!.id) {
+      if (!isAdminCaller && match.uploadedById !== memberOwnerId) {
         res.status(403).json({
           error: 'FORBIDDEN_DELETE',
           message: 'คุณสามารถลบได้เฉพาะรูปภาพหรือวิดีโอที่ตนเองโพสต์เท่านั้น',
@@ -2724,20 +3531,30 @@ async function startServer() {
         current._meta && typeof current._meta === 'object' && !Array.isArray(current._meta)
           ? { ...(current._meta as Record<string, number>) }
           : {};
-
       const nextState: Record<string, unknown> = { ...current };
       const now = Date.now();
       let updatedCount = 0;
+
+      const previousFanList = mergeFanGalleryArrays(current.fanGalleryItems, backupFan);
+      const removedUploadPaths: string[] = [];
 
       for (const [key, value] of Object.entries(incoming as Record<string, unknown>)) {
         if (!ALLOWED_CMS_KEYS.has(key)) continue;
         if (key === 'siteSettings' && value && typeof value === 'object' && !Array.isArray(value)) {
           nextState[key] = { ...(value as Record<string, unknown>), copyright: LOCKED_SITE_COPYRIGHT };
         } else if (key === 'fanGalleryItems') {
-          // Never wipe fan uploads accidentally if incoming array omits server items unless non-empty
-          nextState[key] = Array.isArray(value)
-            ? mergeFanGalleryArrays(value, backupFan.filter((b) => !(value as Array<Record<string, unknown>>).some((v) => v?.id === b?.id)))
-            : value;
+          // Admin edits/deletes of community PRIZE Share gallery items are authoritative
+          const nextFan = Array.isArray(value)
+            ? (value.filter((item) => item && typeof item === 'object') as Array<Record<string, unknown>>)
+            : [];
+          const keptIds = new Set(nextFan.map((item) => String(item.id || '')));
+          for (const prev of previousFanList) {
+            const prevId = String(prev.id || '');
+            if (prevId && !keptIds.has(prevId) && typeof prev.image === 'string') {
+              removedUploadPaths.push(prev.image);
+            }
+          }
+          nextState[key] = nextFan;
         } else {
           nextState[key] = value;
         }
@@ -2752,8 +3569,20 @@ async function startServer() {
       nextState._updatedAt = now;
 
       const cloudSynced = await writeJsonAtomic(cmsStateFile, nextState);
-      if (Array.isArray(nextState.fanGalleryItems)) {
+      if ('fanGalleryItems' in nextState && Array.isArray(nextState.fanGalleryItems)) {
         await writeJsonAtomic(fanGalleryBackupFile, nextState.fanGalleryItems);
+      }
+
+      for (const relImg of removedUploadPaths) {
+        if (relImg.startsWith('/uploads/fan-gallery/')) {
+          const fileName = path.basename(relImg);
+          for (const dir of [fanUploadsDir, dataFanUploadsDir]) {
+            const candidate = path.resolve(dir, fileName);
+            if (candidate.startsWith(dir + path.sep)) {
+              await fs.unlink(candidate).catch(() => {});
+            }
+          }
+        }
       }
 
       res.json({
@@ -2920,9 +3749,26 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
+    const assetsPath = path.join(distPath, 'assets');
     const publicPath = path.resolve(__dirname, 'public');
-    app.use(express.static(distPath));
-    app.use(express.static(publicPath));
+    app.use(
+      '/assets',
+      express.static(assetsPath, {
+        maxAge: '365d',
+        immutable: true,
+      })
+    );
+    app.use(
+      express.static(distPath, {
+        maxAge: '1h',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
+    app.use(express.static(publicPath, { maxAge: '1d' }));
     app.get('*', (_req: Request, res: Response) => {
       const indexPath = path.join(distPath, 'index.html');
       if (!existsSync(indexPath)) {
@@ -2931,6 +3777,7 @@ async function startServer() {
           .send('Application build not found. Run "npm run build" before starting production server.');
         return;
       }
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(indexPath);
     });
   }

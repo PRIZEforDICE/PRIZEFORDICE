@@ -1,4 +1,5 @@
 import {
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -8,24 +9,35 @@ import {
   EyeOff,
   GripVertical,
   Image as ImageIcon,
+  LayoutList,
   Lock,
   Plus,
+  RefreshCw,
   Search,
+  Sparkles,
   Star,
   Trash2,
   X,
 } from 'lucide-react';
 import { Reorder, useDragControls } from 'motion/react';
-import { FormEvent, ReactNode, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useState } from 'react';
+import { useAdminAuth } from '../../context/AdminAuthContext';
+import {
+  OFFICIAL_DICE_STREAMING_LINKS,
+  OFFICIAL_DICE_YOUTUBE_CHANNELS,
+  OFFICIAL_SONRAY_EMAILS,
+} from '../../data/artists';
 import { workCategoryBlocks as defaultWorkCategoryBlocks } from '../../data/works';
 import { cmsStore } from '../../services/cmsStore';
 import {
   ArtistMember,
+  CustomPageBlock,
   DiceCategoryBlock,
   DiceChartEntry,
   DiceLiveCounterItem,
   DiceRollPick,
   DiceTrendItem,
+  EditablePageKey,
   EventStatus,
   GalleryItem,
   HeroBannerItem,
@@ -36,12 +48,17 @@ import {
   NewsCategory,
   NewsItem,
   normalizeScheduleMode,
+  PageOverrideConfig,
   PrizeGuideAccentTheme,
   PrizeGuideBannerItem,
   PrizeGuideConfig,
+  PrizeGuideDirectoryConfig,
   ScheduleEvent,
   ScheduleMode,
   SiteSettings,
+  SocialEntityKey,
+  SocialPlatform,
+  SocialPostItem,
   TodayUpdateItem,
   WorkCategoryBlock,
   WorkItem,
@@ -1199,6 +1216,7 @@ export function AdminNewsManager() {
   const [showAdd, setShowAdd] = useState(false);
   const [search, setSearch] = useState('');
   const [filterCat, setFilterCat] = useState<'ALL' | NewsCategory>('ALL');
+  const [filterStatus, setFilterStatus] = useState<'ALL' | 'published' | 'draft'>('ALL');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
@@ -1207,6 +1225,9 @@ export function AdminNewsManager() {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<NewsCategory>('Official News');
   const [displayDate, setDisplayDate] = useState('');
+  const [readTime, setReadTime] = useState('2 นาทีในการอ่าน');
+  const [author, setAuthor] = useState('PRIZE FOR DICE Admin');
+  const [status, setStatus] = useState<'published' | 'draft'>('published');
   const [description, setDescription] = useState('');
   const [contentText, setContentText] = useState('');
   const [coverImage, setCoverImage] = useState('');
@@ -1241,21 +1262,24 @@ export function AdminNewsManager() {
       category,
       publishedAt: new Date().toISOString().slice(0, 10),
       displayDate: displayDate.trim() || new Date().toLocaleDateString('th-TH'),
-      readTime: '2 นาทีในการอ่าน',
+      readTime: readTime.trim() || '2 นาทีในการอ่าน',
       description: description.trim() || paragraphs[0] || title.trim(),
       content: paragraphs,
       coverImage: coverImage.trim() || undefined,
-      author: 'PRIZE FOR DICE Admin',
+      author: author.trim() || 'PRIZE FOR DICE Admin',
       tags: ['DICE', 'Update'],
       sourceUrl: sourceUrl.trim() || undefined,
       sourceName: sourceName.trim() || undefined,
       isFeatured,
-      status: 'published',
+      status,
     };
     const nextList = [nextItem, ...items];
     const resetForm = () => {
       setTitle('');
       setDisplayDate('');
+      setReadTime('2 นาทีในการอ่าน');
+      setAuthor('PRIZE FOR DICE Admin');
+      setStatus('published');
       setDescription('');
       setContentText('');
       setCoverImage('');
@@ -1297,13 +1321,16 @@ export function AdminNewsManager() {
 
   const filteredItems = items.filter((item) => {
     const matchCat = filterCat === 'ALL' || item.category === filterCat;
+    const itemStatus = item.status === 'draft' ? 'draft' : 'published';
+    const matchStatus = filterStatus === 'ALL' || itemStatus === filterStatus;
     const q = search.trim().toLowerCase();
     const matchQ =
       !q ||
       item.title.toLowerCase().includes(q) ||
       item.description.toLowerCase().includes(q) ||
+      (item.author ?? '').toLowerCase().includes(q) ||
       (item.sourceUrl ?? '').toLowerCase().includes(q);
-    return matchCat && matchQ;
+    return matchCat && matchStatus && matchQ;
   });
 
   return (
@@ -1311,7 +1338,7 @@ export function AdminNewsManager() {
       <div className="rounded-2xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-5 sm:p-6 space-y-4">
         <ManagerHeader
           title="ข่าวสารและประกาศ (News)"
-          subtitle="กดค้างที่แถบจุดด้านซ้ายแล้วลากสลับลำดับข่าว และกดเซฟยืนยันบันทึกลงเว็บไซต์ทุกครั้ง"
+          subtitle="เพิ่ม แก้ไข ลบ จัดเรียง และกำหนดสถานะเผยแพร่/แบบร่าง พร้อมกดบันทึกทันทีในแต่ละการ์ดได้"
           action={<AddToggleButton open={showAdd} onToggle={() => setShowAdd((v) => !v)} label="เพิ่มข่าวสาร" />}
         />
 
@@ -1373,6 +1400,37 @@ export function AdminNewsManager() {
                   placeholder="ตัวอย่าง: YouTube, Official X"
                 />
               </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className={labelCls}>สถานะเผยแพร่</label>
+                  <select
+                    className={inputCls}
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as 'published' | 'draft')}
+                  >
+                    <option value="published">เผยแพร่ทันที</option>
+                    <option value="draft">ฉบับร่าง (ซ่อน)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>เวลาในการอ่าน</label>
+                  <input
+                    className={inputCls}
+                    value={readTime}
+                    onChange={(e) => setReadTime(e.target.value)}
+                    placeholder="2 นาทีในการอ่าน"
+                  />
+                </div>
+              </div>
+              <div className="md:col-span-2">
+                <label className={labelCls}>ผู้เขียน / เครดิตผู้ลงข่าว</label>
+                <input
+                  className={inputCls}
+                  value={author}
+                  onChange={(e) => setAuthor(e.target.value)}
+                  placeholder="PRIZE FOR DICE Admin"
+                />
+              </div>
               <label className="flex items-center gap-2 text-xs font-normal px-2 pt-5 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1421,7 +1479,7 @@ export function AdminNewsManager() {
               className={`${inputCls} pl-9`}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="ค้นหาหัวข้อข่าวหรือลิงก์..."
+              placeholder="ค้นหาหัวข้อข่าว ผู้เขียน หรือลิงก์..."
             />
           </div>
           <select
@@ -1435,6 +1493,15 @@ export function AdminNewsManager() {
             <option value="Event News">Event News</option>
             <option value="Update">Update</option>
           </select>
+          <select
+            className={`${inputCls} sm:w-40`}
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value as 'ALL' | 'published' | 'draft')}
+          >
+            <option value="ALL">ทุกสถานะ</option>
+            <option value="published">เผยแพร่แล้ว</option>
+            <option value="draft">ฉบับร่าง (ซ่อน)</option>
+          </select>
         </div>
 
         <Reorder.Group
@@ -1445,6 +1512,7 @@ export function AdminNewsManager() {
         >
           {filteredItems.map((item) => {
             const isExpanded = expandedId === item.id;
+            const isDraft = item.status === 'draft';
             return (
               <DraggableRow key={item.id} item={item}>
                 <div className="space-y-3">
@@ -1459,16 +1527,46 @@ export function AdminNewsManager() {
                       )}
                     </div>
                     <div className="flex-1 min-w-[180px]">
-                      <p className="text-xs font-medium line-clamp-1">
-                        {item.isFeatured && <span className="text-[#6D4AFF] mr-1.5">[เด่น]</span>}
-                        {item.title}
-                      </p>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {item.isFeatured && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#F1ECFF] dark:bg-[#241D3D] text-[#6D4AFF]">
+                            ข่าวเด่น
+                          </span>
+                        )}
+                        <span
+                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                            isDraft
+                              ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+                              : 'bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                          }`}
+                        >
+                          {isDraft ? 'ฉบับร่าง' : 'เผยแพร่'}
+                        </span>
+                        <p className="text-xs font-medium line-clamp-1">{item.title}</p>
+                      </div>
                       <p className="text-[11px] font-light text-[#777584] dark:text-[#A19DB2] truncate mt-0.5">
                         {item.category} · {item.displayDate}
+                        {item.author ? ` · ${item.author}` : ''}
                         {item.sourceUrl ? ` · ${item.sourceName || item.sourceUrl}` : ''}
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setItems((prev) =>
+                            prev.map((x) =>
+                              x.id === item.id
+                                ? { ...x, status: x.status === 'draft' ? 'published' : 'draft' }
+                                : x
+                            )
+                          )
+                        }
+                        title={isDraft ? 'เปลี่ยนเป็นเผยแพร่' : 'เปลี่ยนเป็นฉบับร่าง (ซ่อน)'}
+                        className="h-8 px-2.5 rounded-lg border border-[#E6E3EF] dark:border-[#282438] text-[#777584] hover:border-[#6D4AFF] text-xs inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {isDraft ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5 text-emerald-600" />}
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
@@ -1566,6 +1664,55 @@ export function AdminNewsManager() {
                           </select>
                         </div>
                         <div>
+                          <label className={labelCls}>สถานะเผยแพร่</label>
+                          <select
+                            className={inputCls}
+                            value={item.status === 'draft' ? 'draft' : 'published'}
+                            onChange={(e) =>
+                              setItems((prev) =>
+                                prev.map((x) =>
+                                  x.id === item.id
+                                    ? { ...x, status: e.target.value as 'published' | 'draft' }
+                                    : x
+                                )
+                              )
+                            }
+                          >
+                            <option value="published">เผยแพร่บนเว็บ (Published)</option>
+                            <option value="draft">ฉบับร่าง (ซ่อนจากสาธารณะ)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className={labelCls}>เวลาในการอ่าน</label>
+                          <input
+                            className={inputCls}
+                            value={item.readTime ?? ''}
+                            placeholder="2 นาทีในการอ่าน"
+                            onChange={(e) =>
+                              setItems((prev) =>
+                                prev.map((x) =>
+                                  x.id === item.id ? { ...x, readTime: e.target.value } : x
+                                )
+                              )
+                            }
+                          />
+                        </div>
+                        <div>
+                          <label className={labelCls}>ผู้เขียน / เครดิต</label>
+                          <input
+                            className={inputCls}
+                            value={item.author ?? ''}
+                            placeholder="PRIZE FOR DICE Admin"
+                            onChange={(e) =>
+                              setItems((prev) =>
+                                prev.map((x) =>
+                                  x.id === item.id ? { ...x, author: e.target.value } : x
+                                )
+                              )
+                            }
+                          />
+                        </div>
+                        <div>
                           <label className={labelCls}>ลิงก์ภายนอก (URL)</label>
                           <input
                             className={inputCls}
@@ -1659,6 +1806,17 @@ export function AdminNewsManager() {
                             )
                           }
                         />
+                      </div>
+                      <div className="flex justify-end pt-1">
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => void persistNews(items)}
+                          className="h-8 px-4 rounded-xl bg-[#6D4AFF] hover:bg-[#5734E6] disabled:opacity-60 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{isSaving ? 'กำลังบันทึก...' : 'บันทึกทันที'}</span>
+                        </button>
                       </div>
                     </div>
                   )}
@@ -3390,10 +3548,16 @@ export function AdminGalleryManager() {
     <div className="space-y-4">
       <div className="rounded-2xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-5 sm:p-6 space-y-4">
         <ManagerHeader
-          title="คลังสื่อ DICE (Gallery — Image / Video)"
-          subtitle="จัดการสื่อแกลเลอรีหลักและสื่อจากสมาชิก (PRIZE Share) โดยแบ่งหมวดเป็น Image และ Video และกดเซฟยืนยันบันทึกลงเว็บไซต์ทุกครั้ง"
+          title={`คลังสื่อ DICE (Gallery — ${items.length} รายการ)`}
+          subtitle="หน้า Gallery เริ่มต้นแบบว่างเปล่า สมาชิกที่เข้าสู่ระบบและแอดมินสามารถเพิ่ม แก้ไข หรือลบสื่อได้ทันทีอย่างถาวร"
           action={<AddToggleButton open={showAdd} onToggle={() => setShowAdd((v) => !v)} label="เพิ่มสื่อใหม่" />}
         />
+
+        {items.length === 0 && !showAdd && (
+          <div className="rounded-xl border border-dashed border-[#DFD6FF] dark:border-[#342A5B] p-6 text-center text-xs text-[#777584] dark:text-[#A19DB2]">
+            ยังไม่มีรูปภาพหรือวิดีโอในคลังสื่อ — กด “เพิ่มสื่อใหม่” ด้านบน หรือรอรับสื่อที่สมาชิก พี่ไพรซ์ แบ่งปันได้เลย
+          </div>
+        )}
 
         {showAdd && (
           <form
@@ -3454,7 +3618,7 @@ export function AdminGalleryManager() {
                   <div className="flex flex-wrap items-center gap-2">
                     {g.isFanUpload && (
                       <span className="px-2 py-0.5 rounded-md bg-[#F1ECFF] dark:bg-[#241D3D] text-[#6D4AFF] dark:text-[#CBBFFF] text-[10px] font-semibold">
-                        PRIZE Share · {g.sourceCredit}
+                        PRIZE Share · {g.uploadedByName || g.sourceCredit}
                       </span>
                     )}
                     <span className="text-[11px] text-[#8B869E]">{g.date}</span>
@@ -5201,20 +5365,65 @@ export function AdminSiteSettingsManager() {
           </a>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
-          <div>
-            <label className={labelCls}>วันเวลาเป้าหมาย (ISO / +07:00)</label>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+          <div className="space-y-2">
+            <label className={labelCls}>เลือกวันและเวลาเป้าหมาย (เวลาไทย +07:00)</label>
             <input
+              type="datetime-local"
               className={inputCls}
-              value={settings.countdownTargetIso || '2026-12-16T20:00:00+07:00'}
-              onChange={(e) =>
+              value={(() => {
+                const raw = settings.countdownTargetIso || '2026-12-16T20:00:00+07:00';
+                const ms = Date.parse(raw);
+                const d = Number.isFinite(ms) ? new Date(ms) : new Date('2026-12-16T20:00:00+07:00');
+                return new Date(d.getTime() + 7 * 3600_000).toISOString().slice(0, 16);
+              })()}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val) return;
                 setSettings((prev) => ({
                   ...prev,
-                  countdownTargetIso: e.target.value,
-                }))
-              }
-              placeholder="2026-12-16T20:00:00+07:00"
+                  countdownTargetIso: val.length === 16 ? `${val}:00+07:00` : `${val}+07:00`,
+                }));
+              }}
             />
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { label: '+1 ชม.', offsetMs: 3600_000 },
+                { label: '+24 ชม.', offsetMs: 86400_000 },
+                { label: '+7 วัน', offsetMs: 7 * 86400_000 },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    const bkk = new Date(Date.now() + preset.offsetMs + 7 * 3600_000);
+                    setSettings((prev) => ({
+                      ...prev,
+                      countdownTargetIso: `${bkk.toISOString().slice(0, 16)}:00+07:00`,
+                      countdownDashMode: false,
+                    }));
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-[#E6E3EF] dark:border-[#282438] bg-[#FAF9FC] dark:bg-[#110F18] text-[11px] font-medium text-[#6D4AFF] hover:border-[#6D4AFF] cursor-pointer"
+                >
+                  {preset.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    countdownTargetIso: '2026-12-16T20:00:00+07:00',
+                  }))
+                }
+                className="px-2.5 py-1 rounded-lg border border-[#E6E3EF] dark:border-[#282438] text-[11px] text-[#777584] hover:text-[#22212A] dark:hover:text-white cursor-pointer"
+              >
+                ค่าเริ่มต้น
+              </button>
+            </div>
+            <p className="text-[11px] text-[#777584] dark:text-[#A19DB2]">
+              ค่าที่จะบันทึก: <span className="font-mono">{settings.countdownTargetIso || '2026-12-16T20:00:00+07:00'}</span>
+            </p>
           </div>
 
           <label className="flex items-center justify-between gap-3 rounded-xl border border-[#E6E3EF] dark:border-[#282438] bg-[#FAF9FC] dark:bg-[#110F18] px-4 py-3 cursor-pointer">
@@ -5830,8 +6039,8 @@ export function AdminPrizeGuideManager() {
       {/* 3. Ancient Tome Documentary Section Settings */}
       <div className="rounded-2xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-5 sm:p-6 space-y-4">
         <ManagerHeader
-          title="ส่วนคัมภีร์สารคดีน้องไดซ์ (ด้านล่างหน้าคู่มือพี่ไพรซ์)"
-          subtitle="ตั้งค่าการแสดงส่วนคัมภีร์โบราณ ปุ่มลิงก์ และภาพเมมเบอร์บนปกคัมภีร์"
+          title="ส่วนคัมภีร์ DOCUMENTARY OF DICE (ด้านล่างหน้าคู่มือพี่ไพรซ์)"
+          subtitle="ตั้งค่าการแสดงส่วนคัมภีร์ ปุ่ม DOCUMENTARY OF DICE และภาพเมมเบอร์บนปกคัมภีร์"
           action={
             <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
               <input
@@ -5880,6 +6089,269 @@ export function AdminPrizeGuideManager() {
         </div>
       </div>
 
+      {/* 4. Prize Guide Directory (Members Table, DICE Channels, YouTube, Streaming & SONRAY Emails) */}
+      <div className="rounded-2xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-5 sm:p-6 space-y-4">
+        {(() => {
+          const dir: PrizeGuideDirectoryConfig = config.directory || {
+            showDirectory: true,
+            youtubeChannels: OFFICIAL_DICE_YOUTUBE_CHANNELS,
+            streamingPlatforms: OFFICIAL_DICE_STREAMING_LINKS,
+            sonrayEmails: OFFICIAL_SONRAY_EMAILS,
+          };
+          const updateDir = (patch: Partial<PrizeGuideDirectoryConfig>) =>
+            setConfig((prev) => ({
+              ...prev,
+              directory: {
+                showDirectory: prev.directory?.showDirectory ?? true,
+                youtubeChannels: prev.directory?.youtubeChannels ?? OFFICIAL_DICE_YOUTUBE_CHANNELS,
+                streamingPlatforms: prev.directory?.streamingPlatforms ?? OFFICIAL_DICE_STREAMING_LINKS,
+                sonrayEmails: prev.directory?.sonrayEmails ?? OFFICIAL_SONRAY_EMAILS,
+                ...prev.directory,
+                ...patch,
+              },
+            }));
+
+          return (
+            <>
+              <ManagerHeader
+                title="ทำเนียบเมมเบอร์ ช่องทางติดตาม DICE และอีเมล SONRAY MUSIC"
+                subtitle="จัดการข้อความหัวข้อ ช่อง YouTube, แพลตฟอร์มสตรีมมิ่ง และอีเมลติดต่อต้นสังกัดในหน้าคู่มือพี่ไพรซ์"
+                action={
+                  <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={dir.showDirectory !== false}
+                      onChange={(e) => updateDir({ showDirectory: e.target.checked })}
+                      className="w-4 h-4 accent-[#6D4AFF]"
+                    />
+                    <span>แสดงทำเนียบและช่องทางติดต่อ</span>
+                  </label>
+                }
+              />
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>หัวข้อส่วนเมมเบอร์ทั้ง 10 คน</label>
+                  <input
+                    className={inputCls}
+                    value={dir.membersHeading ?? 'ทำเนียบสมาชิก DICE ทั้ง 10 คน'}
+                    onChange={(e) => updateDir({ membersHeading: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>หัวข้อส่วนช่องทาง DICE & SONRAY MUSIC</label>
+                  <input
+                    className={inputCls}
+                    value={dir.channelsHeading ?? 'ช่องทางติดตาม DICE & ติดต่อ SONRAY MUSIC'}
+                    onChange={(e) => updateDir({ channelsHeading: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-2">
+                <div className="rounded-xl border border-[#E6E3EF] dark:border-[#282438] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold">YouTube Channels</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateDir({
+                          youtubeChannels: [
+                            ...(dir.youtubeChannels ?? []),
+                            {
+                              id: `yt-${Date.now()}`,
+                              label: 'Channel',
+                              handle: '@channel',
+                              url: 'https://www.youtube.com/',
+                            },
+                          ],
+                        })
+                      }
+                      className="text-[11px] font-medium text-[#6D4AFF] hover:underline cursor-pointer"
+                    >
+                      + เพิ่มช่อง
+                    </button>
+                  </div>
+                  {(dir.youtubeChannels ?? []).map((ch, i) => (
+                    <div key={i} className="space-y-1.5 border-t border-[#ECE9F4] dark:border-[#262236] pt-2">
+                      <div className="flex gap-1.5">
+                        <input
+                          className={inputCls}
+                          value={ch.label}
+                          placeholder="ชื่อช่อง"
+                          onChange={(e) =>
+                            updateDir({
+                              youtubeChannels: (dir.youtubeChannels ?? []).map((x, idx) =>
+                                idx === i ? { ...x, label: e.target.value } : x
+                              ),
+                            })
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDir({
+                              youtubeChannels: (dir.youtubeChannels ?? []).filter((_, idx) => idx !== i),
+                            })
+                          }
+                          className="h-9 px-2 rounded-xl border border-red-200 dark:border-red-900/50 text-red-500 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <input
+                        className={inputCls}
+                        value={ch.url}
+                        placeholder="https://youtube.com/..."
+                        onChange={(e) =>
+                          updateDir({
+                            youtubeChannels: (dir.youtubeChannels ?? []).map((x, idx) =>
+                              idx === i ? { ...x, url: e.target.value } : x
+                            ),
+                          })
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="rounded-xl border border-[#E6E3EF] dark:border-[#282438] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold">Streaming Platforms</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateDir({
+                          streamingPlatforms: [
+                            ...(dir.streamingPlatforms ?? []),
+                            {
+                              id: `st-${Date.now()}`,
+                              label: 'Platform',
+                              handle: 'DICE',
+                              url: 'https://',
+                              platform: 'Platform',
+                            },
+                          ],
+                        })
+                      }
+                      className="text-[11px] font-medium text-[#6D4AFF] hover:underline cursor-pointer"
+                    >
+                      + เพิ่มแพลตฟอร์ม
+                    </button>
+                  </div>
+                  {(dir.streamingPlatforms ?? []).map((st, i) => (
+                    <div key={st.id || i} className="space-y-1.5 border-t border-[#ECE9F4] dark:border-[#262236] pt-2">
+                      <div className="flex gap-1.5">
+                        <input
+                          className={inputCls}
+                          value={st.platform || st.label}
+                          placeholder="Spotify / Apple Music"
+                          onChange={(e) =>
+                            updateDir({
+                              streamingPlatforms: (dir.streamingPlatforms ?? []).map((x, idx) =>
+                                idx === i ? { ...x, label: e.target.value, platform: e.target.value } : x
+                              ),
+                            })
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDir({
+                              streamingPlatforms: (dir.streamingPlatforms ?? []).filter((_, idx) => idx !== i),
+                            })
+                          }
+                          className="h-9 px-2 rounded-xl border border-red-200 dark:border-red-900/50 text-red-500 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <input
+                        className={inputCls}
+                        value={st.url}
+                        placeholder="https://..."
+                        onChange={(e) =>
+                          updateDir({
+                            streamingPlatforms: (dir.streamingPlatforms ?? []).map((x, idx) =>
+                              idx === i ? { ...x, url: e.target.value } : x
+                            ),
+                          })
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="rounded-xl border border-[#E6E3EF] dark:border-[#282438] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold">SONRAY MUSIC Emails</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateDir({
+                          sonrayEmails: [
+                            ...(dir.sonrayEmails ?? []),
+                            {
+                              id: `sr-${Date.now()}`,
+                              department: 'หัวข้อติดต่อ',
+                              email: 'contact@sonraymusic.co',
+                            },
+                          ],
+                        })
+                      }
+                      className="text-[11px] font-medium text-[#6D4AFF] hover:underline cursor-pointer"
+                    >
+                      + เพิ่มอีเมล
+                    </button>
+                  </div>
+                  {(dir.sonrayEmails ?? []).map((em, i) => (
+                    <div key={em.id || i} className="space-y-1.5 border-t border-[#ECE9F4] dark:border-[#262236] pt-2">
+                      <div className="flex gap-1.5">
+                        <input
+                          className={inputCls}
+                          value={em.department}
+                          placeholder="ฝ่าย / หัวข้อ"
+                          onChange={(e) =>
+                            updateDir({
+                              sonrayEmails: (dir.sonrayEmails ?? []).map((x, idx) =>
+                                idx === i ? { ...x, department: e.target.value } : x
+                              ),
+                            })
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDir({
+                              sonrayEmails: (dir.sonrayEmails ?? []).filter((_, idx) => idx !== i),
+                            })
+                          }
+                          className="h-9 px-2 rounded-xl border border-red-200 dark:border-red-900/50 text-red-500 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <input
+                        className={inputCls}
+                        value={em.email}
+                        placeholder="example@sonraymusic.co"
+                        onChange={(e) =>
+                          updateDir({
+                            sonrayEmails: (dir.sonrayEmails ?? []).map((x, idx) =>
+                              idx === i ? { ...x, email: e.target.value } : x
+                            ),
+                          })
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
+          );
+        })()}
+      </div>
+
       <AdminSaveBar
         isDirty={isDirty}
         isSaving={isSaving}
@@ -5896,3 +6368,824 @@ export function AdminPrizeGuideManager() {
     </div>
   );
 }
+
+/* ============================================================================
+ * 16. ALL PAGES & CUSTOM BLOCKS MANAGER (HEADINGS, SUBTITLES, CUSTOM BLOCKS)
+ * ========================================================================== */
+const EDITABLE_PAGE_OPTIONS: { key: EditablePageKey; label: string; route: string }[] = [
+  { key: 'today-update', label: 'Today Update (หน้าหลัก)', route: '/' },
+  { key: 'dice-roll', label: 'Interactive Dice Stage (หน้าหลัก)', route: '/' },
+  { key: 'schedule', label: 'ตารางงาน (#DICESCHEDULE)', route: '/schedule' },
+  { key: 'news', label: 'ข่าวสารและประกาศ (News)', route: '/news' },
+  { key: 'works', label: 'ผลงานเพลง & อัลบั้ม (Works)', route: '/works' },
+  { key: 'dice', label: 'ข้อมูลวง DICE (/dice)', route: '/dice' },
+  { key: 'information', label: 'ข้อมูลศิลปิน (Artist Profile)', route: '/information' },
+  { key: 'prize-guide', label: 'คู่มือพี่ไพรซ์ (Prize Guide)', route: '/prize-guide' },
+  { key: 'social-update', label: 'DICE Social Update', route: '/social-update' },
+  { key: 'gallery', label: 'คลังสื่อ (Gallery)', route: '/gallery' },
+  { key: 'extension', label: 'เครื่องมือติดตาม (Extension)', route: '/extension' },
+  { key: 'about', label: 'เกี่ยวกับเว็บไซต์ (About)', route: '/about' },
+  { key: 'contact', label: 'ติดต่อเรา (Contact)', route: '/contact' },
+  { key: 'help', label: 'ศูนย์ช่วยเหลือ (Help)', route: '/help' },
+  { key: 'roadmap', label: 'DICE Roadmap', route: '/roadmap' },
+];
+
+export function AdminPageBlocksManager() {
+  const {
+    draft: settings,
+    setDraft: setSettings,
+    markSaved,
+    discard,
+    isDirty,
+  } = useAdminDraft<SiteSettings>(() => cmsStore.getSiteSettings());
+  useAdminDirtySync(isDirty);
+
+  const [selectedPage, setSelectedPage] = useState<EditablePageKey>('news');
+  const [isSaving, setIsSaving] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
+  const [showAddBlock, setShowAddBlock] = useState(false);
+
+  const [blockTitle, setBlockTitle] = useState('');
+  const [blockBadge, setBlockBadge] = useState('');
+  const [blockBody, setBlockBody] = useState('');
+  const [blockImage, setBlockImage] = useState('');
+  const [blockCtaLabel, setBlockCtaLabel] = useState('');
+  const [blockCtaUrl, setBlockCtaUrl] = useState('');
+  const [blockAccent, setBlockAccent] = useState<NonNullable<CustomPageBlock['accent']>>('purple');
+
+  const currentOverride: PageOverrideConfig = settings.pageOverrides?.[selectedPage] ?? {};
+  const pageBlocks = (settings.customBlocks ?? [])
+    .filter((b) => b.pageKey === selectedPage)
+    .sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+
+  const updateOverride = (patch: Partial<PageOverrideConfig>) => {
+    setSettings((prev) => ({
+      ...prev,
+      pageOverrides: {
+        ...(prev.pageOverrides ?? {}),
+        [selectedPage]: {
+          ...(prev.pageOverrides?.[selectedPage] ?? {}),
+          ...patch,
+        },
+      },
+    }));
+  };
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      const saved = cmsStore.saveSiteSettings(settings);
+      await cmsStore.flushServerSync();
+      markSaved(saved);
+      setLastSavedAt(Date.now());
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleAddBlock = (e: FormEvent) => {
+    e.preventDefault();
+    if (!blockTitle.trim() && !blockBody.trim()) return;
+    const nextBlock: CustomPageBlock = {
+      id: `pblk-${Date.now()}`,
+      pageKey: selectedPage,
+      title: blockTitle.trim(),
+      body: blockBody.trim(),
+      badge: blockBadge.trim() || undefined,
+      image: blockImage.trim() || undefined,
+      ctaLabel: blockCtaLabel.trim() || undefined,
+      ctaUrl: blockCtaUrl.trim() || undefined,
+      accent: blockAccent,
+      order: pageBlocks.length + 1,
+      isVisible: true,
+    };
+    setSettings((prev) => ({
+      ...prev,
+      customBlocks: [...(prev.customBlocks ?? []), nextBlock],
+    }));
+    setBlockTitle('');
+    setBlockBadge('');
+    setBlockBody('');
+    setBlockImage('');
+    setBlockCtaLabel('');
+    setBlockCtaUrl('');
+    setShowAddBlock(false);
+  };
+
+  const updateBlock = (id: string, patch: Partial<CustomPageBlock>) => {
+    setSettings((prev) => ({
+      ...prev,
+      customBlocks: (prev.customBlocks ?? []).map((b) => (b.id === id ? { ...b, ...patch } : b)),
+    }));
+  };
+
+  const deleteBlock = (id: string) => {
+    setSettings((prev) => ({
+      ...prev,
+      customBlocks: (prev.customBlocks ?? []).filter((b) => b.id !== id),
+    }));
+  };
+
+  const selectedMeta = EDITABLE_PAGE_OPTIONS.find((o) => o.key === selectedPage);
+
+  return (
+    <div className="space-y-5">
+      <div className="rounded-2xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-5 sm:p-6 space-y-4">
+        <ManagerHeader
+          title="จัดการหัวข้อ คำอธิบาย และบล็อกเนื้อหาทุกหน้าเว็บไซต์"
+          subtitle="เลือกหน้าที่ต้องการเพื่อแก้ไขหัวข้อ คำโปรย หรือเพิ่ม/แก้ไข/ลบบล็อกเนื้อหาพิเศษได้ทุกหน้า"
+          action={
+            selectedMeta && (
+              <a
+                href={selectedMeta.route}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-9 px-3.5 rounded-xl border border-[#E6E3EF] dark:border-[#282438] text-xs font-medium text-[#6D4AFF] dark:text-[#B9A7FF] inline-flex items-center gap-1.5 hover:border-[#6D4AFF]"
+              >
+                <span>เปิดหน้า {selectedMeta.route}</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )
+          }
+        />
+
+        {/* Page Selector Pills */}
+        <div className="flex flex-wrap gap-1.5">
+          {EDITABLE_PAGE_OPTIONS.map((opt) => {
+            const count = (settings.customBlocks ?? []).filter((b) => b.pageKey === opt.key).length;
+            const active = selectedPage === opt.key;
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => setSelectedPage(opt.key)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#6D4AFF] border-[#6D4AFF] text-white'
+                    : 'bg-[#FAF9FC] dark:bg-[#110F18] border-[#E6E3EF] dark:border-[#282438] text-[#5F5B70] dark:text-[#B5B0C9] hover:border-[#6D4AFF]'
+                }`}
+              >
+                {opt.label}
+                {count > 0 && <span className="ml-1.5 opacity-80">({count})</span>}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Heading & Copy Override Editor */}
+        <div className="rounded-xl bg-[#FAF9FC] dark:bg-[#110F18] border border-[#E6E3EF] dark:border-[#282438] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+              <LayoutList className="w-4 h-4 text-[#6D4AFF]" />
+              <span>แก้ไขหัวข้อและคำอธิบายของหน้า: {selectedMeta?.label}</span>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(currentOverride.isHidden)}
+                onChange={(e) => updateOverride({ isHidden: e.target.checked })}
+                className="accent-[#6D4AFF]"
+              />
+              <span>ซ่อนส่วนนี้ชั่วคราว (หน้าแรก)</span>
+            </label>
+          </div>
+          <p className="text-[11px] text-[#777584] dark:text-[#A19DB2]">
+            เว้นว่างไว้หากต้องการใช้ข้อความมาตรฐานของระบบ หรือกรอกข้อความใหม่เพื่อแทนที่หัวข้อบนเว็บไซต์ทันที
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className={labelCls}>Eyebrow (ข้อความย่อยเหนือหัวข้อ)</label>
+              <input
+                className={inputCls}
+                value={currentOverride.eyebrow ?? ''}
+                onChange={(e) => updateOverride({ eyebrow: e.target.value })}
+                placeholder="เช่น PRIZE FOR DICE · SPECIAL"
+              />
+            </div>
+            <div>
+              <label className={labelCls}>หัวข้อหลัก (Heading)</label>
+              <input
+                className={inputCls}
+                value={currentOverride.heading ?? ''}
+                onChange={(e) => updateOverride({ heading: e.target.value })}
+                placeholder="หัวข้อหลักของหน้า"
+              />
+            </div>
+            <div>
+              <label className={labelCls}>หัวข้อรอง (Subtitle)</label>
+              <input
+                className={inputCls}
+                value={currentOverride.subtitle ?? ''}
+                onChange={(e) => updateOverride({ subtitle: e.target.value })}
+                placeholder="ข้อความโปรยสั้น"
+              />
+            </div>
+            <div>
+              <label className={labelCls}>คำอธิบายเพิ่มเติม (Description)</label>
+              <input
+                className={inputCls}
+                value={currentOverride.description ?? ''}
+                onChange={(e) => updateOverride({ description: e.target.value })}
+                placeholder="รายละเอียดแนะนำหน้า"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Custom Blocks on Selected Page */}
+      <div className="rounded-2xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-5 sm:p-6 space-y-4">
+        <ManagerHeader
+          title={`บล็อกเนื้อหาพิเศษในหน้า ${selectedMeta?.label} (${pageBlocks.length})`}
+          subtitle="เพิ่มการ์ดประกาศ ภาพประกอบ แบนเนอร์ หรือปุ่มลิงก์เพิ่มเติมบนหน้านี้"
+          action={
+            <AddToggleButton
+              open={showAddBlock}
+              onToggle={() => setShowAddBlock((v) => !v)}
+              label="เพิ่มบล็อกใหม่"
+            />
+          }
+        />
+
+        {showAddBlock && (
+          <form
+            onSubmit={handleAddBlock}
+            className="p-4 rounded-xl bg-[#FAF9FC] dark:bg-[#110F18] border border-[#E6E3EF] dark:border-[#282438] space-y-3"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="md:col-span-2">
+                <label className={labelCls}>หัวข้อบล็อก</label>
+                <input
+                  className={inputCls}
+                  value={blockTitle}
+                  onChange={(e) => setBlockTitle(e.target.value)}
+                  placeholder="เช่น ประกาศกิจกรรมพิเศษหรือข้อมูลสำคัญ"
+                />
+              </div>
+              <div>
+                <label className={labelCls}>ป้ายกำกับ / สีเน้น</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    className={inputCls}
+                    value={blockBadge}
+                    onChange={(e) => setBlockBadge(e.target.value)}
+                    placeholder="NOTICE"
+                  />
+                  <select
+                    className={inputCls}
+                    value={blockAccent}
+                    onChange={(e) => setBlockAccent(e.target.value as NonNullable<CustomPageBlock['accent']>)}
+                  >
+                    <option value="purple">Purple</option>
+                    <option value="blue">Blue</option>
+                    <option value="rose">Rose</option>
+                    <option value="emerald">Emerald</option>
+                    <option value="amber">Amber</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div>
+              <label className={labelCls}>เนื้อหาข้อความ</label>
+              <textarea
+                rows={3}
+                className={textareaCls}
+                value={blockBody}
+                onChange={(e) => setBlockBody(e.target.value)}
+                placeholder="รายละเอียดข้อความที่จะแสดงในการ์ด..."
+              />
+            </div>
+            <AdminMediaUploader
+              label="รูปภาพหรือวิดีโอประกอบบล็อก (ถ้ามี)"
+              compact
+              value={blockImage}
+              onChange={setBlockImage}
+            />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className={labelCls}>ข้อความปุ่ม CTA (ถ้ามี)</label>
+                <input
+                  className={inputCls}
+                  value={blockCtaLabel}
+                  onChange={(e) => setBlockCtaLabel(e.target.value)}
+                  placeholder="เช่น อ่านรายละเอียด / เปิดลิงก์"
+                />
+              </div>
+              <div>
+                <label className={labelCls}>URL ปลายทางปุ่ม CTA</label>
+                <input
+                  className={inputCls}
+                  value={blockCtaUrl}
+                  onChange={(e) => setBlockCtaUrl(e.target.value)}
+                  placeholder="/news หรือ https://..."
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAddBlock(false)}
+                className="h-9 px-4 rounded-xl border border-[#E6E3EF] dark:border-[#282438] text-xs cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="submit"
+                className="h-9 px-5 rounded-xl bg-[#6D4AFF] hover:bg-[#5734E6] text-white text-xs font-medium cursor-pointer"
+              >
+                เพิ่มบล็อกลงรายการ
+              </button>
+            </div>
+          </form>
+        )}
+
+        {pageBlocks.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[#DFD6FF] dark:border-[#342A5B] p-6 text-center text-xs text-[#777584] dark:text-[#A19DB2]">
+            ยังไม่มีบล็อกเนื้อหาพิเศษในหน้านี้ — กด “เพิ่มบล็อกใหม่” เพื่อเพิ่มเนื้อหาได้ทันที
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {pageBlocks.map((block) => (
+              <div
+                key={block.id}
+                className="rounded-xl border border-[#E6E3EF] dark:border-[#282438] bg-[#FAF9FC] dark:bg-[#110F18] p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[#6D4AFF]" />
+                    <span className="text-xs font-semibold">{block.title || '(ไม่มีหัวข้อ)'}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => updateBlock(block.id, { isVisible: !block.isVisible })}
+                      className={`h-8 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer ${
+                        block.isVisible
+                          ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300'
+                          : 'border-[#E6E3EF] dark:border-[#282438] text-[#777584]'
+                      }`}
+                    >
+                      {block.isVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                      <span>{block.isVisible ? 'แสดง' : 'ซ่อน'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteBlock(block.id)}
+                      className="h-8 px-2.5 rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 text-xs inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>ลบ</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <div className="md:col-span-2">
+                    <label className={labelCls}>หัวข้อ</label>
+                    <input
+                      className={inputCls}
+                      value={block.title}
+                      onChange={(e) => updateBlock(block.id, { title: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>ป้ายกำกับ</label>
+                    <input
+                      className={inputCls}
+                      value={block.badge ?? ''}
+                      onChange={(e) => updateBlock(block.id, { badge: e.target.value || undefined })}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className={labelCls}>ข้อความ</label>
+                  <textarea
+                    rows={2}
+                    className={textareaCls}
+                    value={block.body}
+                    onChange={(e) => updateBlock(block.id, { body: e.target.value })}
+                  />
+                </div>
+                <AdminMediaUploader
+                  compact
+                  value={block.image ?? ''}
+                  onChange={(url) => updateBlock(block.id, { image: url || undefined })}
+                />
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className={labelCls}>ปุ่ม CTA</label>
+                    <input
+                      className={inputCls}
+                      value={block.ctaLabel ?? ''}
+                      onChange={(e) => updateBlock(block.id, { ctaLabel: e.target.value || undefined })}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>ลิงก์ปลายทาง</label>
+                    <input
+                      className={inputCls}
+                      value={block.ctaUrl ?? ''}
+                      onChange={(e) => updateBlock(block.id, { ctaUrl: e.target.value || undefined })}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>ลำดับ & สีเน้น</label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="number"
+                        className={inputCls}
+                        value={block.order}
+                        onChange={(e) => updateBlock(block.id, { order: Number(e.target.value) || 1 })}
+                      />
+                      <select
+                        className={inputCls}
+                        value={block.accent || 'purple'}
+                        onChange={(e) =>
+                          updateBlock(block.id, {
+                            accent: e.target.value as NonNullable<CustomPageBlock['accent']>,
+                          })
+                        }
+                      >
+                        <option value="purple">Purple</option>
+                        <option value="blue">Blue</option>
+                        <option value="rose">Rose</option>
+                        <option value="emerald">Emerald</option>
+                        <option value="amber">Amber</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <AdminSaveBar
+        isDirty={isDirty}
+        isSaving={isSaving}
+        lastSavedAt={lastSavedAt}
+        onSave={handleSave}
+        onDiscard={discard}
+      />
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 17. DICE SOCIAL UPDATE MANAGER (REAL-TIME X / TIKTOK / IG FEED)
+ * ========================================================================== */
+const SOCIAL_ENTITY_LIST: SocialEntityKey[] = [
+  'DICE',
+  'DICERED',
+  'DICEBLUE',
+  'MIN',
+  'ALEX',
+  'JAY',
+  'APO',
+  'JISANG',
+  'OBO',
+  'CHEESE',
+  'MADDOC',
+  'OTTO',
+  'FRAME',
+];
+
+const DEFAULT_HANDLE_BY_ENTITY: Record<SocialEntityKey, Record<SocialPlatform, string>> = {
+  DICE: { X: '@DICE_SONRAY', TikTok: '@dice.sonray', Instagram: '@dice.sonray' },
+  DICERED: { X: '@DICE_SONRAY', TikTok: '@dice.sonray', Instagram: '@dice.sonray' },
+  DICEBLUE: { X: '@DICE_SONRAY', TikTok: '@dice.sonray', Instagram: '@dice.sonray' },
+  MIN: { X: '@mintnk_', TikTok: '@min.diceofficial', Instagram: '@min.diceofficial' },
+  ALEX: { X: '@alexbucklandd', TikTok: '@alex.diceofficial', Instagram: '@alex.diceofficial' },
+  JAY: { X: '@Jaykansopon', TikTok: '@jay.diceofficial', Instagram: '@jay.diceofficial' },
+  APO: { X: '@apowachirakon', TikTok: '@apo.diceofficial', Instagram: '@apo.diceofficial' },
+  JISANG: { X: '@jisangakira', TikTok: '@jisang.diceofficial', Instagram: '@jisang.diceofficial' },
+  OBO: { X: '@oboaphinat', TikTok: '@obo.diceofficial', Instagram: '@obo.diceofficial' },
+  CHEESE: { X: '@cheesechayapol', TikTok: '@cheese.diceofficial', Instagram: '@cheese.diceofficial' },
+  MADDOC: { X: '@maddocdavies', TikTok: '@maddoc.diceofficial', Instagram: '@maddoc.diceofficial' },
+  OTTO: { X: '@ottosippavich', TikTok: '@otto.diceofficial', Instagram: '@otto.diceofficial' },
+  FRAME: { X: '@tanannat_tt', TikTok: '@frame.diceofficial', Instagram: '@frame.diceofficial' },
+};
+
+export function AdminSocialFeedManager() {
+  const { accessToken } = useAdminAuth();
+  const [posts, setPosts] = useState<SocialPostItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
+  const [filterEntity, setFilterEntity] = useState<'ALL' | SocialEntityKey>('ALL');
+
+  const [entity, setEntity] = useState<SocialEntityKey>('DICE');
+  const [platform, setPlatform] = useState<SocialPlatform>('X');
+  const [authorHandle, setAuthorHandle] = useState(DEFAULT_HANDLE_BY_ENTITY.DICE.X);
+  const [content, setContent] = useState('');
+  const [mediaUrl, setMediaUrl] = useState('');
+  const [postUrl, setPostUrl] = useState('');
+
+  const loadFeed = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/social/feed', { cache: 'no-store' });
+      const data = (await res.json()) as { posts?: SocialPostItem[] };
+      setPosts(Array.isArray(data.posts) ? data.posts : []);
+    } catch {
+      setPosts([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadFeed();
+    const es = new EventSource('/api/social/stream');
+    const handleRefresh = () => {
+      void loadFeed();
+    };
+    es.addEventListener('social_sync', handleRefresh);
+    es.addEventListener('post_added', handleRefresh);
+    es.addEventListener('post_updated', handleRefresh);
+    es.addEventListener('post_deleted', handleRefresh);
+    es.addEventListener('feed_synced', handleRefresh);
+    return () => {
+      es.close();
+    };
+  }, []);
+
+  const handleSyncNow = async () => {
+    setSyncing(true);
+    setStatusMessage(null);
+    try {
+      const res = await fetch('/api/social/sync', { method: 'POST' });
+      const data = (await res.json()) as { ok?: boolean; posts?: SocialPostItem[]; addedCount?: number; message?: string };
+      if (Array.isArray(data.posts)) {
+        setPosts(data.posts);
+      }
+      setStatusMessage(
+        data.ok
+          ? `ซิงก์เรียบร้อย (${data.addedCount ? `พบโพสต์ใหม่ ${data.addedCount} รายการ` : 'ข้อมูลเป็นปัจจุบันแล้ว'})`
+          : data.message || 'ซิงก์ไม่สำเร็จ'
+      );
+    } catch {
+      setStatusMessage('ไม่สามารถเชื่อมต่อระบบซิงก์ได้ในขณะนี้');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleCreatePost = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!accessToken || (!content.trim() && !postUrl.trim())) return;
+    setSyncing(true);
+    setStatusMessage(null);
+    try {
+      const res = await fetch('/api/admin/social/posts', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          entity,
+          platform,
+          handle: authorHandle.trim() || DEFAULT_HANDLE_BY_ENTITY[entity][platform],
+          authorName: entity,
+          content: content.trim(),
+          mediaUrl: mediaUrl.trim() || undefined,
+          postUrl: postUrl.trim() || 'https://x.com/DICE_SONRAY',
+          postedAt: new Date().toISOString(),
+        }),
+      });
+      if (res.ok) {
+        setContent('');
+        setMediaUrl('');
+        setPostUrl('');
+        setShowAdd(false);
+        setStatusMessage('เพิ่มโพสต์เรียลไทม์สำเร็จ');
+        await loadFeed();
+      } else {
+        setStatusMessage('ไม่สามารถเพิ่มโพสต์ได้ กรุณาตรวจสอบสิทธิ์แอดมิน');
+      }
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleDeletePost = async (id: string) => {
+    if (!accessToken) return;
+    const res = await fetch(`/api/admin/social/posts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (res.ok) {
+      setPosts((prev) => prev.filter((p) => p.id !== id));
+      setStatusMessage('ลบโพสต์เรียบร้อยและอัปเดตทุกหน้าจอทันที');
+    }
+  };
+
+  const visiblePosts =
+    filterEntity === 'ALL' ? posts : posts.filter((p) => p.entity === filterEntity);
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-5 sm:p-6 space-y-4">
+        <ManagerHeader
+          title="จัดการฟีด DICE Social Update (เรียลไทม์ X / TikTok / IG)"
+          subtitle="เพิ่ม ลบ หรือซิงก์โพสต์จาก DICE, DICERED, DICEBLUE และสมาชิกทั้ง 10 คนแบบเรียลไทม์ทุกหน้าจอ"
+          action={
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={() => void handleSyncNow()}
+                className="h-9 px-3.5 rounded-xl border border-[#E6E3EF] dark:border-[#282438] text-xs font-medium inline-flex items-center gap-1.5 hover:border-[#6D4AFF] cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                <span>ซิงก์ฟีดล่าสุด</span>
+              </button>
+              <AddToggleButton open={showAdd} onToggle={() => setShowAdd((v) => !v)} label="เพิ่มโพสต์โซเชียล" />
+            </div>
+          }
+        />
+
+        {statusMessage && (
+          <div className="rounded-xl bg-[#F8F5FF] dark:bg-[#1C1730] border border-[#DFD6FF] dark:border-[#342A5B] px-3.5 py-2 text-xs text-[#4930A8] dark:text-[#D5C9FF]">
+            {statusMessage}
+          </div>
+        )}
+
+        {showAdd && (
+          <form
+            onSubmit={handleCreatePost}
+            className="p-4 rounded-xl bg-[#FAF9FC] dark:bg-[#110F18] border border-[#E6E3EF] dark:border-[#282438] space-y-3"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label className={labelCls}>ศิลปิน / ยูนิต</label>
+                <select
+                  className={inputCls}
+                  value={entity}
+                  onChange={(e) => {
+                    const nextEntity = e.target.value as SocialEntityKey;
+                    setEntity(nextEntity);
+                    setAuthorHandle(DEFAULT_HANDLE_BY_ENTITY[nextEntity][platform]);
+                  }}
+                >
+                  {SOCIAL_ENTITY_LIST.map((ent) => (
+                    <option key={ent} value={ent}>
+                      {ent}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>แพลตฟอร์ม</label>
+                <select
+                  className={inputCls}
+                  value={platform}
+                  onChange={(e) => {
+                    const nextPlat = e.target.value as SocialPlatform;
+                    setPlatform(nextPlat);
+                    setAuthorHandle(DEFAULT_HANDLE_BY_ENTITY[entity][nextPlat]);
+                  }}
+                >
+                  <option value="X">X (Twitter)</option>
+                  <option value="TikTok">TikTok</option>
+                  <option value="Instagram">Instagram</option>
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>ชื่อบัญชี (Handle)</label>
+                <input
+                  className={inputCls}
+                  value={authorHandle}
+                  onChange={(e) => setAuthorHandle(e.target.value)}
+                />
+              </div>
+            </div>
+            <div>
+              <label className={labelCls}>ข้อความโพสต์ / แคปชัน</label>
+              <textarea
+                rows={3}
+                className={textareaCls}
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                placeholder="วางข้อความหรือแคปชันจากโพสต์ X / TikTok / IG..."
+              />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className={labelCls}>ลิงก์โพสต์ต้นทาง (URL)</label>
+                <input
+                  className={inputCls}
+                  value={postUrl}
+                  onChange={(e) => setPostUrl(e.target.value)}
+                  placeholder="https://x.com/..."
+                />
+              </div>
+              <div>
+                <label className={labelCls}>URL รูปภาพ / วิดีโอประกอบ (ถ้ามี)</label>
+                <input
+                  className={inputCls}
+                  value={mediaUrl}
+                  onChange={(e) => setMediaUrl(e.target.value)}
+                  placeholder="https://..."
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={syncing}
+                className="h-9 px-5 rounded-xl bg-[#6D4AFF] hover:bg-[#5734E6] text-white text-xs font-medium cursor-pointer"
+              >
+                โพสต์ขึ้นหน้า DICE Social Update ทันที
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => setFilterEntity('ALL')}
+            className={`px-3 py-1 rounded-xl text-xs font-medium border cursor-pointer ${
+              filterEntity === 'ALL'
+                ? 'bg-[#6D4AFF] border-[#6D4AFF] text-white'
+                : 'border-[#E6E3EF] dark:border-[#282438] text-[#777584]'
+            }`}
+          >
+            ทั้งหมด ({posts.length})
+          </button>
+          {SOCIAL_ENTITY_LIST.map((ent) => (
+            <button
+              key={ent}
+              type="button"
+              onClick={() => setFilterEntity(ent)}
+              className={`px-3 py-1 rounded-xl text-xs font-medium border cursor-pointer ${
+                filterEntity === ent
+                  ? 'bg-[#6D4AFF] border-[#6D4AFF] text-white'
+                  : 'border-[#E6E3EF] dark:border-[#282438] text-[#777584]'
+              }`}
+            >
+              {ent}
+            </button>
+          ))}
+        </div>
+
+        {loading ? (
+          <p className="text-xs text-[#777584] py-4">กำลังโหลดฟีด...</p>
+        ) : visiblePosts.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[#DFD6FF] dark:border-[#342A5B] p-6 text-center text-xs text-[#777584]">
+            ยังไม่มีโพสต์ในหมวดนี้ — กด “ซิงก์ฟีดล่าสุด” หรือ “เพิ่มโพสต์โซเชียล” ด้านบน
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {visiblePosts.map((post) => (
+              <div
+                key={post.id}
+                className="rounded-xl border border-[#E6E3EF] dark:border-[#282438] bg-[#FAF9FC] dark:bg-[#110F18] p-3.5 flex items-start justify-between gap-3"
+              >
+                <div className="space-y-1 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="px-2 py-0.5 rounded bg-[#EFEAFF] dark:bg-[#241D3D] text-[#6D4AFF] dark:text-[#CBBFFF] font-semibold">
+                      {post.entity}
+                    </span>
+                    <span className="uppercase font-semibold text-[#777584]">{post.platform}</span>
+                    <span className="text-[#4930A8] dark:text-[#B9A7FF]">
+                      {post.handle || post.authorHandle}
+                    </span>
+                    <span className="text-[11px] text-[#8E89A3] tabular-nums">
+                      {new Date(post.postedAt || post.publishedAt || Date.now()).toLocaleString('th-TH')}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#22212A] dark:text-[#F4F3F8] whitespace-pre-line break-words">
+                    {post.content}
+                  </p>
+                  {post.postUrl && (
+                    <a
+                      href={post.postUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] text-[#6D4AFF] hover:underline"
+                    >
+                      <span>{post.postUrl}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleDeletePost(post.id)}
+                  className="h-8 px-2.5 rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 text-xs inline-flex items-center cursor-pointer shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+

@@ -3,41 +3,109 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { AnimatePresence, motion, MotionConfig } from 'motion/react';
-import { Component, ErrorInfo, ReactNode, useCallback, useEffect, useState } from 'react';
-import { AboutWebsitePage } from './components/AboutWebsitePage';
-import { AncientTomeDocumentary } from './components/AncientTomeDocumentary';
+import { motion, MotionConfig } from 'motion/react';
+import {
+  Component,
+  ErrorInfo,
+  lazy,
+  ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { ArtistInfoSection } from './components/ArtistInfoSection';
-import { ContactPage } from './components/ContactPage';
+import { AutoTranslateEngine } from './components/AutoTranslateEngine';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { DiceBackgroundDecor } from './components/DiceBackgroundDecor';
-import { DicePages, DiceSubPage } from './components/DicePages';
+import type { DiceSubPage } from './components/DicePages';
 import { DiceRollGimmick } from './components/DiceRollGimmick';
 import { FloatingHeader } from './components/FloatingHeader';
 import { Footer } from './components/Footer';
-import { GallerySection } from './components/GallerySection';
 import { HeroBanner } from './components/HeroBanner';
-import { HelpPage } from './components/HelpPage';
-import { LegalDocumentPage } from './components/LegalDocumentPage';
-import { MemberDashboardPage } from './components/MemberDashboardPage';
-import { MemberLoginPage } from './components/MemberLoginPage';
-import { MemberPortalModal } from './components/MemberPortalModal';
 import { NewsSection } from './components/NewsSection';
-import { PreLaunchCountdownPage } from './components/PreLaunchCountdownPage';
-import { PrizeGuidePage } from './components/PrizeGuidePage';
-import { RoadmapPage } from './components/RoadmapPage';
 import { ScheduleSection } from './components/ScheduleSection';
-import { SearchModal } from './components/SearchModal';
-import { SearchPage } from './components/SearchPage';
 import { TodayUpdateSection } from './components/TodayUpdateSection';
 import { WorksSection } from './components/WorksSection';
-import { AdminDashboardPage } from './components/admin/AdminDashboardPage';
-import { AdminLoginPage } from './components/admin/AdminLoginPage';
 import { ProtectedAdminRoute } from './components/admin/ProtectedAdminRoute';
-import { DiceChartPage } from './components/extensions/DiceChartPage';
-import { DiceLiveCountPage } from './components/extensions/DiceLiveCountPage';
-import { DiceTrendsXPage } from './components/extensions/DiceTrendsXPage';
-import { ExtensionHubPage } from './components/extensions/ExtensionHubPage';
+
+const AboutWebsitePage = lazy(() =>
+  import('./components/AboutWebsitePage').then((m) => ({ default: m.AboutWebsitePage }))
+);
+const AncientTomeDocumentary = lazy(() =>
+  import('./components/AncientTomeDocumentary').then((m) => ({
+    default: m.AncientTomeDocumentary,
+  }))
+);
+const ContactPage = lazy(() =>
+  import('./components/ContactPage').then((m) => ({ default: m.ContactPage }))
+);
+const DicePages = lazy(() =>
+  import('./components/DicePages').then((m) => ({ default: m.DicePages }))
+);
+const GallerySection = lazy(() =>
+  import('./components/GallerySection').then((m) => ({ default: m.GallerySection }))
+);
+const HelpPage = lazy(() =>
+  import('./components/HelpPage').then((m) => ({ default: m.HelpPage }))
+);
+const LegalDocumentPage = lazy(() =>
+  import('./components/LegalDocumentPage').then((m) => ({ default: m.LegalDocumentPage }))
+);
+const MemberDashboardPage = lazy(() =>
+  import('./components/MemberDashboardPage').then((m) => ({ default: m.MemberDashboardPage }))
+);
+const MemberLoginPage = lazy(() =>
+  import('./components/MemberLoginPage').then((m) => ({ default: m.MemberLoginPage }))
+);
+const MemberPortalModal = lazy(() =>
+  import('./components/MemberPortalModal').then((m) => ({ default: m.MemberPortalModal }))
+);
+const PreLaunchCountdownPage = lazy(() =>
+  import('./components/PreLaunchCountdownPage').then((m) => ({
+    default: m.PreLaunchCountdownPage,
+  }))
+);
+const PrizeGuidePage = lazy(() =>
+  import('./components/PrizeGuidePage').then((m) => ({ default: m.PrizeGuidePage }))
+);
+const RoadmapPage = lazy(() =>
+  import('./components/RoadmapPage').then((m) => ({ default: m.RoadmapPage }))
+);
+const SearchModal = lazy(() =>
+  import('./components/SearchModal').then((m) => ({ default: m.SearchModal }))
+);
+const SearchPage = lazy(() =>
+  import('./components/SearchPage').then((m) => ({ default: m.SearchPage }))
+);
+const SocialUpdatePage = lazy(() =>
+  import('./components/SocialUpdatePage').then((m) => ({ default: m.SocialUpdatePage }))
+);
+const AdminDashboardPage = lazy(() =>
+  import('./components/admin/AdminDashboardPage').then((m) => ({
+    default: m.AdminDashboardPage,
+  }))
+);
+const AdminLoginPage = lazy(() =>
+  import('./components/admin/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage }))
+);
+const DiceChartPage = lazy(() =>
+  import('./components/extensions/DiceChartPage').then((m) => ({ default: m.DiceChartPage }))
+);
+const DiceLiveCountPage = lazy(() =>
+  import('./components/extensions/DiceLiveCountPage').then((m) => ({
+    default: m.DiceLiveCountPage,
+  }))
+);
+const DiceTrendsXPage = lazy(() =>
+  import('./components/extensions/DiceTrendsXPage').then((m) => ({ default: m.DiceTrendsXPage }))
+);
+const ExtensionHubPage = lazy(() =>
+  import('./components/extensions/ExtensionHubPage').then((m) => ({
+    default: m.ExtensionHubPage,
+  }))
+);
 import { AdminAuthProvider, useAdminAuth } from './context/AdminAuthContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { MemberAuthProvider } from './context/MemberAuthContext';
@@ -172,7 +240,9 @@ function AppContent() {
     window.addEventListener('focus', onWindowFocus);
     document.addEventListener('visibilitychange', onVisibilityChange);
     void cmsStore.hydrateFromServer({ force: true });
+    const unsubscribeRealtime = cmsStore.subscribeRealtimeSync();
     return () => {
+      unsubscribeRealtime();
       window.removeEventListener('pfd-cms-updated', onCmsUpdated);
       window.removeEventListener('focus', onWindowFocus);
       document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -188,7 +258,7 @@ function AppContent() {
   useEffect(() => {
     const desc =
       pathname === '/documentary'
-        ? 'สารคดีน้องไดซ์'
+        ? 'DOCUMENTARY OF DICE'
         : 'PRIZE FOR DICE แพลตฟอร์มข่าวสาร ตารางงาน #DICESCHEDULE ผลงานเพลง อัลบั้ม คลังภาพ และข้อมูลสมาชิกทั้ง 10 คนของวง DICE (SONRAY MUSIC)';
 
     const setMeta = (selector: string, val: string) => {
@@ -199,37 +269,54 @@ function AppContent() {
     setMeta('meta[property="og:description"]', desc);
   }, [pathname]);
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const _refreshKey = cmsVersion;
-  const siteSettings = localizeSiteSettings(contentRepository.getSiteSettings(), lang);
-  const rawNavigation = contentRepository.getNavigation();
-  const navigation = {
-    menuItems: localizeMenuItems(rawNavigation.menuItems, lang),
-    megaMenuColumns: localizeMegaColumns(rawNavigation.megaMenuColumns, lang),
-    megaMenuSpotlights: localizeSpotlights(rawNavigation.megaMenuSpotlights, lang),
-  };
-  const rawHomepage = contentRepository.getHomepageConfig();
-  const homepage = {
-    ...rawHomepage,
-    todayUpdates: localizeTodayUpdates(rawHomepage.todayUpdates, lang),
-    dicePicks: localizeDicePicks(rawHomepage.dicePicks, lang),
-  };
-  const news = localizeNewsItems(contentRepository.getPublishedNews(), lang);
-  const schedules = localizeSchedules(contentRepository.getSchedules(), lang);
-  const workBlocks = localizeWorkBlocks(contentRepository.getWorkCategoryBlocks(), lang);
-  const works = localizeWorkItems(contentRepository.getWorks(), lang);
-  const gallery = localizeGallery(contentRepository.getGallery(), lang);
-  const rawArtistInfo = contentRepository.getArtistInformation();
-  const diceBlocks = localizeDiceBlocks(contentRepository.getDiceCategoryBlocks(), lang);
-  const artistInfo = {
-    members: localizeMembers(rawArtistInfo.members, lang),
-    facts: localizeFacts(rawArtistInfo.facts, lang),
-  };
+  const {
+    siteSettings,
+    navigation,
+    homepage,
+    news,
+    schedules,
+    workBlocks,
+    works,
+    gallery,
+    diceBlocks,
+    artistInfo,
+  } = useMemo(() => {
+    void cmsVersion;
+    const localizedSettings = localizeSiteSettings(contentRepository.getSiteSettings(), lang);
+    const rawNavigation = contentRepository.getNavigation();
+    const localizedNavigation = {
+      menuItems: localizeMenuItems(rawNavigation.menuItems, lang),
+      megaMenuColumns: localizeMegaColumns(rawNavigation.megaMenuColumns, lang),
+      megaMenuSpotlights: localizeSpotlights(rawNavigation.megaMenuSpotlights, lang),
+    };
+    const rawHomepage = contentRepository.getHomepageConfig();
+    const localizedHomepage = {
+      ...rawHomepage,
+      todayUpdates: localizeTodayUpdates(rawHomepage.todayUpdates, lang),
+      dicePicks: localizeDicePicks(rawHomepage.dicePicks, lang),
+    };
+    const rawArtistInfo = contentRepository.getArtistInformation();
+    return {
+      siteSettings: localizedSettings,
+      navigation: localizedNavigation,
+      homepage: localizedHomepage,
+      news: localizeNewsItems(contentRepository.getPublishedNews(), lang),
+      schedules: localizeSchedules(contentRepository.getSchedules(), lang),
+      workBlocks: localizeWorkBlocks(contentRepository.getWorkCategoryBlocks(), lang),
+      works: localizeWorkItems(contentRepository.getWorks(), lang),
+      gallery: localizeGallery(contentRepository.getGallery(), lang),
+      diceBlocks: localizeDiceBlocks(contentRepository.getDiceCategoryBlocks(), lang),
+      artistInfo: {
+        members: localizeMembers(rawArtistInfo.members, lang),
+        facts: localizeFacts(rawArtistInfo.facts, lang),
+      },
+    };
+  }, [cmsVersion, lang]);
 
-  const parsedCountdownMs = (() => {
+  const parsedCountdownMs = useMemo(() => {
     const ms = Date.parse(siteSettings.countdownTargetIso || '2026-12-16T20:00:00+07:00');
     return Number.isFinite(ms) ? ms : Date.parse('2026-12-16T20:00:00+07:00');
-  })();
+  }, [siteSettings.countdownTargetIso]);
   const [countdownNowMs, setCountdownNowMs] = useState(() => Date.now());
   const isDashMode = Boolean(siteSettings.countdownDashMode);
   const isCountdownActive =
@@ -243,7 +330,7 @@ function AppContent() {
   useEffect(() => {
     const title =
       pathname === '/documentary'
-        ? 'สารคดีน้องไดซ์'
+        ? 'DOCUMENTARY OF DICE'
         : isShowingCountdownScreen
         ? 'PRIZE FOR DICE — Coming Soon'
         : 'PRIZE FOR DICE — ข่าวสาร ตารางงาน ผลงาน และข้อมูลวง DICE (SONRAY MUSIC)';
@@ -252,20 +339,31 @@ function AppContent() {
     if (ogTitle) ogTitle.setAttribute('content', title);
   }, [pathname, isShowingCountdownScreen]);
 
+  // Schedule a single overflow-safe wake-up timeout for countdown expiry (zero 1Hz root re-renders)
   useEffect(() => {
     setCountdownNowMs(Date.now());
-    if (!siteSettings.preLaunchEnabled) return;
-    const remaining = parsedCountdownMs - Date.now();
-    if (remaining <= 0) return;
-    const timer = window.setInterval(() => {
-      const now = Date.now();
-      setCountdownNowMs(now);
-      if (now >= parsedCountdownMs) {
-        window.clearInterval(timer);
+    if (!siteSettings.preLaunchEnabled || isDashMode) return;
+    let timerId: number | null = null;
+    const scheduleNext = () => {
+      const remaining = parsedCountdownMs - Date.now();
+      if (remaining <= 0) {
+        setCountdownNowMs(Date.now());
+        return;
       }
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [siteSettings.preLaunchEnabled, parsedCountdownMs]);
+      const delay = Math.min(remaining, 86_400_000);
+      timerId = window.setTimeout(() => {
+        if (Date.now() >= parsedCountdownMs) {
+          setCountdownNowMs(Date.now());
+        } else {
+          scheduleNext();
+        }
+      }, delay);
+    };
+    scheduleNext();
+    return () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [siteSettings.preLaunchEnabled, isDashMode, parsedCountdownMs]);
 
   // Resolve active modals from current localized datasets
   const activeArticle = selectedArticle
@@ -332,7 +430,7 @@ function AppContent() {
         window.history.pushState({}, '', browserPath);
       }
       setPathname(normalized);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
 
       if (targetItemId) {
         const matchedNews = news.find((n) => n.id === targetItemId);
@@ -377,6 +475,10 @@ function AppContent() {
       return <PrizeGuidePage onNavigate={(path) => navigateTo(path)} />;
     }
 
+    if (pathname === '/social-update') {
+      return <SocialUpdatePage onNavigate={(path) => navigateTo(path)} />;
+    }
+
     if (pathname === '/roadmap') {
       return <RoadmapPage onNavigate={(path) => navigateTo(path)} />;
     }
@@ -386,7 +488,7 @@ function AppContent() {
     }
 
     if (pathname === '/contact') {
-      return <ContactPage settings={siteSettings} />;
+      return <ContactPage settings={siteSettings} onNavigate={(path) => navigateTo(path)} />;
     }
 
     if (pathname === '/help') {
@@ -613,30 +715,38 @@ function AppContent() {
   return (
     <>
       {pathname === '/admin/login' ? (
-        <AdminLoginPage
-          isDark={isDark}
-          onToggleTheme={() => setIsDark((prev) => !prev)}
-          onNavigateHome={() => navigateTo('/')}
-          onNavigateDashboard={() => navigateTo('/admin')}
-        />
-      ) : pathname === '/admin' || pathname.startsWith('/admin/') ? (
-        <ProtectedAdminRoute onRedirectToLogin={() => navigateTo('/admin/login')}>
-          <AdminDashboardPage
+        <Suspense fallback={<div className="min-h-screen bg-[#0D0C12]" />}>
+          <AdminLoginPage
             isDark={isDark}
             onToggleTheme={() => setIsDark((prev) => !prev)}
             onNavigateHome={() => navigateTo('/')}
+            onNavigateDashboard={() => navigateTo('/admin')}
           />
+        </Suspense>
+      ) : pathname === '/admin' || pathname.startsWith('/admin/') ? (
+        <ProtectedAdminRoute onRedirectToLogin={() => navigateTo('/admin/login')}>
+          <Suspense fallback={<div className="min-h-screen bg-[#F7F6FC] dark:bg-[#0D0C12]" />}>
+            <AdminDashboardPage
+              isDark={isDark}
+              onToggleTheme={() => setIsDark((prev) => !prev)}
+              onNavigateHome={() => navigateTo('/')}
+            />
+          </Suspense>
         </ProtectedAdminRoute>
       ) : isShowingCountdownScreen ? (
-        <PreLaunchCountdownPage
-          targetIso={siteSettings.countdownTargetIso}
-          dashMode={isDashMode}
-          onNavigateAdmin={() => navigateTo('/admin')}
-          onNavigateHome={() => navigateTo('/')}
-          onCountdownComplete={() => setCountdownNowMs(Date.now() + 1000)}
-        />
+        <Suspense fallback={<div className="min-h-screen bg-[#07070D]" />}>
+          <PreLaunchCountdownPage
+            targetIso={siteSettings.countdownTargetIso}
+            dashMode={isDashMode}
+            onNavigateAdmin={() => navigateTo('/admin')}
+            onNavigateHome={() => navigateTo('/')}
+            onCountdownComplete={() => setCountdownNowMs(Date.now() + 1000)}
+          />
+        </Suspense>
       ) : pathname === '/documentary' ? (
-        <AncientTomeDocumentary standalone />
+        <Suspense fallback={<div className="min-h-screen bg-[#0D0B12]" />}>
+          <AncientTomeDocumentary standalone />
+        </Suspense>
       ) : pathname === '/gallery' ||
         pathname === '/dice/gallery' ||
         pathname.startsWith('/gallery/') ? (
@@ -644,15 +754,19 @@ function AppContent() {
           key="gallery-shell"
           className="relative min-h-screen bg-[#F7F7FA] dark:bg-[#0D0C12] text-[#22212A] dark:text-[#F4F3F8]"
         >
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-          >
-            {renderPublicPage()}
-          </motion.div>
+          <Suspense fallback={<div className="min-h-screen bg-[#ECE9F6]/75 dark:bg-[#0D0B14]" />}>
+            <motion.div
+              initial={{ opacity: 0.72, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            >
+              {renderPublicPage()}
+            </motion.div>
+          </Suspense>
           <CookieConsentBanner onNavigate={(path) => navigateTo(path)} />
-          <MemberPortalModal onNavigate={(path) => navigateTo(path)} />
+          <Suspense fallback={null}>
+            <MemberPortalModal onNavigate={(path) => navigateTo(path)} />
+          </Suspense>
         </div>
       ) : (
         <div className="relative min-h-screen bg-[#FFFFFF] dark:bg-[#0D0C12] text-[#22212A] dark:text-[#F4F3F8] flex flex-col">
@@ -671,17 +785,16 @@ function AppContent() {
           />
 
           <main className="relative flex-1">
-            <AnimatePresence mode="wait">
+            <Suspense fallback={<div className="min-h-[60vh]" />}>
               <motion.div
                 key={pathname}
-                initial={{ opacity: 0, y: 8 }}
+                initial={{ opacity: 0.72, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
               >
                 {renderPublicPage()}
               </motion.div>
-            </AnimatePresence>
+            </Suspense>
           </main>
 
           <Footer
@@ -693,25 +806,31 @@ function AppContent() {
 
           <CookieConsentBanner onNavigate={(path) => navigateTo(path)} />
 
-          <SearchModal
-            isOpen={isSearchOpen}
-            onClose={() => setIsSearchOpen(false)}
-            onSelectNews={(item) => {
-              navigateTo('/news', item.id);
-            }}
-            onSelectSchedule={(item) => {
-              navigateTo('/schedule', item.id);
-            }}
-            onSelectWork={(item) => {
-              navigateTo(`/works/${item.categorySlug}`, item.id);
-            }}
-            onSelectGallery={(item) => {
-              navigateTo('/gallery', item.id);
-            }}
-            onJumpToSection={(target) => navigateTo(target)}
-          />
+          {isSearchOpen && (
+            <Suspense fallback={null}>
+              <SearchModal
+                isOpen={isSearchOpen}
+                onClose={() => setIsSearchOpen(false)}
+                onSelectNews={(item) => {
+                  navigateTo('/news', item.id);
+                }}
+                onSelectSchedule={(item) => {
+                  navigateTo('/schedule', item.id);
+                }}
+                onSelectWork={(item) => {
+                  navigateTo(`/works/${item.categorySlug}`, item.id);
+                }}
+                onSelectGallery={(item) => {
+                  navigateTo('/gallery', item.id);
+                }}
+                onJumpToSection={(target) => navigateTo(target)}
+              />
+            </Suspense>
+          )}
 
-          <MemberPortalModal onNavigate={(path) => navigateTo(path)} />
+          <Suspense fallback={null}>
+            <MemberPortalModal onNavigate={(path) => navigateTo(path)} />
+          </Suspense>
         </div>
       )}
 
@@ -751,6 +870,7 @@ export default function App() {
     <AppErrorBoundary>
       <MotionConfig reducedMotion="user">
         <LanguageProvider>
+          <AutoTranslateEngine />
           <MemberAuthProvider>
             <AdminAuthProvider>
               <AppContent />
