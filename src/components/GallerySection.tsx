@@ -2294,12 +2294,16 @@ export function GallerySection({
           </div>
           <div className="px-1 pt-1 flex items-center justify-between text-[10px] text-[#777584]/45 dark:text-[#9691A8]/40">
             <a
-              href="https://correspondence.prizefordice.com"
-              target="_blank"
-              rel="noreferrer"
+              href="/letter-to-sonray"
+              onClick={(e) => {
+                if (onNavigate) {
+                  e.preventDefault();
+                  onNavigate('/letter-to-sonray');
+                }
+              }}
               className="hover:text-[#777584]/85 dark:hover:text-[#9691A8]/80 transition-colors"
             >
-              จดหมายถึงSONRAY
+              จดหมายถึงซันเรย์
             </a>
           </div>
         </div>

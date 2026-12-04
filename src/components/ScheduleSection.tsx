@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useLanguage } from '../context/LanguageContext';
+import { getLanguageOption, useLanguage } from '../context/LanguageContext';
 import { normalizeScheduleMode, ScheduleEvent } from '../types/cms';
 import { resolveAppAssetUrl } from '../utils/assetUrl';
 import {
@@ -245,14 +245,14 @@ function resolveEventYearMonth(ev: ScheduleEvent, fallbackYm: string): string {
   return fallbackYm;
 }
 
-function getTodayInfo(isEn: boolean) {
+function getTodayInfo(locale: string) {
   const now = new Date();
   const yyyy = now.getFullYear();
   const mm = String(now.getMonth() + 1).padStart(2, '0');
   const dd = String(now.getDate()).padStart(2, '0');
   const isoDate = `${yyyy}-${mm}-${dd}`;
   const ymKey = `${yyyy}-${mm}`;
-  const label = now.toLocaleDateString(isEn ? 'en-US' : 'th-TH', {
+  const label = now.toLocaleDateString(locale, {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -274,8 +274,9 @@ export function ScheduleSection({
   isFullPage = false,
   onOpenFullPage,
 }: ScheduleSectionProps) {
-  const { isEn } = useLanguage();
-  const today = useMemo(() => getTodayInfo(isEn), [isEn]);
+  const { lang, isEn } = useLanguage();
+  const locale = getLanguageOption(lang).locale;
+  const today = useMemo(() => getTodayInfo(locale), [locale]);
   const pageContent = usePageContent('schedule', {
     eyebrow: '#DICESCHEDULE',
     heading: isEn ? 'DICE Schedule Calendar' : 'ปฏิทินตารางงาน DICE',

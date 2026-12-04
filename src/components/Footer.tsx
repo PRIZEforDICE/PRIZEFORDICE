@@ -1,7 +1,7 @@
 import { Check, Globe } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
-import { LANGUAGE_OPTIONS, useLanguage } from '../context/LanguageContext';
+import { getLanguageOption, LANGUAGE_OPTIONS, useLanguage } from '../context/LanguageContext';
 import { cmsStore } from '../services/cmsStore';
 import { LOCKED_COPYRIGHT, MegaMenuColumn, SiteSettings } from '../types/cms';
 import { resolveAppAssetUrl } from '../utils/assetUrl';
@@ -42,7 +42,7 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
 
   const latestTs = cmsStore.getLastUpdatedTimestamp() || DEFAULT_LAST_UPDATED_TS;
   const formattedUpdatedAt = new Date(latestTs).toLocaleDateString(
-    isEn ? 'en-US' : 'th-TH',
+    getLanguageOption(lang).locale,
     {
       day: 'numeric',
       month: 'long',
@@ -322,12 +322,14 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
                   : `อัปเดตเว็บไซต์ล่าสุด: ${formattedUpdatedAt}`}
               </p>
               <a
-                href="https://correspondence.prizefordice.com"
-                target="_blank"
-                rel="noreferrer"
-                className="text-[10px] font-normal text-[#777584]/40 dark:text-[#9691A8]/35 hover:text-[#777584]/80 dark:hover:text-[#9691A8]/75 transition-colors"
+                href="/letter-to-sonray"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate('/letter-to-sonray');
+                }}
+                className="text-[10px] font-normal text-[#777584]/45 dark:text-[#9691A8]/40 hover:text-[#777584]/85 dark:hover:text-[#9691A8]/80 transition-colors"
               >
-                · จดหมายถึงSONRAY
+                · จดหมายถึงซันเรย์
               </a>
               <button
                 type="button"

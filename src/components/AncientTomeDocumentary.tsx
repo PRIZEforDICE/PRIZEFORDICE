@@ -980,12 +980,10 @@ export function AncientTomeDocumentary({
         <footer className="relative z-40 pb-4 px-4 text-center flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] text-white/35">
           <span>Copyright © 2026 prizefordice.com. All Rights Reserved.</span>
           <a
-            href="https://correspondence.prizefordice.com"
-            target="_blank"
-            rel="noreferrer"
+            href="/letter-to-sonray"
             className="text-white/30 hover:text-white/70 transition-colors"
           >
-            จดหมายถึงSONRAY
+            จดหมายถึงซันเรย์
           </a>
         </footer>
       )}

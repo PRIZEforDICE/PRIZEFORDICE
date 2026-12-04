@@ -22,6 +22,7 @@ import {
 import { Reorder, useDragControls } from 'motion/react';
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { useAdminAuth } from '../../context/AdminAuthContext';
+import { getLanguageOption, Language } from '../../context/LanguageContext';
 import {
   OFFICIAL_DICE_STREAMING_LINKS,
   OFFICIAL_DICE_YOUTUBE_CHANNELS,
@@ -31,6 +32,7 @@ import { workCategoryBlocks as defaultWorkCategoryBlocks } from '../../data/work
 import { cmsStore } from '../../services/cmsStore';
 import {
   ArtistMember,
+  CmsTranslationsMap,
   CustomPageBlock,
   DiceCategoryBlock,
   DiceChartEntry,
@@ -56,9 +58,6 @@ import {
   ScheduleEvent,
   ScheduleMode,
   SiteSettings,
-  SocialEntityKey,
-  SocialPlatform,
-  SocialPostItem,
   TodayUpdateItem,
   WorkCategoryBlock,
   WorkItem,
@@ -66,6 +65,14 @@ import {
 } from '../../types/cms';
 import { SmartMedia } from '../SmartMedia';
 import { AdminMediaUploader } from './AdminMediaUploader';
+import {
+  AdminMultiLangBar,
+  autoTranslateMissingForLang,
+  getCustomTranslationValue,
+  requestAutoTranslateBatch,
+  setCustomTranslationEntry,
+  TARGET_LANGUAGE_OPTIONS,
+} from './AdminMultiLangBar';
 import {
   AdminConfirmDialog,
   AdminSaveBar,
@@ -4772,14 +4779,29 @@ export function AdminDiceTrendsManager() {
  * ========================================================================== */
 export function AdminMenusManager() {
   const {
-    draft: menus,
-    setDraft: setMenus,
+    draft,
+    setDraft,
     markSaved,
     discard,
     isDirty,
-  } = useAdminDraft<NavMenuItem[]>(() => cmsStore.getMenus());
+  } = useAdminDraft<{ menus: NavMenuItem[]; translations: CmsTranslationsMap }>(() => ({
+    menus: cmsStore.getMenus(),
+    translations: cmsStore.getCmsTranslations(),
+  }));
   useAdminDirtySync(isDirty);
 
+  const menus = draft.menus;
+  const translations = draft.translations;
+  const setMenus = (updater: NavMenuItem[] | ((prev: NavMenuItem[]) => NavMenuItem[])) => {
+    setDraft((prev) => ({
+      ...prev,
+      menus: typeof updater === 'function' ? updater(prev.menus) : updater,
+    }));
+  };
+
+  const [editLang, setEditLang] = useState<Language>('th');
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [translateProgress, setTranslateProgress] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [newLabel, setNewLabel] = useState('');
   const [newHref, setNewHref] = useState('');
@@ -4787,16 +4809,66 @@ export function AdminMenusManager() {
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null);
 
-  const persistMenus = async (list: NavMenuItem[]) => {
+  const persistMenus = async (list: NavMenuItem[], nextTranslations: CmsTranslationsMap = translations) => {
     setIsSaving(true);
     try {
       const normalized = list.map((m, i) => ({ ...m, order: i + 1 }));
-      const saved = cmsStore.saveMenus(normalized);
+      const savedMenus = cmsStore.saveMenus(normalized);
+      const savedTranslations = cmsStore.saveCmsTranslations(nextTranslations);
       await cmsStore.flushServerSync();
-      markSaved(saved);
+      markSaved({ menus: savedMenus, translations: savedTranslations });
       setLastSavedAt(Date.now());
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const menuSourceTexts = menus.map((m) => m.label.trim()).filter(Boolean);
+
+  const handleAutoTranslateMenus = async () => {
+    if (editLang === 'th') return;
+    const missing = menuSourceTexts.filter(
+      (src) => !getCustomTranslationValue(translations, editLang, src).trim()
+    );
+    if (missing.length === 0) return;
+    setIsTranslating(true);
+    try {
+      const translatedMap = await requestAutoTranslateBatch(editLang, missing);
+      if (Object.keys(translatedMap).length === 0) return;
+      setDraft((prev) => {
+        let nextMap = prev.translations;
+        for (const [src, val] of Object.entries(translatedMap)) {
+          nextMap = setCustomTranslationEntry(nextMap, editLang, src, val);
+        }
+        return { ...prev, translations: nextMap };
+      });
+    } finally {
+      setIsTranslating(false);
+    }
+  };
+
+  const handleAutoTranslateAllMenus = async () => {
+    if (menuSourceTexts.length === 0) return;
+    setIsTranslating(true);
+    try {
+      for (let i = 0; i < TARGET_LANGUAGE_OPTIONS.length; i += 1) {
+        const opt = TARGET_LANGUAGE_OPTIONS[i];
+        setTranslateProgress(`แปล ${opt.shortLabel} (${i + 1}/${TARGET_LANGUAGE_OPTIONS.length})...`);
+        const translatedMap = await autoTranslateMissingForLang(translations, opt.code, menuSourceTexts);
+        if (Object.keys(translatedMap).length === 0) continue;
+        setDraft((prev) => {
+          let nextMap = prev.translations;
+          for (const [src, val] of Object.entries(translatedMap)) {
+            if (!getCustomTranslationValue(nextMap, opt.code, src).trim()) {
+              nextMap = setCustomTranslationEntry(nextMap, opt.code, src, val);
+            }
+          }
+          return { ...prev, translations: nextMap };
+        });
+      }
+    } finally {
+      setIsTranslating(false);
+      setTranslateProgress('');
     }
   };
 
@@ -4855,8 +4927,19 @@ export function AdminMenusManager() {
       <div className="rounded-2xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-5 sm:p-6 space-y-4">
         <ManagerHeader
           title="แถบเมนูหลักด้านบน"
-          subtitle="กดค้างที่แถบจุดด้านซ้ายแล้วลากสลับลำดับเมนู แก้ชื่อ ลิงก์ และกดเซฟยืนยันบันทึกลงเว็บไซต์"
+          subtitle="กดค้างที่แถบจุดด้านซ้ายแล้วลากสลับลำดับเมนู แก้ชื่อ ลิงก์ คีย์คำแปลได้ครบทั้ง 8 ภาษา และกดเซฟยืนยันบันทึกลงเว็บไซต์"
           action={<AddToggleButton open={showAdd} onToggle={() => setShowAdd((v) => !v)} label="เพิ่มเมนู" />}
+        />
+
+        <AdminMultiLangBar
+          activeLang={editLang}
+          onChangeLang={setEditLang}
+          translations={translations}
+          sourceTexts={menuSourceTexts}
+          onAutoTranslate={handleAutoTranslateMenus}
+          onAutoTranslateAll={handleAutoTranslateAllMenus}
+          isTranslating={isTranslating}
+          translateProgress={translateProgress}
         />
 
         {showAdd && (
@@ -4896,15 +4979,39 @@ export function AdminMenusManager() {
             <DraggableRow key={m.id} item={m}>
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
                 <div className="sm:col-span-5">
-                  <input
-                    className={inputCls}
-                    value={m.label}
-                    onChange={(e) =>
-                      setMenus((prev) =>
-                        prev.map((x) => (x.id === m.id ? { ...x, label: e.target.value } : x))
-                      )
-                    }
-                  />
+                  {editLang === 'th' ? (
+                    <input
+                      className={inputCls}
+                      value={m.label}
+                      onChange={(e) =>
+                        setMenus((prev) =>
+                          prev.map((x) => (x.id === m.id ? { ...x, label: e.target.value } : x))
+                        )
+                      }
+                    />
+                  ) : (
+                    <div className="space-y-1">
+                      <input
+                        className={inputCls}
+                        value={getCustomTranslationValue(translations, editLang, m.label)}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            translations: setCustomTranslationEntry(
+                              prev.translations,
+                              editLang,
+                              m.label,
+                              e.target.value
+                            ),
+                          }))
+                        }
+                        placeholder={`คำแปล (${getLanguageOption(editLang).shortLabel}) ของ: ${m.label}`}
+                      />
+                      <p className="text-[10px] text-[#8B869E] dark:text-[#8E88A6] truncate" data-no-translate>
+                        ต้นฉบับ: {m.label}
+                      </p>
+                    </div>
+                  )}
                 </div>
                 <div className="sm:col-span-4">
                   <input
@@ -4953,7 +5060,7 @@ export function AdminMenusManager() {
         isDirty={isDirty}
         isSaving={isSaving}
         lastSavedAt={lastSavedAt}
-        onSave={() => persistMenus(menus)}
+        onSave={() => persistMenus(menus, translations)}
         onDiscard={discard}
       />
 
@@ -5227,26 +5334,103 @@ export function AdminSpotlightsManager() {
  * ========================================================================== */
 export function AdminSiteSettingsManager() {
   const {
-    draft: settings,
-    setDraft: setSettings,
+    draft,
+    setDraft,
     markSaved,
     discard,
     isDirty,
-  } = useAdminDraft<SiteSettings>(() => cmsStore.getSiteSettings());
+  } = useAdminDraft<{ settings: SiteSettings; translations: CmsTranslationsMap }>(() => ({
+    settings: cmsStore.getSiteSettings(),
+    translations: cmsStore.getCmsTranslations(),
+  }));
   useAdminDirtySync(isDirty);
 
+  const settings = draft.settings;
+  const translations = draft.translations;
+  const setSettings = (updater: SiteSettings | ((prev: SiteSettings) => SiteSettings)) => {
+    setDraft((prev) => ({
+      ...prev,
+      settings: typeof updater === 'function' ? updater(prev.settings) : updater,
+    }));
+  };
+
+  const [editLang, setEditLang] = useState<Language>('th');
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [translateProgress, setTranslateProgress] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
+
+  const siteSourceTexts = [
+    settings.tagline,
+    settings.description,
+    settings.aboutWebsite?.eyebrow ?? '',
+    settings.aboutWebsite?.heading ?? '',
+    settings.aboutWebsite?.lead ?? '',
+    settings.aboutWebsite?.story ?? '',
+    settings.contactPage?.heading ?? '',
+    settings.contactPage?.subtitle ?? '',
+    settings.contactPage?.note ?? '',
+  ]
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const handleAutoTranslateSite = async () => {
+    if (editLang === 'th') return;
+    const missing = siteSourceTexts.filter(
+      (src) => !getCustomTranslationValue(translations, editLang, src).trim()
+    );
+    if (missing.length === 0) return;
+    setIsTranslating(true);
+    try {
+      const translatedMap = await requestAutoTranslateBatch(editLang, missing);
+      if (Object.keys(translatedMap).length === 0) return;
+      setDraft((prev) => {
+        let nextMap = prev.translations;
+        for (const [src, val] of Object.entries(translatedMap)) {
+          nextMap = setCustomTranslationEntry(nextMap, editLang, src, val);
+        }
+        return { ...prev, translations: nextMap };
+      });
+    } finally {
+      setIsTranslating(false);
+    }
+  };
+
+  const handleAutoTranslateAllSite = async () => {
+    if (siteSourceTexts.length === 0) return;
+    setIsTranslating(true);
+    try {
+      for (let i = 0; i < TARGET_LANGUAGE_OPTIONS.length; i += 1) {
+        const opt = TARGET_LANGUAGE_OPTIONS[i];
+        setTranslateProgress(`แปล ${opt.shortLabel} (${i + 1}/${TARGET_LANGUAGE_OPTIONS.length})...`);
+        const translatedMap = await autoTranslateMissingForLang(translations, opt.code, siteSourceTexts);
+        if (Object.keys(translatedMap).length === 0) continue;
+        setDraft((prev) => {
+          let nextMap = prev.translations;
+          for (const [src, val] of Object.entries(translatedMap)) {
+            if (!getCustomTranslationValue(nextMap, opt.code, src).trim()) {
+              nextMap = setCustomTranslationEntry(nextMap, opt.code, src, val);
+            }
+          }
+          return { ...prev, translations: nextMap };
+        });
+      }
+    } finally {
+      setIsTranslating(false);
+      setTranslateProgress('');
+    }
+  };
 
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      const saved = cmsStore.saveSiteSettings({
+      const savedSettings = cmsStore.saveSiteSettings({
         ...settings,
         copyright: LOCKED_COPYRIGHT,
       });
+      const savedTranslations = cmsStore.saveCmsTranslations(translations);
       await cmsStore.flushServerSync();
-      markSaved(saved);
+      markSaved({ settings: savedSettings, translations: savedTranslations });
       setLastSavedAt(Date.now());
     } finally {
       setIsSaving(false);
@@ -5273,12 +5457,31 @@ export function AdminSiteSettingsManager() {
     }));
   };
 
+  const setTranslatedField = (sourceText: string, value: string) => {
+    if (editLang === 'th') return;
+    setDraft((prev) => ({
+      ...prev,
+      translations: setCustomTranslationEntry(prev.translations, editLang, sourceText, value),
+    }));
+  };
+
   return (
     <div className="space-y-6">
+      <AdminMultiLangBar
+        activeLang={editLang}
+        onChangeLang={setEditLang}
+        translations={translations}
+        sourceTexts={siteSourceTexts}
+        onAutoTranslate={handleAutoTranslateSite}
+        onAutoTranslateAll={handleAutoTranslateAllSite}
+        isTranslating={isTranslating}
+        translateProgress={translateProgress}
+      />
+
       <div className="rounded-2xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-5 sm:p-6 space-y-4">
         <ManagerHeader
           title="ข้อมูลเว็บไซต์ โลโก้ และส่วนท้าย (Footer)"
-          subtitle="เปลี่ยนโลโก้เว็บไซต์/วงศิลปิน ชื่อเว็บไซต์ แท็กไลน์ แล้วกดเซฟยืนยันบันทึกลงเว็บไซต์"
+          subtitle="เปลี่ยนโลโก้เว็บไซต์/วงศิลปิน ชื่อเว็บไซต์ แท็กไลน์ คำแปล 8 ภาษา แล้วกดเซฟยืนยันบันทึกลงเว็บไซต์"
         />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <AdminMediaUploader
@@ -5301,20 +5504,55 @@ export function AdminSiteSettingsManager() {
           </div>
           <div>
             <label className={labelCls}>แท็กไลน์ (Tagline)</label>
-            <input
-              className={inputCls}
-              value={settings.tagline}
-              onChange={(e) => setSettings((prev) => ({ ...prev, tagline: e.target.value }))}
-            />
+            {editLang === 'th' ? (
+              <input
+                className={inputCls}
+                value={settings.tagline}
+                onChange={(e) => setSettings((prev) => ({ ...prev, tagline: e.target.value }))}
+              />
+            ) : (
+              <div className="space-y-1">
+                <input
+                  className={inputCls}
+                  disabled={!settings.tagline.trim()}
+                  value={getCustomTranslationValue(translations, editLang, settings.tagline)}
+                  onChange={(e) => setTranslatedField(settings.tagline, e.target.value)}
+                  placeholder={`คำแปล (${getLanguageOption(editLang).shortLabel}) ของ Tagline`}
+                />
+                {settings.tagline.trim() && (
+                  <p className="text-[10px] text-[#8B869E] dark:text-[#8E88A6] truncate" data-no-translate>
+                    ต้นฉบับ: {settings.tagline}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
           <div className="md:col-span-2">
             <label className={labelCls}>คำอธิบายเว็บไซต์ (Footer Description)</label>
-            <textarea
-              rows={2}
-              className={textareaCls}
-              value={settings.description}
-              onChange={(e) => setSettings((prev) => ({ ...prev, description: e.target.value }))}
-            />
+            {editLang === 'th' ? (
+              <textarea
+                rows={2}
+                className={textareaCls}
+                value={settings.description}
+                onChange={(e) => setSettings((prev) => ({ ...prev, description: e.target.value }))}
+              />
+            ) : (
+              <div className="space-y-1">
+                <textarea
+                  rows={2}
+                  className={textareaCls}
+                  disabled={!settings.description.trim()}
+                  value={getCustomTranslationValue(translations, editLang, settings.description)}
+                  onChange={(e) => setTranslatedField(settings.description, e.target.value)}
+                  placeholder={`คำแปล (${getLanguageOption(editLang).shortLabel}) ของคำอธิบายเว็บไซต์`}
+                />
+                {settings.description.trim() && (
+                  <p className="text-[10px] text-[#8B869E] dark:text-[#8E88A6]" data-no-translate>
+                    ต้นฉบับ: {settings.description}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
           <div>
             <label className={labelCls}>อีเมลติดต่อหลัก</label>
@@ -5495,38 +5733,108 @@ export function AdminSiteSettingsManager() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               <div>
                 <label className={labelCls}>Eyebrow</label>
-                <input
-                  className={inputCls}
-                  value={settings.aboutWebsite.eyebrow}
-                  onChange={(e) => updateAbout({ eyebrow: e.target.value })}
-                />
+                {editLang === 'th' ? (
+                  <input
+                    className={inputCls}
+                    value={settings.aboutWebsite.eyebrow}
+                    onChange={(e) => updateAbout({ eyebrow: e.target.value })}
+                  />
+                ) : (
+                  <div className="space-y-1">
+                    <input
+                      className={inputCls}
+                      disabled={!settings.aboutWebsite.eyebrow.trim()}
+                      value={getCustomTranslationValue(translations, editLang, settings.aboutWebsite.eyebrow)}
+                      onChange={(e) => setTranslatedField(settings.aboutWebsite!.eyebrow, e.target.value)}
+                      placeholder={`คำแปล (${getLanguageOption(editLang).shortLabel})`}
+                    />
+                    {settings.aboutWebsite.eyebrow.trim() && (
+                      <p className="text-[10px] text-[#8B869E] truncate" data-no-translate>
+                        ต้นฉบับ: {settings.aboutWebsite.eyebrow}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
               <div>
                 <label className={labelCls}>หัวข้อหลัก</label>
-                <input
-                  className={inputCls}
-                  value={settings.aboutWebsite.heading}
-                  onChange={(e) => updateAbout({ heading: e.target.value })}
-                />
+                {editLang === 'th' ? (
+                  <input
+                    className={inputCls}
+                    value={settings.aboutWebsite.heading}
+                    onChange={(e) => updateAbout({ heading: e.target.value })}
+                  />
+                ) : (
+                  <div className="space-y-1">
+                    <input
+                      className={inputCls}
+                      disabled={!settings.aboutWebsite.heading.trim()}
+                      value={getCustomTranslationValue(translations, editLang, settings.aboutWebsite.heading)}
+                      onChange={(e) => setTranslatedField(settings.aboutWebsite!.heading, e.target.value)}
+                      placeholder={`คำแปล (${getLanguageOption(editLang).shortLabel})`}
+                    />
+                    {settings.aboutWebsite.heading.trim() && (
+                      <p className="text-[10px] text-[#8B869E] truncate" data-no-translate>
+                        ต้นฉบับ: {settings.aboutWebsite.heading}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
             <div>
               <label className={labelCls}>ข้อความนำ (Lead)</label>
-              <textarea
-                rows={2}
-                className={textareaCls}
-                value={settings.aboutWebsite.lead}
-                onChange={(e) => updateAbout({ lead: e.target.value })}
-              />
+              {editLang === 'th' ? (
+                <textarea
+                  rows={2}
+                  className={textareaCls}
+                  value={settings.aboutWebsite.lead}
+                  onChange={(e) => updateAbout({ lead: e.target.value })}
+                />
+              ) : (
+                <div className="space-y-1">
+                  <textarea
+                    rows={2}
+                    className={textareaCls}
+                    disabled={!settings.aboutWebsite.lead.trim()}
+                    value={getCustomTranslationValue(translations, editLang, settings.aboutWebsite.lead)}
+                    onChange={(e) => setTranslatedField(settings.aboutWebsite!.lead, e.target.value)}
+                    placeholder={`คำแปล (${getLanguageOption(editLang).shortLabel})`}
+                  />
+                  {settings.aboutWebsite.lead.trim() && (
+                    <p className="text-[10px] text-[#8B869E]" data-no-translate>
+                      ต้นฉบับ: {settings.aboutWebsite.lead}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
             <div>
               <label className={labelCls}>รายละเอียด</label>
-              <textarea
-                rows={3}
-                className={textareaCls}
-                value={settings.aboutWebsite.story}
-                onChange={(e) => updateAbout({ story: e.target.value })}
-              />
+              {editLang === 'th' ? (
+                <textarea
+                  rows={3}
+                  className={textareaCls}
+                  value={settings.aboutWebsite.story}
+                  onChange={(e) => updateAbout({ story: e.target.value })}
+                />
+              ) : (
+                <div className="space-y-1">
+                  <textarea
+                    rows={3}
+                    className={textareaCls}
+                    disabled={!settings.aboutWebsite.story.trim()}
+                    value={getCustomTranslationValue(translations, editLang, settings.aboutWebsite.story)}
+                    onChange={(e) => setTranslatedField(settings.aboutWebsite!.story, e.target.value)}
+                    placeholder={`คำแปล (${getLanguageOption(editLang).shortLabel})`}
+                  />
+                  {settings.aboutWebsite.story.trim() && (
+                    <p className="text-[10px] text-[#8B869E]" data-no-translate>
+                      ต้นฉบับ: {settings.aboutWebsite.story}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -5548,29 +5856,81 @@ export function AdminSiteSettingsManager() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               <div>
                 <label className={labelCls}>หัวข้อหลักหน้า Contact</label>
-                <input
-                  className={inputCls}
-                  value={settings.contactPage.heading}
-                  onChange={(e) => updateContact({ heading: e.target.value })}
-                />
+                {editLang === 'th' ? (
+                  <input
+                    className={inputCls}
+                    value={settings.contactPage.heading}
+                    onChange={(e) => updateContact({ heading: e.target.value })}
+                  />
+                ) : (
+                  <div className="space-y-1">
+                    <input
+                      className={inputCls}
+                      disabled={!settings.contactPage.heading.trim()}
+                      value={getCustomTranslationValue(translations, editLang, settings.contactPage.heading)}
+                      onChange={(e) => setTranslatedField(settings.contactPage!.heading, e.target.value)}
+                      placeholder={`คำแปล (${getLanguageOption(editLang).shortLabel})`}
+                    />
+                    {settings.contactPage.heading.trim() && (
+                      <p className="text-[10px] text-[#8B869E] truncate" data-no-translate>
+                        ต้นฉบับ: {settings.contactPage.heading}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
               <div>
                 <label className={labelCls}>คำอธิบายรอง</label>
-                <input
-                  className={inputCls}
-                  value={settings.contactPage.subtitle}
-                  onChange={(e) => updateContact({ subtitle: e.target.value })}
-                />
+                {editLang === 'th' ? (
+                  <input
+                    className={inputCls}
+                    value={settings.contactPage.subtitle}
+                    onChange={(e) => updateContact({ subtitle: e.target.value })}
+                  />
+                ) : (
+                  <div className="space-y-1">
+                    <input
+                      className={inputCls}
+                      disabled={!settings.contactPage.subtitle.trim()}
+                      value={getCustomTranslationValue(translations, editLang, settings.contactPage.subtitle)}
+                      onChange={(e) => setTranslatedField(settings.contactPage!.subtitle, e.target.value)}
+                      placeholder={`คำแปล (${getLanguageOption(editLang).shortLabel})`}
+                    />
+                    {settings.contactPage.subtitle.trim() && (
+                      <p className="text-[10px] text-[#8B869E] truncate" data-no-translate>
+                        ต้นฉบับ: {settings.contactPage.subtitle}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
             <div>
               <label className={labelCls}>หมายเหตุ</label>
-              <textarea
-                rows={2}
-                className={textareaCls}
-                value={settings.contactPage.note}
-                onChange={(e) => updateContact({ note: e.target.value })}
-              />
+              {editLang === 'th' ? (
+                <textarea
+                  rows={2}
+                  className={textareaCls}
+                  value={settings.contactPage.note}
+                  onChange={(e) => updateContact({ note: e.target.value })}
+                />
+              ) : (
+                <div className="space-y-1">
+                  <textarea
+                    rows={2}
+                    className={textareaCls}
+                    disabled={!settings.contactPage.note.trim()}
+                    value={getCustomTranslationValue(translations, editLang, settings.contactPage.note)}
+                    onChange={(e) => setTranslatedField(settings.contactPage!.note, e.target.value)}
+                    placeholder={`คำแปล (${getLanguageOption(editLang).shortLabel})`}
+                  />
+                  {settings.contactPage.note.trim() && (
+                    <p className="text-[10px] text-[#8B869E]" data-no-translate>
+                      ต้นฉบับ: {settings.contactPage.note}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -6381,26 +6741,50 @@ const EDITABLE_PAGE_OPTIONS: { key: EditablePageKey; label: string; route: strin
   { key: 'dice', label: 'ข้อมูลวง DICE (/dice)', route: '/dice' },
   { key: 'information', label: 'ข้อมูลศิลปิน (Artist Profile)', route: '/information' },
   { key: 'prize-guide', label: 'คู่มือพี่ไพรซ์ (Prize Guide)', route: '/prize-guide' },
-  { key: 'social-update', label: 'DICE Social Update', route: '/social-update' },
   { key: 'gallery', label: 'คลังสื่อ (Gallery)', route: '/gallery' },
   { key: 'extension', label: 'เครื่องมือติดตาม (Extension)', route: '/extension' },
   { key: 'about', label: 'เกี่ยวกับเว็บไซต์ (About)', route: '/about' },
   { key: 'contact', label: 'ติดต่อเรา (Contact)', route: '/contact' },
   { key: 'help', label: 'ศูนย์ช่วยเหลือ (Help)', route: '/help' },
   { key: 'roadmap', label: 'DICE Roadmap', route: '/roadmap' },
+  { key: 'letter-to-sonray', label: 'จดหมายถึงซันเรย์', route: '/letter-to-sonray' },
 ];
 
-export function AdminPageBlocksManager() {
+export function AdminPageBlocksManager({
+  fixedPageKey,
+  initialPageKey,
+}: {
+  fixedPageKey?: EditablePageKey;
+  initialPageKey?: EditablePageKey;
+} = {}) {
   const {
-    draft: settings,
-    setDraft: setSettings,
+    draft,
+    setDraft,
     markSaved,
     discard,
     isDirty,
-  } = useAdminDraft<SiteSettings>(() => cmsStore.getSiteSettings());
+  } = useAdminDraft<{ settings: SiteSettings; translations: CmsTranslationsMap }>(() => ({
+    settings: cmsStore.getSiteSettings(),
+    translations: cmsStore.getCmsTranslations(),
+  }));
   useAdminDirtySync(isDirty);
 
-  const [selectedPage, setSelectedPage] = useState<EditablePageKey>('news');
+  const settings = draft.settings;
+  const translations = draft.translations;
+  const setSettings = (updater: SiteSettings | ((prev: SiteSettings) => SiteSettings)) => {
+    setDraft((prev) => ({
+      ...prev,
+      settings: typeof updater === 'function' ? updater(prev.settings) : updater,
+    }));
+  };
+
+  const [selectedPageState, setSelectedPage] = useState<EditablePageKey>(
+    fixedPageKey || initialPageKey || 'news'
+  );
+  const selectedPage = fixedPageKey ?? selectedPageState;
+  const [editLang, setEditLang] = useState<Language>('th');
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [translateProgress, setTranslateProgress] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [showAddBlock, setShowAddBlock] = useState(false);
@@ -6418,6 +6802,82 @@ export function AdminPageBlocksManager() {
     .filter((b) => b.pageKey === selectedPage)
     .sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
 
+  const effectiveEyebrowSource =
+    currentOverride.eyebrow?.trim() || (selectedPage === 'letter-to-sonray' ? 'LETTER TO SONRAY' : '');
+  const effectiveHeadingSource =
+    currentOverride.heading?.trim() || (selectedPage === 'letter-to-sonray' ? 'จดหมายถึงซันเรย์' : '');
+  const effectiveSubtitleSource = currentOverride.subtitle?.trim() || '';
+  const effectiveDescriptionSource = currentOverride.description?.trim() || '';
+
+  const pageSourceTexts = Array.from(
+    new Set(
+      [
+        effectiveEyebrowSource,
+        effectiveHeadingSource,
+        effectiveSubtitleSource,
+        effectiveDescriptionSource,
+        ...pageBlocks.flatMap((b) => [b.title, b.badge ?? '', b.body, b.ctaLabel ?? '']),
+      ]
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  );
+
+  const setTranslatedField = (sourceText: string, value: string) => {
+    if (editLang === 'th' || !sourceText.trim()) return;
+    setDraft((prev) => ({
+      ...prev,
+      translations: setCustomTranslationEntry(prev.translations, editLang, sourceText, value),
+    }));
+  };
+
+  const handleAutoTranslatePage = async () => {
+    if (editLang === 'th') return;
+    const missing = pageSourceTexts.filter(
+      (src) => !getCustomTranslationValue(translations, editLang, src).trim()
+    );
+    if (missing.length === 0) return;
+    setIsTranslating(true);
+    try {
+      const translatedMap = await requestAutoTranslateBatch(editLang, missing);
+      if (Object.keys(translatedMap).length === 0) return;
+      setDraft((prev) => {
+        let nextMap = prev.translations;
+        for (const [src, val] of Object.entries(translatedMap)) {
+          nextMap = setCustomTranslationEntry(nextMap, editLang, src, val);
+        }
+        return { ...prev, translations: nextMap };
+      });
+    } finally {
+      setIsTranslating(false);
+    }
+  };
+
+  const handleAutoTranslateAllPage = async () => {
+    if (pageSourceTexts.length === 0) return;
+    setIsTranslating(true);
+    try {
+      for (let i = 0; i < TARGET_LANGUAGE_OPTIONS.length; i += 1) {
+        const opt = TARGET_LANGUAGE_OPTIONS[i];
+        setTranslateProgress(`แปล ${opt.shortLabel} (${i + 1}/${TARGET_LANGUAGE_OPTIONS.length})...`);
+        const translatedMap = await autoTranslateMissingForLang(translations, opt.code, pageSourceTexts);
+        if (Object.keys(translatedMap).length === 0) continue;
+        setDraft((prev) => {
+          let nextMap = prev.translations;
+          for (const [src, val] of Object.entries(translatedMap)) {
+            if (!getCustomTranslationValue(nextMap, opt.code, src).trim()) {
+              nextMap = setCustomTranslationEntry(nextMap, opt.code, src, val);
+            }
+          }
+          return { ...prev, translations: nextMap };
+        });
+      }
+    } finally {
+      setIsTranslating(false);
+      setTranslateProgress('');
+    }
+  };
+
   const updateOverride = (patch: Partial<PageOverrideConfig>) => {
     setSettings((prev) => ({
       ...prev,
@@ -6434,9 +6894,10 @@ export function AdminPageBlocksManager() {
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      const saved = cmsStore.saveSiteSettings(settings);
+      const savedSettings = cmsStore.saveSiteSettings(settings);
+      const savedTranslations = cmsStore.saveCmsTranslations(translations);
       await cmsStore.flushServerSync();
-      markSaved(saved);
+      markSaved({ settings: savedSettings, translations: savedTranslations });
       setLastSavedAt(Date.now());
     } finally {
       setIsSaving(false);
@@ -6487,13 +6948,22 @@ export function AdminPageBlocksManager() {
   };
 
   const selectedMeta = EDITABLE_PAGE_OPTIONS.find((o) => o.key === selectedPage);
+  const targetLangShort = editLang === 'th' ? 'TH' : getLanguageOption(editLang).shortLabel;
 
   return (
     <div className="space-y-5">
       <div className="rounded-2xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-5 sm:p-6 space-y-4">
         <ManagerHeader
-          title="จัดการหัวข้อ คำอธิบาย และบล็อกเนื้อหาทุกหน้าเว็บไซต์"
-          subtitle="เลือกหน้าที่ต้องการเพื่อแก้ไขหัวข้อ คำโปรย หรือเพิ่ม/แก้ไข/ลบบล็อกเนื้อหาพิเศษได้ทุกหน้า"
+          title={
+            fixedPageKey && selectedMeta
+              ? `จัดการหัวข้อและบล็อกหน้า ${selectedMeta.label}`
+              : 'จัดการหัวข้อ คำอธิบาย และบล็อกเนื้อหาทุกหน้าเว็บไซต์'
+          }
+          subtitle={
+            fixedPageKey
+              ? 'กำหนดหัวข้อ คำอธิบาย เพิ่ม/แก้ไข/ลบบล็อก และคีย์คำแปลได้ครบทุก 8 ภาษา'
+              : 'เลือกหน้าที่ต้องการเพื่อแก้ไขหัวข้อ คำโปรย บล็อกเนื้อหา และคีย์คำแปลได้ครบทุก 8 ภาษา'
+          }
           action={
             selectedMeta && (
               <a
@@ -6509,28 +6979,41 @@ export function AdminPageBlocksManager() {
           }
         />
 
-        {/* Page Selector Pills */}
-        <div className="flex flex-wrap gap-1.5">
-          {EDITABLE_PAGE_OPTIONS.map((opt) => {
-            const count = (settings.customBlocks ?? []).filter((b) => b.pageKey === opt.key).length;
-            const active = selectedPage === opt.key;
-            return (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => setSelectedPage(opt.key)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[#6D4AFF] border-[#6D4AFF] text-white'
-                    : 'bg-[#FAF9FC] dark:bg-[#110F18] border-[#E6E3EF] dark:border-[#282438] text-[#5F5B70] dark:text-[#B5B0C9] hover:border-[#6D4AFF]'
-                }`}
-              >
-                {opt.label}
-                {count > 0 && <span className="ml-1.5 opacity-80">({count})</span>}
-              </button>
-            );
-          })}
-        </div>
+        {/* Page Selector Pills (hidden when fixed to a single dedicated page) */}
+        {!fixedPageKey && (
+          <div className="flex flex-wrap gap-1.5">
+            {EDITABLE_PAGE_OPTIONS.map((opt) => {
+              const count = (settings.customBlocks ?? []).filter((b) => b.pageKey === opt.key).length;
+              const active = selectedPage === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setSelectedPage(opt.key)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#6D4AFF] border-[#6D4AFF] text-white'
+                      : 'bg-[#FAF9FC] dark:bg-[#110F18] border-[#E6E3EF] dark:border-[#282438] text-[#5F5B70] dark:text-[#B5B0C9] hover:border-[#6D4AFF]'
+                  }`}
+                >
+                  {opt.label}
+                  {count > 0 && <span className="ml-1.5 opacity-80">({count})</span>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <AdminMultiLangBar
+          activeLang={editLang}
+          onChangeLang={setEditLang}
+          translations={translations}
+          sourceTexts={pageSourceTexts}
+          onAutoTranslate={handleAutoTranslatePage}
+          onAutoTranslateAll={handleAutoTranslateAllPage}
+          isTranslating={isTranslating}
+          translateProgress={translateProgress}
+        />
 
         {/* Heading & Copy Override Editor */}
         <div className="rounded-xl bg-[#FAF9FC] dark:bg-[#110F18] border border-[#E6E3EF] dark:border-[#282438] p-4 space-y-3">
@@ -6550,44 +7033,114 @@ export function AdminPageBlocksManager() {
             </label>
           </div>
           <p className="text-[11px] text-[#777584] dark:text-[#A19DB2]">
-            เว้นว่างไว้หากต้องการใช้ข้อความมาตรฐานของระบบ หรือกรอกข้อความใหม่เพื่อแทนที่หัวข้อบนเว็บไซต์ทันที
+            {editLang === 'th'
+              ? 'เว้นว่างไว้หากต้องการใช้ข้อความมาตรฐานของระบบ หรือกรอกข้อความใหม่เพื่อแทนที่หัวข้อบนเว็บไซต์ทันที'
+              : `กำลังกรอกคำแปล (${targetLangShort}) สำหรับหัวข้อและคำอธิบายหน้านี้ (ช่องที่ยังไม่มีข้อความต้นฉบับให้สลับไปกรอกที่แท็บ ไทย ก่อน)`}
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
               <label className={labelCls}>Eyebrow (ข้อความย่อยเหนือหัวข้อ)</label>
-              <input
-                className={inputCls}
-                value={currentOverride.eyebrow ?? ''}
-                onChange={(e) => updateOverride({ eyebrow: e.target.value })}
-                placeholder="เช่น PRIZE FOR DICE · SPECIAL"
-              />
+              {editLang === 'th' ? (
+                <input
+                  className={inputCls}
+                  value={currentOverride.eyebrow ?? ''}
+                  onChange={(e) => updateOverride({ eyebrow: e.target.value })}
+                  placeholder={selectedPage === 'letter-to-sonray' ? 'LETTER TO SONRAY' : 'เช่น PRIZE FOR DICE · SPECIAL'}
+                />
+              ) : (
+                <div className="space-y-1">
+                  <input
+                    className={inputCls}
+                    disabled={!effectiveEyebrowSource}
+                    value={getCustomTranslationValue(translations, editLang, effectiveEyebrowSource)}
+                    onChange={(e) => setTranslatedField(effectiveEyebrowSource, e.target.value)}
+                    placeholder={effectiveEyebrowSource ? `คำแปล (${targetLangShort})` : 'ยังไม่มีข้อความต้นฉบับ'}
+                  />
+                  {effectiveEyebrowSource && (
+                    <p className="text-[10px] text-[#8B869E] truncate" data-no-translate>
+                      ต้นฉบับ: {effectiveEyebrowSource}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
             <div>
               <label className={labelCls}>หัวข้อหลัก (Heading)</label>
-              <input
-                className={inputCls}
-                value={currentOverride.heading ?? ''}
-                onChange={(e) => updateOverride({ heading: e.target.value })}
-                placeholder="หัวข้อหลักของหน้า"
-              />
+              {editLang === 'th' ? (
+                <input
+                  className={inputCls}
+                  value={currentOverride.heading ?? ''}
+                  onChange={(e) => updateOverride({ heading: e.target.value })}
+                  placeholder={selectedPage === 'letter-to-sonray' ? 'จดหมายถึงซันเรย์' : 'หัวข้อหลักของหน้า'}
+                />
+              ) : (
+                <div className="space-y-1">
+                  <input
+                    className={inputCls}
+                    disabled={!effectiveHeadingSource}
+                    value={getCustomTranslationValue(translations, editLang, effectiveHeadingSource)}
+                    onChange={(e) => setTranslatedField(effectiveHeadingSource, e.target.value)}
+                    placeholder={effectiveHeadingSource ? `คำแปล (${targetLangShort})` : 'ยังไม่มีข้อความต้นฉบับ'}
+                  />
+                  {effectiveHeadingSource && (
+                    <p className="text-[10px] text-[#8B869E] truncate" data-no-translate>
+                      ต้นฉบับ: {effectiveHeadingSource}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
             <div>
               <label className={labelCls}>หัวข้อรอง (Subtitle)</label>
-              <input
-                className={inputCls}
-                value={currentOverride.subtitle ?? ''}
-                onChange={(e) => updateOverride({ subtitle: e.target.value })}
-                placeholder="ข้อความโปรยสั้น"
-              />
+              {editLang === 'th' ? (
+                <input
+                  className={inputCls}
+                  value={currentOverride.subtitle ?? ''}
+                  onChange={(e) => updateOverride({ subtitle: e.target.value })}
+                  placeholder="ข้อความโปรยสั้น"
+                />
+              ) : (
+                <div className="space-y-1">
+                  <input
+                    className={inputCls}
+                    disabled={!effectiveSubtitleSource}
+                    value={getCustomTranslationValue(translations, editLang, effectiveSubtitleSource)}
+                    onChange={(e) => setTranslatedField(effectiveSubtitleSource, e.target.value)}
+                    placeholder={effectiveSubtitleSource ? `คำแปล (${targetLangShort})` : 'ยังไม่มีข้อความต้นฉบับ'}
+                  />
+                  {effectiveSubtitleSource && (
+                    <p className="text-[10px] text-[#8B869E] truncate" data-no-translate>
+                      ต้นฉบับ: {effectiveSubtitleSource}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
             <div>
               <label className={labelCls}>คำอธิบายเพิ่มเติม (Description)</label>
-              <input
-                className={inputCls}
-                value={currentOverride.description ?? ''}
-                onChange={(e) => updateOverride({ description: e.target.value })}
-                placeholder="รายละเอียดแนะนำหน้า"
-              />
+              {editLang === 'th' ? (
+                <input
+                  className={inputCls}
+                  value={currentOverride.description ?? ''}
+                  onChange={(e) => updateOverride({ description: e.target.value })}
+                  placeholder="รายละเอียดแนะนำหน้า"
+                />
+              ) : (
+                <div className="space-y-1">
+                  <input
+                    className={inputCls}
+                    disabled={!effectiveDescriptionSource}
+                    value={getCustomTranslationValue(translations, editLang, effectiveDescriptionSource)}
+                    onChange={(e) => setTranslatedField(effectiveDescriptionSource, e.target.value)}
+                    placeholder={effectiveDescriptionSource ? `คำแปล (${targetLangShort})` : 'ยังไม่มีข้อความต้นฉบับ'}
+                  />
+                  {effectiveDescriptionSource && (
+                    <p className="text-[10px] text-[#8B869E] truncate" data-no-translate>
+                      ต้นฉบับ: {effectiveDescriptionSource}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -6741,29 +7294,81 @@ export function AdminPageBlocksManager() {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                   <div className="md:col-span-2">
                     <label className={labelCls}>หัวข้อ</label>
-                    <input
-                      className={inputCls}
-                      value={block.title}
-                      onChange={(e) => updateBlock(block.id, { title: e.target.value })}
-                    />
+                    {editLang === 'th' ? (
+                      <input
+                        className={inputCls}
+                        value={block.title}
+                        onChange={(e) => updateBlock(block.id, { title: e.target.value })}
+                      />
+                    ) : (
+                      <div className="space-y-1">
+                        <input
+                          className={inputCls}
+                          disabled={!block.title.trim()}
+                          value={getCustomTranslationValue(translations, editLang, block.title)}
+                          onChange={(e) => setTranslatedField(block.title, e.target.value)}
+                          placeholder={block.title.trim() ? `คำแปล (${targetLangShort})` : 'ยังไม่มีหัวข้อต้นฉบับ'}
+                        />
+                        {block.title.trim() && (
+                          <p className="text-[10px] text-[#8B869E] truncate" data-no-translate>
+                            ต้นฉบับ: {block.title}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div>
                     <label className={labelCls}>ป้ายกำกับ</label>
-                    <input
-                      className={inputCls}
-                      value={block.badge ?? ''}
-                      onChange={(e) => updateBlock(block.id, { badge: e.target.value || undefined })}
-                    />
+                    {editLang === 'th' ? (
+                      <input
+                        className={inputCls}
+                        value={block.badge ?? ''}
+                        onChange={(e) => updateBlock(block.id, { badge: e.target.value || undefined })}
+                      />
+                    ) : (
+                      <div className="space-y-1">
+                        <input
+                          className={inputCls}
+                          disabled={!block.badge?.trim()}
+                          value={getCustomTranslationValue(translations, editLang, block.badge ?? '')}
+                          onChange={(e) => setTranslatedField(block.badge ?? '', e.target.value)}
+                          placeholder={block.badge?.trim() ? `คำแปล (${targetLangShort})` : 'ไม่มีป้ายกำกับ'}
+                        />
+                        {block.badge?.trim() && (
+                          <p className="text-[10px] text-[#8B869E] truncate" data-no-translate>
+                            ต้นฉบับ: {block.badge}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div>
                   <label className={labelCls}>ข้อความ</label>
-                  <textarea
-                    rows={2}
-                    className={textareaCls}
-                    value={block.body}
-                    onChange={(e) => updateBlock(block.id, { body: e.target.value })}
-                  />
+                  {editLang === 'th' ? (
+                    <textarea
+                      rows={2}
+                      className={textareaCls}
+                      value={block.body}
+                      onChange={(e) => updateBlock(block.id, { body: e.target.value })}
+                    />
+                  ) : (
+                    <div className="space-y-1">
+                      <textarea
+                        rows={2}
+                        className={textareaCls}
+                        disabled={!block.body.trim()}
+                        value={getCustomTranslationValue(translations, editLang, block.body)}
+                        onChange={(e) => setTranslatedField(block.body, e.target.value)}
+                        placeholder={block.body.trim() ? `คำแปล (${targetLangShort})` : 'ยังไม่มีข้อความต้นฉบับ'}
+                      />
+                      {block.body.trim() && (
+                        <p className="text-[10px] text-[#8B869E]" data-no-translate>
+                          ต้นฉบับ: {block.body}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <AdminMediaUploader
                   compact
@@ -6773,11 +7378,28 @@ export function AdminPageBlocksManager() {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                   <div>
                     <label className={labelCls}>ปุ่ม CTA</label>
-                    <input
-                      className={inputCls}
-                      value={block.ctaLabel ?? ''}
-                      onChange={(e) => updateBlock(block.id, { ctaLabel: e.target.value || undefined })}
-                    />
+                    {editLang === 'th' ? (
+                      <input
+                        className={inputCls}
+                        value={block.ctaLabel ?? ''}
+                        onChange={(e) => updateBlock(block.id, { ctaLabel: e.target.value || undefined })}
+                      />
+                    ) : (
+                      <div className="space-y-1">
+                        <input
+                          className={inputCls}
+                          disabled={!block.ctaLabel?.trim()}
+                          value={getCustomTranslationValue(translations, editLang, block.ctaLabel ?? '')}
+                          onChange={(e) => setTranslatedField(block.ctaLabel ?? '', e.target.value)}
+                          placeholder={block.ctaLabel?.trim() ? `คำแปล (${targetLangShort})` : 'ไม่มีปุ่ม CTA'}
+                        />
+                        {block.ctaLabel?.trim() && (
+                          <p className="text-[10px] text-[#8B869E] truncate" data-no-translate>
+                            ต้นฉบับ: {block.ctaLabel}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div>
                     <label className={labelCls}>ลิงก์ปลายทาง</label>
@@ -6830,362 +7452,3 @@ export function AdminPageBlocksManager() {
     </div>
   );
 }
-
-/* ============================================================================
- * 17. DICE SOCIAL UPDATE MANAGER (REAL-TIME X / TIKTOK / IG FEED)
- * ========================================================================== */
-const SOCIAL_ENTITY_LIST: SocialEntityKey[] = [
-  'DICE',
-  'DICERED',
-  'DICEBLUE',
-  'MIN',
-  'ALEX',
-  'JAY',
-  'APO',
-  'JISANG',
-  'OBO',
-  'CHEESE',
-  'MADDOC',
-  'OTTO',
-  'FRAME',
-];
-
-const DEFAULT_HANDLE_BY_ENTITY: Record<SocialEntityKey, Record<SocialPlatform, string>> = {
-  DICE: { X: '@DICE_SONRAY', TikTok: '@dice.sonray', Instagram: '@dice.sonray' },
-  DICERED: { X: '@DICE_SONRAY', TikTok: '@dice.sonray', Instagram: '@dice.sonray' },
-  DICEBLUE: { X: '@DICE_SONRAY', TikTok: '@dice.sonray', Instagram: '@dice.sonray' },
-  MIN: { X: '@mintnk_', TikTok: '@min.diceofficial', Instagram: '@min.diceofficial' },
-  ALEX: { X: '@alexbucklandd', TikTok: '@alex.diceofficial', Instagram: '@alex.diceofficial' },
-  JAY: { X: '@Jaykansopon', TikTok: '@jay.diceofficial', Instagram: '@jay.diceofficial' },
-  APO: { X: '@apowachirakon', TikTok: '@apo.diceofficial', Instagram: '@apo.diceofficial' },
-  JISANG: { X: '@jisangakira', TikTok: '@jisang.diceofficial', Instagram: '@jisang.diceofficial' },
-  OBO: { X: '@oboaphinat', TikTok: '@obo.diceofficial', Instagram: '@obo.diceofficial' },
-  CHEESE: { X: '@cheesechayapol', TikTok: '@cheese.diceofficial', Instagram: '@cheese.diceofficial' },
-  MADDOC: { X: '@maddocdavies', TikTok: '@maddoc.diceofficial', Instagram: '@maddoc.diceofficial' },
-  OTTO: { X: '@ottosippavich', TikTok: '@otto.diceofficial', Instagram: '@otto.diceofficial' },
-  FRAME: { X: '@tanannat_tt', TikTok: '@frame.diceofficial', Instagram: '@frame.diceofficial' },
-};
-
-export function AdminSocialFeedManager() {
-  const { accessToken } = useAdminAuth();
-  const [posts, setPosts] = useState<SocialPostItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [syncing, setSyncing] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [showAdd, setShowAdd] = useState(false);
-  const [filterEntity, setFilterEntity] = useState<'ALL' | SocialEntityKey>('ALL');
-
-  const [entity, setEntity] = useState<SocialEntityKey>('DICE');
-  const [platform, setPlatform] = useState<SocialPlatform>('X');
-  const [authorHandle, setAuthorHandle] = useState(DEFAULT_HANDLE_BY_ENTITY.DICE.X);
-  const [content, setContent] = useState('');
-  const [mediaUrl, setMediaUrl] = useState('');
-  const [postUrl, setPostUrl] = useState('');
-
-  const loadFeed = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/social/feed', { cache: 'no-store' });
-      const data = (await res.json()) as { posts?: SocialPostItem[] };
-      setPosts(Array.isArray(data.posts) ? data.posts : []);
-    } catch {
-      setPosts([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadFeed();
-    const es = new EventSource('/api/social/stream');
-    const handleRefresh = () => {
-      void loadFeed();
-    };
-    es.addEventListener('social_sync', handleRefresh);
-    es.addEventListener('post_added', handleRefresh);
-    es.addEventListener('post_updated', handleRefresh);
-    es.addEventListener('post_deleted', handleRefresh);
-    es.addEventListener('feed_synced', handleRefresh);
-    return () => {
-      es.close();
-    };
-  }, []);
-
-  const handleSyncNow = async () => {
-    setSyncing(true);
-    setStatusMessage(null);
-    try {
-      const res = await fetch('/api/social/sync', { method: 'POST' });
-      const data = (await res.json()) as { ok?: boolean; posts?: SocialPostItem[]; addedCount?: number; message?: string };
-      if (Array.isArray(data.posts)) {
-        setPosts(data.posts);
-      }
-      setStatusMessage(
-        data.ok
-          ? `ซิงก์เรียบร้อย (${data.addedCount ? `พบโพสต์ใหม่ ${data.addedCount} รายการ` : 'ข้อมูลเป็นปัจจุบันแล้ว'})`
-          : data.message || 'ซิงก์ไม่สำเร็จ'
-      );
-    } catch {
-      setStatusMessage('ไม่สามารถเชื่อมต่อระบบซิงก์ได้ในขณะนี้');
-    } finally {
-      setSyncing(false);
-    }
-  };
-
-  const handleCreatePost = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!accessToken || (!content.trim() && !postUrl.trim())) return;
-    setSyncing(true);
-    setStatusMessage(null);
-    try {
-      const res = await fetch('/api/admin/social/posts', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({
-          entity,
-          platform,
-          handle: authorHandle.trim() || DEFAULT_HANDLE_BY_ENTITY[entity][platform],
-          authorName: entity,
-          content: content.trim(),
-          mediaUrl: mediaUrl.trim() || undefined,
-          postUrl: postUrl.trim() || 'https://x.com/DICE_SONRAY',
-          postedAt: new Date().toISOString(),
-        }),
-      });
-      if (res.ok) {
-        setContent('');
-        setMediaUrl('');
-        setPostUrl('');
-        setShowAdd(false);
-        setStatusMessage('เพิ่มโพสต์เรียลไทม์สำเร็จ');
-        await loadFeed();
-      } else {
-        setStatusMessage('ไม่สามารถเพิ่มโพสต์ได้ กรุณาตรวจสอบสิทธิ์แอดมิน');
-      }
-    } finally {
-      setSyncing(false);
-    }
-  };
-
-  const handleDeletePost = async (id: string) => {
-    if (!accessToken) return;
-    const res = await fetch(`/api/admin/social/posts/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (res.ok) {
-      setPosts((prev) => prev.filter((p) => p.id !== id));
-      setStatusMessage('ลบโพสต์เรียบร้อยและอัปเดตทุกหน้าจอทันที');
-    }
-  };
-
-  const visiblePosts =
-    filterEntity === 'ALL' ? posts : posts.filter((p) => p.entity === filterEntity);
-
-  return (
-    <div className="space-y-4">
-      <div className="rounded-2xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-5 sm:p-6 space-y-4">
-        <ManagerHeader
-          title="จัดการฟีด DICE Social Update (เรียลไทม์ X / TikTok / IG)"
-          subtitle="เพิ่ม ลบ หรือซิงก์โพสต์จาก DICE, DICERED, DICEBLUE และสมาชิกทั้ง 10 คนแบบเรียลไทม์ทุกหน้าจอ"
-          action={
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={syncing}
-                onClick={() => void handleSyncNow()}
-                className="h-9 px-3.5 rounded-xl border border-[#E6E3EF] dark:border-[#282438] text-xs font-medium inline-flex items-center gap-1.5 hover:border-[#6D4AFF] cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                <span>ซิงก์ฟีดล่าสุด</span>
-              </button>
-              <AddToggleButton open={showAdd} onToggle={() => setShowAdd((v) => !v)} label="เพิ่มโพสต์โซเชียล" />
-            </div>
-          }
-        />
-
-        {statusMessage && (
-          <div className="rounded-xl bg-[#F8F5FF] dark:bg-[#1C1730] border border-[#DFD6FF] dark:border-[#342A5B] px-3.5 py-2 text-xs text-[#4930A8] dark:text-[#D5C9FF]">
-            {statusMessage}
-          </div>
-        )}
-
-        {showAdd && (
-          <form
-            onSubmit={handleCreatePost}
-            className="p-4 rounded-xl bg-[#FAF9FC] dark:bg-[#110F18] border border-[#E6E3EF] dark:border-[#282438] space-y-3"
-          >
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div>
-                <label className={labelCls}>ศิลปิน / ยูนิต</label>
-                <select
-                  className={inputCls}
-                  value={entity}
-                  onChange={(e) => {
-                    const nextEntity = e.target.value as SocialEntityKey;
-                    setEntity(nextEntity);
-                    setAuthorHandle(DEFAULT_HANDLE_BY_ENTITY[nextEntity][platform]);
-                  }}
-                >
-                  {SOCIAL_ENTITY_LIST.map((ent) => (
-                    <option key={ent} value={ent}>
-                      {ent}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className={labelCls}>แพลตฟอร์ม</label>
-                <select
-                  className={inputCls}
-                  value={platform}
-                  onChange={(e) => {
-                    const nextPlat = e.target.value as SocialPlatform;
-                    setPlatform(nextPlat);
-                    setAuthorHandle(DEFAULT_HANDLE_BY_ENTITY[entity][nextPlat]);
-                  }}
-                >
-                  <option value="X">X (Twitter)</option>
-                  <option value="TikTok">TikTok</option>
-                  <option value="Instagram">Instagram</option>
-                </select>
-              </div>
-              <div>
-                <label className={labelCls}>ชื่อบัญชี (Handle)</label>
-                <input
-                  className={inputCls}
-                  value={authorHandle}
-                  onChange={(e) => setAuthorHandle(e.target.value)}
-                />
-              </div>
-            </div>
-            <div>
-              <label className={labelCls}>ข้อความโพสต์ / แคปชัน</label>
-              <textarea
-                rows={3}
-                className={textareaCls}
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder="วางข้อความหรือแคปชันจากโพสต์ X / TikTok / IG..."
-              />
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div>
-                <label className={labelCls}>ลิงก์โพสต์ต้นทาง (URL)</label>
-                <input
-                  className={inputCls}
-                  value={postUrl}
-                  onChange={(e) => setPostUrl(e.target.value)}
-                  placeholder="https://x.com/..."
-                />
-              </div>
-              <div>
-                <label className={labelCls}>URL รูปภาพ / วิดีโอประกอบ (ถ้ามี)</label>
-                <input
-                  className={inputCls}
-                  value={mediaUrl}
-                  onChange={(e) => setMediaUrl(e.target.value)}
-                  placeholder="https://..."
-                />
-              </div>
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={syncing}
-                className="h-9 px-5 rounded-xl bg-[#6D4AFF] hover:bg-[#5734E6] text-white text-xs font-medium cursor-pointer"
-              >
-                โพสต์ขึ้นหน้า DICE Social Update ทันที
-              </button>
-            </div>
-          </form>
-        )}
-
-        <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => setFilterEntity('ALL')}
-            className={`px-3 py-1 rounded-xl text-xs font-medium border cursor-pointer ${
-              filterEntity === 'ALL'
-                ? 'bg-[#6D4AFF] border-[#6D4AFF] text-white'
-                : 'border-[#E6E3EF] dark:border-[#282438] text-[#777584]'
-            }`}
-          >
-            ทั้งหมด ({posts.length})
-          </button>
-          {SOCIAL_ENTITY_LIST.map((ent) => (
-            <button
-              key={ent}
-              type="button"
-              onClick={() => setFilterEntity(ent)}
-              className={`px-3 py-1 rounded-xl text-xs font-medium border cursor-pointer ${
-                filterEntity === ent
-                  ? 'bg-[#6D4AFF] border-[#6D4AFF] text-white'
-                  : 'border-[#E6E3EF] dark:border-[#282438] text-[#777584]'
-              }`}
-            >
-              {ent}
-            </button>
-          ))}
-        </div>
-
-        {loading ? (
-          <p className="text-xs text-[#777584] py-4">กำลังโหลดฟีด...</p>
-        ) : visiblePosts.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[#DFD6FF] dark:border-[#342A5B] p-6 text-center text-xs text-[#777584]">
-            ยังไม่มีโพสต์ในหมวดนี้ — กด “ซิงก์ฟีดล่าสุด” หรือ “เพิ่มโพสต์โซเชียล” ด้านบน
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {visiblePosts.map((post) => (
-              <div
-                key={post.id}
-                className="rounded-xl border border-[#E6E3EF] dark:border-[#282438] bg-[#FAF9FC] dark:bg-[#110F18] p-3.5 flex items-start justify-between gap-3"
-              >
-                <div className="space-y-1 min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="px-2 py-0.5 rounded bg-[#EFEAFF] dark:bg-[#241D3D] text-[#6D4AFF] dark:text-[#CBBFFF] font-semibold">
-                      {post.entity}
-                    </span>
-                    <span className="uppercase font-semibold text-[#777584]">{post.platform}</span>
-                    <span className="text-[#4930A8] dark:text-[#B9A7FF]">
-                      {post.handle || post.authorHandle}
-                    </span>
-                    <span className="text-[11px] text-[#8E89A3] tabular-nums">
-                      {new Date(post.postedAt || post.publishedAt || Date.now()).toLocaleString('th-TH')}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#22212A] dark:text-[#F4F3F8] whitespace-pre-line break-words">
-                    {post.content}
-                  </p>
-                  {post.postUrl && (
-                    <a
-                      href={post.postUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] text-[#6D4AFF] hover:underline"
-                    >
-                      <span>{post.postUrl}</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleDeletePost(post.id)}
-                  className="h-8 px-2.5 rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 text-xs inline-flex items-center cursor-pointer shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-

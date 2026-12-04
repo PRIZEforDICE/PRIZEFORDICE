@@ -365,12 +365,14 @@ export type EditablePageKey =
   | 'information'
   | 'prize-guide'
   | 'gallery'
-  | 'social-update'
   | 'extension'
   | 'about'
   | 'contact'
   | 'help'
-  | 'roadmap';
+  | 'roadmap'
+  | 'letter-to-sonray';
+
+export type CmsTranslationsMap = Record<string, Record<string, string>>;
 
 export interface PageOverrideConfig {
   eyebrow?: string;
@@ -539,37 +541,4 @@ export interface PrizeGuideConfig {
   directory?: PrizeGuideDirectoryConfig;
 }
 
-export type SocialEntityKey =
-  | 'DICE'
-  | 'DICERED'
-  | 'DICEBLUE'
-  | 'MIN'
-  | 'ALEX'
-  | 'JAY'
-  | 'APO'
-  | 'JISANG'
-  | 'OBO'
-  | 'CHEESE'
-  | 'MADDOC'
-  | 'OTTO'
-  | 'FRAME';
 
-export type SocialPlatform = 'X' | 'TikTok' | 'Instagram';
-
-export interface SocialPostItem {
-  id: string;
-  entity: SocialEntityKey;
-  platform: SocialPlatform;
-  handle: string;
-  authorHandle?: string;
-  authorName: string;
-  content: string;
-  mediaUrl?: string;
-  mediaKind?: 'image' | 'video';
-  postUrl: string;
-  postedAt: string;
-  publishedAt?: string;
-  syncedAt?: number;
-  createdAtMs?: number;
-  source?: 'live-sync' | 'admin';
-}

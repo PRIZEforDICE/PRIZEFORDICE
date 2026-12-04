@@ -19,6 +19,7 @@ import {
 import { workCategoryBlocks, workItems } from '../data/works';
 import {
   ArtistMember,
+  CmsTranslationsMap,
   DiceCategoryBlock,
   DiceChartEntry,
   DiceLiveCounterItem,
@@ -63,6 +64,7 @@ const KEYS = {
   siteSettings: 'pfd_site_settings_v3',
   homepageSections: 'pfd_homepage_sections_v2',
   prizeGuide: 'pfd_prize_guide_v1',
+  cmsTranslations: 'pfd_cms_translations_v1',
 } as const;
 
 type LogicalCmsKey = keyof typeof KEYS;
@@ -80,7 +82,9 @@ function normalizeTopMenus(rawMenus: NavMenuItem[]): NavMenuItem[] {
       m.id !== 'nav-extension' &&
       m.id !== 'nav-dicetube' &&
       m.id !== 'nav-contact' &&
-      m.href !== '/contact'
+      m.href !== '/contact' &&
+      m.id !== 'nav-social-update' &&
+      m.href !== '/social-update'
   );
   const hasPrizeGuide = filtered.some(
     (m) => m.id === 'nav-prize-guide' || m.href === '/prize-guide'
@@ -91,19 +95,6 @@ function normalizeTopMenus(rawMenus: NavMenuItem[]): NavMenuItem[] {
       label: 'คู่มือพี่ไพรซ์',
       href: '/prize-guide',
       order: 4,
-      isVisible: true,
-      hasMegaMenu: false,
-    });
-  }
-  const hasSocialUpdate = filtered.some(
-    (m) => m.id === 'nav-social-update' || m.href === '/social-update'
-  );
-  if (!hasSocialUpdate) {
-    filtered.push({
-      id: 'nav-social-update',
-      label: 'DICE Social Update',
-      href: '/social-update',
-      order: 5,
       isVisible: true,
       hasMegaMenu: false,
     });
@@ -845,6 +836,12 @@ export const cmsStore = {
   savePrizeGuideConfig: (config: PrizeGuideConfig) => writeValue('prizeGuide', config),
   resetPrizeGuideConfig: () => removeKey(KEYS.prizeGuide, defaultPrizeGuideConfig),
 
+  getCmsTranslations: (): CmsTranslationsMap =>
+    readObject<CmsTranslationsMap>(KEYS.cmsTranslations, {}),
+  saveCmsTranslations: (map: CmsTranslationsMap) =>
+    writeValue('cmsTranslations', map),
+  resetCmsTranslations: () => removeKey(KEYS.cmsTranslations, {}),
+
   subscribeRealtimeSync(): () => void {
     let es: EventSource | null = null;
     let pollTimer: number | null = null;
@@ -912,3 +909,14 @@ export const cmsStore = {
     window.dispatchEvent(new Event('pfd-cms-updated'));
   },
 };
+
+export function lookupCmsCustomTranslation(sourceText: string, lang: string): string | null {
+  if (!sourceText || !lang || lang === 'th') return null;
+  const trimmed = sourceText.trim();
+  if (!trimmed) return null;
+  const map = cmsStore.getCmsTranslations();
+  const langMap = map?.[lang];
+  if (!langMap || typeof langMap !== 'object') return null;
+  const hit = langMap[trimmed];
+  return typeof hit === 'string' && hit.trim() ? hit.trim() : null;
+}

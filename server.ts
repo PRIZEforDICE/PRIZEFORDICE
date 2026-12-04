@@ -10,8 +10,47 @@ import { promisify } from 'util';
 import zlib from 'zlib';
 import { GoogleGenAI, Type } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
+import { lookupUiTranslation } from './src/data/uiTranslations.ts';
 
 const gzipAsync = promisify(zlib.gzip);
+const GEMINI_TEXT_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
+const geminiModelCooldownMap = new Map<string, number>();
+let serverGtxCooldownUntilMs = 0;
+let serverMyMemoryCooldownUntilMs = 0;
+
+function isGeminiQuotaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /429|RESOURCE_EXHAUSTED|quota|rate[- ]?limit/i.test(msg);
+}
+
+function getAvailableGeminiModels(): string[] {
+  const now = Date.now();
+  return GEMINI_TEXT_MODELS.filter((m) => now >= (geminiModelCooldownMap.get(m) ?? 0));
+}
+
+function noteGeminiModelCooldown(model: string, err: unknown): void {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  if (isGeminiQuotaError(err)) {
+    const delayMatch = msg.match(/"retryDelay"\s*:\s*"(\d+)s"/i);
+    const delaySec = delayMatch ? Math.min(Math.max(Number(delayMatch[1]) || 1800, 60), 3600) : 1800;
+    const until = Date.now() + delaySec * 1000;
+    geminiModelCooldownMap.set(model, Math.max(geminiModelCooldownMap.get(model) ?? 0, until));
+  }
+}
+
+function hasThaiScriptServer(text: string): boolean {
+  return /[\u0E00-\u0E7F]/.test(text);
+}
+
+function isUntranslatedIdentity(orig: string, translated: string, targetLang: string): boolean {
+  const a = orig.trim();
+  const b = translated.trim();
+  if (!b) return true;
+  if (a === b && targetLang !== 'th') {
+    if (hasThaiScriptServer(a)) return true;
+  }
+  return false;
+}
 
 async function sendCompressedJson(req: Request, res: Response, payload: unknown): Promise<void> {
   const json = JSON.stringify(payload);
@@ -653,7 +692,6 @@ let systemBucketReady = false;
 const cloudJsonCache = new Map<string, { data: unknown; fetchedAt: number }>();
 const fileWriteQueues = new Map<string, Promise<unknown>>();
 const cmsSseClients = new Set<Response>();
-const socialSseClients = new Set<Response>();
 
 function broadcastCmsEvent(eventName: string, payload: unknown) {
   const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
@@ -662,17 +700,6 @@ function broadcastCmsEvent(eventName: string, payload: unknown) {
       client.write(frame);
     } catch {
       cmsSseClients.delete(client);
-    }
-  }
-}
-
-function broadcastSocialEvent(eventName: string, payload: unknown) {
-  const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
-  for (const client of socialSseClients) {
-    try {
-      client.write(frame);
-    } catch {
-      socialSseClients.delete(client);
     }
   }
 }
@@ -758,7 +785,9 @@ function migrateLegacyCmsState(state: Record<string, unknown>): Record<string, u
         m.id !== 'nav-extension' &&
         m.id !== 'nav-dicetube' &&
         m.id !== 'nav-contact' &&
-        m.href !== '/contact'
+        m.href !== '/contact' &&
+        m.id !== 'nav-social-update' &&
+        m.href !== '/social-update'
     );
     const hasPrizeGuide = filteredMenus.some(
       (m) => m.id === 'nav-prize-guide' || m.href === '/prize-guide'
@@ -773,21 +802,21 @@ function migrateLegacyCmsState(state: Record<string, unknown>): Record<string, u
         hasMegaMenu: false,
       });
     }
-    const hasSocialUpdate = filteredMenus.some(
-      (m) => m.id === 'nav-social-update' || m.href === '/social-update'
-    );
-    if (!hasSocialUpdate) {
-      filteredMenus.push({
-        id: 'nav-social-update',
-        label: 'DICE Social Update',
-        href: '/social-update',
-        order: 7,
-        isVisible: true,
-        hasMegaMenu: false,
-      });
-    }
     filteredMenus.sort((a, b) => Number(a.order ?? 99) - Number(b.order ?? 99));
     nextState = { ...nextState, menus: filteredMenus };
+  }
+
+  if (Array.isArray(nextState.megaMenuColumns)) {
+    const cleanedColumns = (nextState.megaMenuColumns as Array<Record<string, unknown>>).map((col) => {
+      if (!col || !Array.isArray(col.links)) return col;
+      return {
+        ...col,
+        links: (col.links as Array<Record<string, unknown>>).filter(
+          (lnk) => lnk && lnk.id !== 'mm-all-social-update' && lnk.href !== '/social-update'
+        ),
+      };
+    });
+    nextState = { ...nextState, megaMenuColumns: cleanedColumns };
   }
 
   return nextState;
@@ -950,10 +979,6 @@ async function writeJsonAtomic(
         if (!options?.skipRelay) {
           void relayCmsStateToPeer(data);
         }
-      } else if (cloudKey === 'social-feed.json') {
-        broadcastSocialEvent('social_sync', {
-          posts: Array.isArray(data) ? data : [],
-        });
       }
 
       return cloudOk;
@@ -1218,7 +1243,8 @@ async function runGeminiModeration(params: {
   textSummary: string;
 }): Promise<{ ok: true; aiModerated: boolean } | { ok: false; status: number; error: string; message: string }> {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) {
+  const availableModels = getAvailableGeminiModels();
+  if (!apiKey || availableModels.length === 0) {
     return { ok: true, aiModerated: false };
   }
 
@@ -1244,28 +1270,43 @@ async function runGeminiModeration(params: {
       parts.push({
         inlineData: {
           data: params.mediaBuffer.toString('base64'),
-          mimeType: params.mimeType,
+          mimeType: params.mediaBuffer ? params.mimeType : 'image/jpeg',
         },
       });
     }
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: [{ role: 'user', parts }],
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            isSafe: { type: Type.BOOLEAN },
-            isNsfwOrExplicit: { type: Type.BOOLEAN },
-            isSpam: { type: Type.BOOLEAN },
-            reasonTh: { type: Type.STRING },
+    let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
+    for (const modelName of availableModels) {
+      try {
+        response = await ai.models.generateContent({
+          model: modelName,
+          contents: [{ role: 'user', parts }],
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                isSafe: { type: Type.BOOLEAN },
+                isNsfwOrExplicit: { type: Type.BOOLEAN },
+                isSpam: { type: Type.BOOLEAN },
+                reasonTh: { type: Type.STRING },
+              },
+              required: ['isSafe', 'isNsfwOrExplicit', 'isSpam', 'reasonTh'],
+            },
           },
-          required: ['isSafe', 'isNsfwOrExplicit', 'isSpam', 'reasonTh'],
-        },
-      },
-    });
+        });
+        break;
+      } catch (modelErr) {
+        noteGeminiModelCooldown(modelName, modelErr);
+        if (!isGeminiQuotaError(modelErr)) {
+          return { ok: true, aiModerated: false };
+        }
+      }
+    }
+
+    if (!response) {
+      return { ok: true, aiModerated: false };
+    }
 
     const blockReason = (response as unknown as {
       promptFeedback?: { blockReason?: string };
@@ -1316,8 +1357,7 @@ async function runGeminiModeration(params: {
     }
 
     return { ok: true, aiModerated: true };
-  } catch (err) {
-    console.warn('Gemini moderation fallback (upstream unavailable):', err instanceof Error ? err.message : err);
+  } catch {
     return { ok: true, aiModerated: false };
   }
 }
@@ -1349,6 +1389,7 @@ const ALLOWED_CMS_KEYS = new Set([
   'prizeGuide',
   'pageOverrides',
   'customBlocks',
+  'cmsTranslations',
 ]);
 
 const SUPPORTED_TRANSLATE_LANGS = new Map<string, string>([
@@ -1361,120 +1402,6 @@ const SUPPORTED_TRANSLATE_LANGS = new Map<string, string>([
   ['vi', 'Vietnamese'],
   ['ms', 'Malay'],
 ]);
-
-const SOCIAL_FEED_ENTITIES: ReadonlySet<string> = new Set([
-  'DICE',
-  'DICERED',
-  'DICEBLUE',
-  'MIN',
-  'ALEX',
-  'JAY',
-  'APO',
-  'JISANG',
-  'OBO',
-  'CHEESE',
-  'MADDOC',
-  'OTTO',
-  'FRAME',
-]);
-
-const SOCIAL_FEED_PLATFORMS: ReadonlySet<string> = new Set(['X', 'TikTok', 'Instagram']);
-
-const SOCIAL_OFFICIAL_ACCOUNTS: Record<
-  string,
-  { xHandle: string; tiktokHandle: string; igHandle: string }
-> = {
-  DICE: { xHandle: 'DICE_SONRAY', tiktokHandle: 'dice.sonray', igHandle: 'dice.sonray' },
-  DICERED: { xHandle: 'DICE_SONRAY', tiktokHandle: 'dice.sonray', igHandle: 'dice.sonray' },
-  DICEBLUE: { xHandle: 'DICE_SONRAY', tiktokHandle: 'dice.sonray', igHandle: 'dice.sonray' },
-  MIN: { xHandle: 'Min_dice_sonray', tiktokHandle: 'min.dice.sonray', igHandle: 'min.dice.sonray' },
-  ALEX: { xHandle: 'Alex_dice_sonray', tiktokHandle: 'alex.dice.sonray', igHandle: 'alex.dice.sonray' },
-  JAY: { xHandle: 'Jay_dice_sonray', tiktokHandle: 'jay.dice.sonray', igHandle: 'jay.dice.sonray' },
-  APO: { xHandle: 'Apo_dice_sonray', tiktokHandle: 'apo.dice.sonray', igHandle: 'apo.dice.sonray' },
-  JISANG: { xHandle: 'Jisang_dicesonr', tiktokHandle: 'jisang.dice.sonray', igHandle: 'jisang.dice.sonray' },
-  OBO: { xHandle: 'Obo_dice_sonray', tiktokHandle: 'obo.dice.sonray', igHandle: 'obo.dice.sonray' },
-  CHEESE: { xHandle: 'Cheese_dice', tiktokHandle: 'cheese.dice.sonray', igHandle: 'cheese.dice.sonray' },
-  MADDOC: { xHandle: 'Maddoc_dice', tiktokHandle: 'maddoc.dice.sonray', igHandle: 'maddoc.dice.sonray' },
-  OTTO: { xHandle: 'Otto_dicesonray', tiktokHandle: 'otto.dice.sonray', igHandle: 'otto.dice.sonray' },
-  FRAME: { xHandle: 'Frame_dicesonr', tiktokHandle: 'frame.dice.sonray', igHandle: 'frame.dice.sonray' },
-};
-
-function sanitizeSocialUrl(raw: unknown): string {
-  if (typeof raw !== 'string') return '';
-  const trimmed = raw.trim().slice(0, 500);
-  if (!trimmed) return '';
-  if (trimmed.startsWith('/uploads/') && !trimmed.includes('..')) return trimmed;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString();
-  } catch {
-    return '';
-  }
-  return '';
-}
-
-function decodeXmlEntities(input: string): string {
-  return input
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-async function fetchOfficialXRssFeed(xHandle: string, entity: string): Promise<Array<Record<string, unknown>>> {
-  if (!/^[A-Za-z0-9_]{1,30}$/.test(xHandle)) return [];
-  const candidateFeeds = [
-    `https://nitter.net/${xHandle}/rss`,
-    `https://nitter.poast.org/${xHandle}/rss`,
-  ];
-  for (const feedUrl of candidateFeeds) {
-    try {
-      const resp = await fetch(feedUrl, {
-        headers: { 'User-Agent': 'PRIZEFORDICE/1.0 (+https://prizefordice.com)' },
-        signal: AbortSignal.timeout(4000),
-      });
-      if (!resp.ok) continue;
-      const xml = await resp.text();
-      if (!xml.includes('<item>')) continue;
-      const itemBlocks = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
-      const extracted: Array<Record<string, unknown>> = [];
-      for (const block of itemBlocks.slice(0, 5)) {
-        const titleRaw = block.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '';
-        const linkRaw = block.match(/<link>([\s\S]*?)<\/link>/)?.[1] || '';
-        const pubDateRaw = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || '';
-        const text = decodeXmlEntities(titleRaw).slice(0, 800);
-        if (!text) continue;
-        const postUrl = sanitizeSocialUrl(linkRaw.replace(/nitter\.[^/]+/i, 'x.com'));
-        const postedMs = Date.parse(pubDateRaw);
-        const hashId = crypto
-          .createHash('sha1')
-          .update(`X:${entity}:${postUrl || text.slice(0, 80)}`)
-          .digest('hex')
-          .slice(0, 14);
-        extracted.push({
-          id: `soc-rss-${hashId}`,
-          entity,
-          platform: 'X',
-          handle: `@${xHandle}`,
-          authorName: entity,
-          content: text,
-          postUrl: postUrl || `https://x.com/${xHandle}`,
-          postedAt: Number.isFinite(postedMs) ? new Date(postedMs).toISOString() : new Date().toISOString(),
-          syncedAt: Date.now(),
-        });
-      }
-      if (extracted.length > 0) return extracted;
-    } catch {
-      // Upstream mirror may rate-limit or block; try next mirror gracefully
-    }
-  }
-  return [];
-}
 
 async function readCmsStateFile(
   filePath: string,
@@ -1535,10 +1462,14 @@ async function syncUploadSubdirBidirectional(dirA: string, dirB: string): Promis
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   const PORT = Number(process.env.PORT) || 3000;
+  const HOST = (process.env.HOST || '0.0.0.0').trim() || '0.0.0.0';
   const uploadsDir = path.resolve(__dirname, 'public', 'uploads');
   const fanUploadsDir = path.resolve(uploadsDir, 'fan-gallery');
-  const dataDir = path.resolve(__dirname, 'data');
+  const dataDir = process.env.DATA_DIR
+    ? path.resolve(process.env.DATA_DIR)
+    : path.resolve(__dirname, 'data');
   const dataUploadsDir = path.resolve(dataDir, 'uploads');
   const dataFanUploadsDir = path.resolve(dataUploadsDir, 'fan-gallery');
   const aistudioAssetsDir = path.resolve(__dirname, 'public', 'assets', 'aistudio');
@@ -1547,7 +1478,6 @@ async function startServer() {
   const fanMembersFile = path.resolve(dataDir, 'fan-members.json');
   const moderationFile = path.resolve(dataDir, 'fan-moderation.json');
   const translationCacheFile = path.resolve(dataDir, 'translation-cache.json');
-  const socialFeedFile = path.resolve(dataDir, 'social-feed.json');
   await fs.mkdir(uploadsDir, { recursive: true });
   await fs.mkdir(fanUploadsDir, { recursive: true });
   await fs.mkdir(dataDir, { recursive: true });
@@ -1803,7 +1733,7 @@ async function startServer() {
     }
   });
 
-  // Automatic Multi-Language Translation Endpoint backed by Gemini + persistent disk/cloud cache
+  // Automatic Multi-Language Translation Endpoint (Instant Phrasebook + Gemini + GTX fallback, non-poisoned cache)
   app.post('/api/translate', async (req: Request, res: Response) => {
     try {
       const clientIp = req.ip || 'unknown';
@@ -1828,7 +1758,7 @@ async function startServer() {
         : [];
       const uniqueTexts = Array.from(new Set(rawTexts)).slice(0, 40);
       if (uniqueTexts.length === 0) {
-        res.json({ ok: true, translations: {} });
+        res.json({ ok: true, targetLang, translations: {}, untranslated: [] });
         return;
       }
 
@@ -1836,316 +1766,213 @@ async function startServer() {
         translationCacheFile,
         {}
       );
-      const langCache =
+      const rawLangCache =
         diskCache[targetLang] && typeof diskCache[targetLang] === 'object'
-          ? { ...diskCache[targetLang] }
+          ? diskCache[targetLang]
           : {};
+      // Strip any previously poisoned identity entries
+      const langCache: Record<string, string> = {};
+      for (const [k, v] of Object.entries(rawLangCache)) {
+        if (typeof v === 'string' && !isUntranslatedIdentity(k, v, targetLang)) {
+          langCache[k] = v.trim();
+        }
+      }
 
       const translations: Record<string, string> = {};
       const missing: string[] = [];
       for (const text of uniqueTexts) {
-        if (typeof langCache[text] === 'string' && langCache[text].trim()) {
-          translations[text] = langCache[text];
+        const instant = lookupUiTranslation(text, targetLang);
+        if (instant && !isUntranslatedIdentity(text, instant, targetLang)) {
+          translations[text] = instant;
+          continue;
+        }
+        const cached = langCache[text];
+        if (typeof cached === 'string' && !isUntranslatedIdentity(text, cached, targetLang)) {
+          translations[text] = cached;
         } else {
           missing.push(text);
         }
       }
 
+      let cacheDirty = false;
       const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-      if (missing.length > 0 && apiKey) {
-        try {
-          const ai = new GoogleGenAI({
-            apiKey,
-            httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-          });
-          const payloadPrompt =
-            `Translate the following UI/editorial strings accurately and naturally into ${langName}, keeping the exact original tone, meaning, and formatting as closely as possible.\n` +
-            `STRICT GLOSSARY RULES (NEVER translate or alter these terms/symbols):\n` +
-            `- Keep brand/group/member names verbatim: PRIZE FOR DICE, PRIZE, DICE, DICERED, DICEBLUE, SONRAY MUSIC, TADA Entertainment, TADA Labels, DICE.SONRAY, DICETUBE, DOCUMENTARY OF DICE, MIN, ALEX, JAY, APO, JISANG, OBO, CHEESE, MADDOC, OTTO, FRAME, จดหมายถึงSONRAY.\n` +
-            `- Keep all @handles, #hashtags, URLs, emails, and numbers intact.\n` +
-            `Input JSON array:\n${JSON.stringify(missing.map((text, index) => ({ index, text })))}`;
+      const availableGeminiModels = getAvailableGeminiModels();
+      if (missing.length > 0 && apiKey && availableGeminiModels.length > 0) {
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+        const payloadPrompt =
+          `Translate the following UI/editorial strings accurately and naturally into ${langName}, keeping the exact original tone, meaning, and formatting as closely as possible.\n` +
+          `STRICT GLOSSARY RULES (NEVER translate or alter these terms/symbols):\n` +
+          `- Keep brand/group/member names verbatim: PRIZE FOR DICE, PRIZE, DICE, DICERED, DICEBLUE, SONRAY MUSIC, TADA Entertainment, TADA Labels, DICE.SONRAY, DICETUBE, DOCUMENTARY OF DICE, MIN, ALEX, JAY, APO, JISANG, OBO, CHEESE, MADDOC, OTTO, FRAME.\n` +
+          `- Keep all @handles, #hashtags, URLs, emails, and numbers intact.\n` +
+          `Input JSON array:\n${JSON.stringify(missing.map((text, index) => ({ index, text })))}`;
 
-          const response = await ai.models.generateContent({
-            model: 'gemini-4-hydrogen',
-            contents: [{ role: 'user', parts: [{ text: payloadPrompt }] }],
-            config: {
-              responseMimeType: 'application/json',
-              responseSchema: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    index: { type: Type.INTEGER },
-                    translated: { type: Type.STRING },
+        for (const modelName of availableGeminiModels) {
+          try {
+            const response = await ai.models.generateContent({
+              model: modelName,
+              contents: [{ role: 'user', parts: [{ text: payloadPrompt }] }],
+              config: {
+                responseMimeType: 'application/json',
+                responseSchema: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      index: { type: Type.INTEGER },
+                      translated: { type: Type.STRING },
+                    },
+                    required: ['index', 'translated'],
                   },
-                  required: ['index', 'translated'],
                 },
               },
-            },
-          });
+            });
 
-          const parsed = JSON.parse(response.text || '[]') as Array<{
-            index?: number;
-            translated?: string;
-          }>;
-          let added = false;
-          if (Array.isArray(parsed)) {
-            for (const entry of parsed) {
-              if (
-                typeof entry?.index === 'number' &&
-                entry.index >= 0 &&
-                entry.index < missing.length &&
-                typeof entry.translated === 'string' &&
-                entry.translated.trim()
-              ) {
-                const orig = missing[entry.index];
-                const tr = entry.translated.trim();
-                translations[orig] = tr;
-                langCache[orig] = tr;
-                added = true;
+            const parsed = JSON.parse(response.text || '[]') as Array<{
+              index?: number;
+              translated?: string;
+            }>;
+            if (Array.isArray(parsed)) {
+              for (const entry of parsed) {
+                if (
+                  typeof entry?.index === 'number' &&
+                  entry.index >= 0 &&
+                  entry.index < missing.length &&
+                  typeof entry.translated === 'string'
+                ) {
+                  const orig = missing[entry.index];
+                  const tr = entry.translated.trim();
+                  if (tr && !isUntranslatedIdentity(orig, tr, targetLang)) {
+                    translations[orig] = tr;
+                    langCache[orig] = tr;
+                    cacheDirty = true;
+                  }
+                }
               }
             }
-          }
-          if (added) {
-            const entries = Object.entries(langCache);
-            const trimmedCache =
-              entries.length > 2500
-                ? Object.fromEntries(entries.slice(entries.length - 2500))
-                : langCache;
-            void writeJsonAtomic(translationCacheFile, {
-              ...diskCache,
-              [targetLang]: trimmedCache,
-            }).catch(() => {});
-          }
-        } catch (err) {
-          console.warn('Translation AI fallback:', err instanceof Error ? err.message : err);
-        }
-      }
-
-      for (const text of missing) {
-        if (!translations[text]) {
-          translations[text] = text;
-        }
-      }
-
-      res.json({ ok: true, targetLang, translations });
-    } catch {
-      res.status(500).json({ error: 'TRANSLATE_FAILED', translations: {} });
-    }
-  });
-
-  // DICE Social Update: Read Feed + Live SSE Stream + Manual Sync + Admin CRUD
-  app.get('/api/social/feed', async (req: Request, res: Response) => {
-    const bypassCache = req.query.fresh === '1';
-    const posts = await readCloudBackedJson<Array<Record<string, unknown>>>(
-      socialFeedFile,
-      [],
-      { bypassCache }
-    );
-    const list = Array.isArray(posts) ? posts : [];
-    list.sort((a, b) => Date.parse(String(b.postedAt || 0)) - Date.parse(String(a.postedAt || 0)));
-    await sendCompressedJson(req, res, { ok: true, posts: list });
-  });
-
-  app.get('/api/social/stream', (req: Request, res: Response) => {
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.flushHeaders?.();
-
-    socialSseClients.add(res);
-    res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, at: Date.now() })}\n\n`);
-
-    const heartbeat = setInterval(() => {
-      try {
-        res.write(': ping\n\n');
-      } catch {
-        clearInterval(heartbeat);
-        socialSseClients.delete(res);
-      }
-    }, 25_000);
-
-    req.on('close', () => {
-      clearInterval(heartbeat);
-      socialSseClients.delete(res);
-    });
-  });
-
-  app.post('/api/social/sync', async (req: Request, res: Response) => {
-    try {
-      const clientIp = req.ip || 'unknown';
-      if (!checkFanUploadRateLimit(`social-sync:${clientIp}`, 20, 5 * 60 * 1000)) {
-        res.status(429).json({
-          error: 'RATE_LIMITED',
-          message: 'อัปเดตฟีดบ่อยเกินไป กรุณารอสักครู่',
-        });
-        return;
-      }
-
-      const rawEntity = typeof req.body?.entity === 'string' ? req.body.entity.trim().toUpperCase() : '';
-      const targetEntities =
-        rawEntity && SOCIAL_FEED_ENTITIES.has(rawEntity)
-          ? [rawEntity]
-          : ['DICE', 'MIN', 'ALEX', 'JAY', 'APO', 'JISANG', 'OBO', 'CHEESE', 'MADDOC', 'OTTO', 'FRAME'];
-
-      const existing = await readCloudBackedJson<Array<Record<string, unknown>>>(
-        socialFeedFile,
-        [],
-        { bypassCache: true }
-      );
-      const list = Array.isArray(existing) ? [...existing] : [];
-      const existingIds = new Set(list.map((p) => String(p.id || '')));
-
-      const checkedHandles = new Set<string>();
-      const newlyFetched: Array<Record<string, unknown>> = [];
-
-      for (const ent of targetEntities.slice(0, 6)) {
-        const spec = SOCIAL_OFFICIAL_ACCOUNTS[ent];
-        if (!spec || checkedHandles.has(`${ent}:${spec.xHandle}`)) continue;
-        checkedHandles.add(`${ent}:${spec.xHandle}`);
-        const items = await fetchOfficialXRssFeed(spec.xHandle, ent);
-        for (const item of items) {
-          if (!existingIds.has(String(item.id))) {
-            existingIds.add(String(item.id));
-            newlyFetched.push(item);
+            break;
+          } catch (err) {
+            noteGeminiModelCooldown(modelName, err);
+            if (!isGeminiQuotaError(err)) {
+              break;
+            }
           }
         }
       }
 
-      const merged = [...newlyFetched, ...list].sort(
-        (a, b) => Date.parse(String(b.postedAt || 0)) - Date.parse(String(a.postedAt || 0))
-      );
-
-      if (newlyFetched.length > 0) {
-        await writeJsonAtomic(socialFeedFile, merged);
+      // Server-side MyMemory fallback (works reliably from cloud server IPs across all 8 languages)
+      const stillMissingForMyMemory = missing.filter((t) => !translations[t]);
+      if (stillMissingForMyMemory.length > 0 && Date.now() >= serverMyMemoryCooldownUntilMs) {
+        const mmTarget = targetLang === 'zh' ? 'zh-CN' : targetLang;
+        const mmSlice = stillMissingForMyMemory.slice(0, 24);
+        const MM_CONCURRENCY = 5;
+        let mmCursor = 0;
+        let mmRateLimited = false;
+        const mmWorker = async () => {
+          while (mmCursor < mmSlice.length && !mmRateLimited) {
+            const idx = mmCursor;
+            mmCursor += 1;
+            const text = mmSlice[idx];
+            if (!text || text.length > 500) continue;
+            const srcLang = hasThaiScriptServer(text) ? 'th' : 'en';
+            if (srcLang === targetLang) continue;
+            try {
+              const mmUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(
+                text
+              )}&langpair=${encodeURIComponent(`${srcLang}|${mmTarget}`)}`;
+              const resp = await fetch(mmUrl, {
+                signal: AbortSignal.timeout(4500),
+                headers: { Accept: 'application/json' },
+              });
+              if (resp.status === 429) {
+                mmRateLimited = true;
+                serverMyMemoryCooldownUntilMs = Date.now() + 60_000;
+                break;
+              }
+              if (!resp.ok) continue;
+              const json = (await resp.json()) as {
+                responseStatus?: number;
+                responseData?: { translatedText?: string };
+              };
+              const candidate =
+                typeof json?.responseData?.translatedText === 'string'
+                  ? json.responseData.translatedText.trim()
+                  : '';
+              if (/MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(candidate)) {
+                mmRateLimited = true;
+                serverMyMemoryCooldownUntilMs = Date.now() + 5 * 60_000;
+                break;
+              }
+              if (
+                json?.responseStatus === 200 &&
+                candidate &&
+                !isUntranslatedIdentity(text, candidate, targetLang)
+              ) {
+                translations[text] = candidate;
+                langCache[text] = candidate;
+                cacheDirty = true;
+              }
+            } catch {
+              // Fall through gracefully
+            }
+          }
+        };
+        await Promise.all(
+          Array.from({ length: Math.min(MM_CONCURRENCY, mmSlice.length) }, () => mmWorker())
+        );
       }
 
-      res.json({
-        ok: true,
-        addedCount: newlyFetched.length,
-        posts: merged,
-      });
-    } catch {
-      res.status(500).json({ error: 'SOCIAL_SYNC_FAILED', posts: [] });
-    }
-  });
-
-  app.post('/api/admin/social/posts', requireAdminRole, async (req: AuthenticatedRequest, res: Response) => {
-    try {
-      const body = req.body as Record<string, unknown>;
-      const entity = typeof body?.entity === 'string' ? body.entity.trim().toUpperCase() : '';
-      const platform = typeof body?.platform === 'string' ? body.platform.trim() : '';
-      const content = sanitizeFanText(body?.content, 1200);
-      if (!SOCIAL_FEED_ENTITIES.has(entity) || !SOCIAL_FEED_PLATFORMS.has(platform) || !content) {
-        res.status(400).json({ error: 'INVALID_SOCIAL_POST' });
-        return;
+      // Tertiary server-side GTX fallback for remaining untranslated items when not rate-limited
+      const stillMissingForServer = missing.filter((t) => !translations[t]);
+      if (stillMissingForServer.length > 0 && Date.now() >= serverGtxCooldownUntilMs) {
+        const gtxTarget = targetLang === 'zh' ? 'zh-CN' : targetLang;
+        for (const text of stillMissingForServer.slice(0, 12)) {
+          try {
+            const gtxUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(
+              gtxTarget
+            )}&dt=t&q=${encodeURIComponent(text)}`;
+            const resp = await fetch(gtxUrl, { signal: AbortSignal.timeout(3000) });
+            if (resp.status === 429) {
+              serverGtxCooldownUntilMs = Date.now() + 5 * 60_000;
+              break;
+            }
+            if (!resp.ok) continue;
+            const json = (await resp.json()) as unknown;
+            if (Array.isArray(json) && Array.isArray(json[0])) {
+              const tr = (json[0] as unknown[])
+                .map((part) => (Array.isArray(part) && typeof part[0] === 'string' ? part[0] : ''))
+                .join('')
+                .trim();
+              if (tr && !isUntranslatedIdentity(text, tr, targetLang)) {
+                translations[text] = tr;
+                langCache[text] = tr;
+                cacheDirty = true;
+              }
+            }
+          } catch {
+            // Continue cleanly; client browser GTX fallback handles any remainder
+          }
+        }
       }
 
-      const spec = SOCIAL_OFFICIAL_ACCOUNTS[entity];
-      const defaultHandle =
-        platform === 'X'
-          ? `@${spec.xHandle}`
-          : `@${platform === 'TikTok' ? spec.tiktokHandle : spec.igHandle}`;
-      const handle = sanitizeFanText(body?.handle, 60) || defaultHandle;
-      const authorName = sanitizeFanText(body?.authorName, 80) || entity;
-      const postUrl = sanitizeSocialUrl(body?.postUrl);
-      const mediaUrl = sanitizeSocialUrl(body?.mediaUrl);
-      const postedAt =
-        typeof body?.postedAt === 'string' && Number.isFinite(Date.parse(body.postedAt))
-          ? new Date(body.postedAt).toISOString()
-          : new Date().toISOString();
-
-      const now = Date.now();
-      const newPost: Record<string, unknown> = {
-        id: `soc-${now}-${crypto.randomBytes(3).toString('hex')}`,
-        entity,
-        platform,
-        handle,
-        authorName,
-        content,
-        postUrl,
-        mediaUrl: mediaUrl || undefined,
-        postedAt,
-        syncedAt: now,
-      };
-
-      const existing = await readCloudBackedJson<Array<Record<string, unknown>>>(
-        socialFeedFile,
-        [],
-        { bypassCache: true }
-      );
-      const nextList = [newPost, ...(Array.isArray(existing) ? existing : [])].sort(
-        (a, b) => Date.parse(String(b.postedAt || 0)) - Date.parse(String(a.postedAt || 0))
-      );
-      await writeJsonAtomic(socialFeedFile, nextList);
-      res.status(201).json({ ok: true, post: newPost, posts: nextList });
-    } catch {
-      res.status(500).json({ error: 'SOCIAL_CREATE_FAILED' });
-    }
-  });
-
-  app.put('/api/admin/social/posts/:id', requireAdminRole, async (req: AuthenticatedRequest, res: Response) => {
-    try {
-      const targetId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
-      const body = req.body as Record<string, unknown>;
-      const existing = await readCloudBackedJson<Array<Record<string, unknown>>>(
-        socialFeedFile,
-        [],
-        { bypassCache: true }
-      );
-      const list = Array.isArray(existing) ? [...existing] : [];
-      const idx = list.findIndex((p) => p && p.id === targetId);
-      if (idx === -1) {
-        res.status(404).json({ error: 'SOCIAL_POST_NOT_FOUND' });
-        return;
+      if (cacheDirty) {
+        const entries = Object.entries(langCache);
+        const trimmedCache =
+          entries.length > 2500
+            ? Object.fromEntries(entries.slice(entries.length - 2500))
+            : langCache;
+        void writeJsonAtomic(translationCacheFile, {
+          ...diskCache,
+          [targetLang]: trimmedCache,
+        }).catch(() => {});
       }
 
-      const prev = list[idx];
-      const entity =
-        typeof body?.entity === 'string' && SOCIAL_FEED_ENTITIES.has(body.entity.trim().toUpperCase())
-          ? body.entity.trim().toUpperCase()
-          : String(prev.entity || 'DICE');
-      const platform =
-        typeof body?.platform === 'string' && SOCIAL_FEED_PLATFORMS.has(body.platform.trim())
-          ? body.platform.trim()
-          : String(prev.platform || 'X');
-      const content = sanitizeFanText(body?.content, 1200) || String(prev.content || '');
-      const handle = sanitizeFanText(body?.handle, 60) || String(prev.handle || '');
-      const postUrl = body?.postUrl !== undefined ? sanitizeSocialUrl(body.postUrl) : String(prev.postUrl || '');
-      const mediaUrl =
-        body?.mediaUrl !== undefined ? sanitizeSocialUrl(body.mediaUrl) : String(prev.mediaUrl || '');
-
-      list[idx] = {
-        ...prev,
-        entity,
-        platform,
-        content,
-        handle,
-        postUrl,
-        mediaUrl: mediaUrl || undefined,
-        syncedAt: Date.now(),
-      };
-      await writeJsonAtomic(socialFeedFile, list);
-      res.json({ ok: true, post: list[idx], posts: list });
+      const untranslated = missing.filter((t) => !translations[t]);
+      res.json({ ok: true, targetLang, translations, untranslated });
     } catch {
-      res.status(500).json({ error: 'SOCIAL_UPDATE_FAILED' });
-    }
-  });
-
-  app.delete('/api/admin/social/posts/:id', requireAdminRole, async (req: AuthenticatedRequest, res: Response) => {
-    try {
-      const targetId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
-      const existing = await readCloudBackedJson<Array<Record<string, unknown>>>(
-        socialFeedFile,
-        [],
-        { bypassCache: true }
-      );
-      const list = Array.isArray(existing) ? existing : [];
-      const nextList = list.filter((p) => p && p.id !== targetId);
-      await writeJsonAtomic(socialFeedFile, nextList);
-      res.json({ ok: true, deletedId: targetId, posts: nextList });
-    } catch {
-      res.status(500).json({ error: 'SOCIAL_DELETE_FAILED' });
+      res.status(500).json({ error: 'TRANSLATE_FAILED', translations: {}, untranslated: [] });
     }
   });
 
@@ -3751,6 +3578,43 @@ async function startServer() {
     const distPath = path.resolve(__dirname, 'dist');
     const assetsPath = path.join(distPath, 'assets');
     const publicPath = path.resolve(__dirname, 'public');
+
+    // Gzip compression for fast production static delivery across Hostinger / Render / mobile networks
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if (req.method !== 'GET' || !/\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''))) {
+        next();
+        return;
+      }
+      if (!/\.(?:html|js|css|svg|json|txt|xml)$/i.test(req.path) && !req.path.endsWith('/')) {
+        next();
+        return;
+      }
+      const origSend = res.send.bind(res);
+      res.send = ((body?: unknown): Response => {
+        if (
+          res.headersSent ||
+          res.getHeader('Content-Encoding') ||
+          (!Buffer.isBuffer(body) && typeof body !== 'string')
+        ) {
+          return origSend(body);
+        }
+        const buf = Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
+        if (buf.length < 1024) {
+          return origSend(body);
+        }
+        try {
+          const gz = zlib.gzipSync(buf, { level: 6 });
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.setHeader('Content-Encoding', 'gzip');
+          res.removeHeader('Content-Length');
+          return origSend(gz);
+        } catch {
+          return origSend(body);
+        }
+      }) as Response['send'];
+      next();
+    });
+
     app.use(
       '/assets',
       express.static(assetsPath, {
@@ -3782,8 +3646,8 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`PRIZE FOR DICE server running on http://localhost:${PORT}`);
+  app.listen(PORT, HOST, () => {
+    console.log(`PRIZE FOR DICE server running on http://${HOST}:${PORT}`);
   });
 }
 

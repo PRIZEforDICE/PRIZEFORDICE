@@ -756,29 +756,23 @@ export function FloatingHeader({
                     <span>{isDark ? (isEn ? 'Light Mode' : 'ธีมสว่าง') : (isEn ? 'Dark Mode' : 'ธีมมืด')}</span>
                   </button>
 
-                  <div className="inline-flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setLang('th')}
-                      className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
-                        lang === 'th'
-                          ? 'bg-[#6D4AFF]/88 text-white'
-                          : 'bg-[#EFEAFF]/70 dark:bg-[#1E1933] text-[#4930A8] dark:text-[#A19DB2]'
-                      }`}
-                    >
-                      TH
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setLang('en')}
-                      className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
-                        lang === 'en'
-                          ? 'bg-[#6D4AFF]/88 text-white'
-                          : 'bg-[#EFEAFF]/70 dark:bg-[#1E1933] text-[#4930A8] dark:text-[#A19DB2]'
-                      }`}
-                    >
-                      EN
-                    </button>
+                  <div className="flex flex-wrap items-center justify-end gap-1">
+                    {LANGUAGE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        onClick={() => setLang(opt.code)}
+                        aria-label={opt.nativeLabel}
+                        title={opt.nativeLabel}
+                        className={`px-2 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                          lang === opt.code
+                            ? 'bg-[#6D4AFF] text-white'
+                            : 'bg-[#EFEAFF]/70 dark:bg-[#1E1933] text-[#4930A8] dark:text-[#A19DB2] hover:text-[#6D4AFF]'
+                        }`}
+                      >
+                        {opt.shortLabel}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>

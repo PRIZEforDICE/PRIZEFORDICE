@@ -3,18 +3,21 @@ import {
   BarChart3,
   BookOpen,
   Calendar,
+  Check,
   CheckCircle2,
   Dices,
   ExternalLink,
+  Globe,
   Image as ImageIcon,
+  Languages,
   Layers,
   LayoutList,
   LogOut,
+  Mail,
   Menu,
   Moon,
   Newspaper,
   Settings,
-  Share2,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -25,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAdminAuth } from '../../context/AdminAuthContext';
+import { getLanguageOption, LANGUAGE_OPTIONS, useLanguage } from '../../context/LanguageContext';
 import { resolveAppAssetUrl } from '../../utils/assetUrl';
 import {
   AdminArtistsManager,
@@ -41,7 +45,6 @@ import {
   AdminPrizeGuideManager,
   AdminScheduleManager,
   AdminSiteSettingsManager,
-  AdminSocialFeedManager,
   AdminSpotlightsManager,
   AdminTodayUpdateManager,
   AdminWorksManager,
@@ -51,6 +54,7 @@ import {
   AdminUnsavedLeaveDialog,
   useAdminDirtyStatus,
 } from './AdminSaveControls';
+import { AdminTranslationsManager } from './AdminTranslationsManager';
 
 interface AdminDashboardPageProps {
   isDark: boolean;
@@ -69,13 +73,14 @@ type AdminSectionId =
   | 'gallery'
   | 'artists'
   | 'prize-guide'
-  | 'social-update'
+  | 'letter-to-sonray'
   | 'page-blocks'
   | 'ext-chart'
   | 'ext-live'
   | 'ext-trends'
   | 'menus'
   | 'spotlights'
+  | 'translations'
   | 'settings';
 
 interface SidebarItem {
@@ -104,11 +109,11 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     items: [
       { id: 'news', label: 'ข่าวสาร & ประกาศ', icon: Newspaper },
       { id: 'schedule', label: 'ตารางงาน (#DICESCHEDULE)', icon: Calendar },
-      { id: 'social-update', label: 'DICE Social Update', icon: Share2 },
       { id: 'works', label: 'ผลงานของ DICE', icon: Video },
       { id: 'gallery', label: 'คลังภาพ (Gallery)', icon: ImageIcon },
       { id: 'artists', label: 'ข้อมูลศิลปิน & เมมเบอร์', icon: Users },
       { id: 'prize-guide', label: 'คู่มือพี่ไพรซ์', icon: BookOpen },
+      { id: 'letter-to-sonray', label: 'จดหมายถึงซันเรย์', icon: Mail },
       { id: 'page-blocks', label: 'หัวข้อ & บล็อกทุกหน้า', icon: LayoutList },
     ],
   },
@@ -125,6 +130,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     items: [
       { id: 'menus', label: 'เมนู & ลำดับเมนู', icon: SlidersHorizontal },
       { id: 'spotlights', label: 'ไฮไลท์เมนู (Spotlights)', icon: Sparkles },
+      { id: 'translations', label: 'จัดการทุกภาษา (8 ภาษา)', icon: Languages },
       { id: 'settings', label: 'ข้อมูลเว็บ & ช่องทางติดต่อ', icon: Settings },
     ],
   },
@@ -146,15 +152,36 @@ function AdminDashboardShell({
   onNavigateHome,
 }: AdminDashboardPageProps) {
   const { adminUser, signOut } = useAdminAuth();
+  const { lang, setLang } = useLanguage();
   const { isDirty, setDirty } = useAdminDirtyStatus();
   const [activeSection, setActiveSection] = useState<AdminSectionId>('sections');
   const [pendingLeave, setPendingLeave] = useState<
     { type: 'section'; id: AdminSectionId } | { type: 'home' } | null
   >(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const langMenuRef = useRef<HTMLDivElement>(null);
   const [justSaved, setJustSaved] = useState(false);
   const [syncWarning, setSyncWarning] = useState(false);
   const saveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLangMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [langMenuOpen]);
 
   const requestSectionChange = (nextId: AdminSectionId, closeMobile?: boolean) => {
     if (nextId === activeSection) {
@@ -314,7 +341,28 @@ function AdminDashboardShell({
               </button>
             </div>
             {renderSidebarNav(true)}
-            <div className="p-4 border-t border-[#E8E5F1] dark:border-[#242033]">
+            <div className="p-4 border-t border-[#E8E5F1] dark:border-[#242033] space-y-3">
+              <div>
+                <p className="text-[10px] font-medium uppercase tracking-wider text-[#948FA5] dark:text-[#736D8A] mb-1.5">
+                  ภาษาหน้าแอดมิน (8 ภาษา)
+                </p>
+                <div className="grid grid-cols-4 gap-1" data-no-translate>
+                  {LANGUAGE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      onClick={() => setLang(opt.code)}
+                      className={`h-7 rounded-lg text-[10px] font-mono font-semibold border transition-colors cursor-pointer ${
+                        lang === opt.code
+                          ? 'bg-[#6D4AFF] border-[#6D4AFF] text-white'
+                          : 'border-[#E8E5F1] dark:border-[#2A253B] text-[#6A6778] dark:text-[#A5A0B8]'
+                      }`}
+                    >
+                      {opt.shortLabel}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => void signOut()}
@@ -360,6 +408,52 @@ function AdminDashboardShell({
                 <span>บันทึกแล้ว</span>
               </span>
             )}
+            <div className="relative" ref={langMenuRef}>
+              <button
+                type="button"
+                onClick={() => setLangMenuOpen((v) => !v)}
+                aria-label="เลือกภาษา (8 ภาษา)"
+                aria-expanded={langMenuOpen}
+                className="h-9 px-2.5 rounded-xl border border-[#E8E5F1] dark:border-[#242033] inline-flex items-center gap-1.5 text-xs font-medium text-[#4930A8] dark:text-[#DFD5FF] hover:border-[#6D4AFF] transition-colors cursor-pointer"
+                data-no-translate
+              >
+                <Globe className="w-4 h-4 text-[#6D4AFF]" />
+                <span className="font-mono">{getLanguageOption(lang).shortLabel}</span>
+              </button>
+              {langMenuOpen && (
+                <div
+                  className="absolute right-0 mt-2 w-48 rounded-2xl bg-white dark:bg-[#161322] border border-[#E6E3EF] dark:border-[#2C2640] shadow-xl p-1.5 z-50"
+                  data-no-translate
+                >
+                  {LANGUAGE_OPTIONS.map((opt) => {
+                    const active = lang === opt.code;
+                    return (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        onClick={() => {
+                          setLang(opt.code);
+                          setLangMenuOpen(false);
+                        }}
+                        className={`w-full px-3 py-2 rounded-xl text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#F1ECFF] dark:bg-[#241D3D] text-[#4930A8] dark:text-[#DFD5FF] font-semibold'
+                            : 'text-[#4C485C] dark:text-[#CEC9DE] hover:bg-[#F5F3FA] dark:hover:bg-[#1E1A2E]'
+                        }`}
+                      >
+                        <span>
+                          <span className="font-mono font-semibold mr-2 text-[#6D4AFF] dark:text-[#B9A7FF]">
+                            {opt.shortLabel}
+                          </span>
+                          {opt.label}
+                        </span>
+                        {active && <Check className="w-3.5 h-3.5 text-[#6D4AFF]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
             <button
               type="button"
               onClick={onToggleTheme}
@@ -405,13 +499,16 @@ function AdminDashboardShell({
           {activeSection === 'gallery' && <AdminGalleryManager />}
           {activeSection === 'artists' && <AdminArtistsManager />}
           {activeSection === 'prize-guide' && <AdminPrizeGuideManager />}
-          {activeSection === 'social-update' && <AdminSocialFeedManager />}
+          {activeSection === 'letter-to-sonray' && (
+            <AdminPageBlocksManager fixedPageKey="letter-to-sonray" />
+          )}
           {activeSection === 'page-blocks' && <AdminPageBlocksManager />}
           {activeSection === 'ext-chart' && <AdminDiceChartManager />}
           {activeSection === 'ext-live' && <AdminDiceLiveCountManager />}
           {activeSection === 'ext-trends' && <AdminDiceTrendsManager />}
           {activeSection === 'menus' && <AdminMenusManager />}
           {activeSection === 'spotlights' && <AdminSpotlightsManager />}
+          {activeSection === 'translations' && <AdminTranslationsManager />}
           {activeSection === 'settings' && <AdminSiteSettingsManager />}
         </main>
       </div>

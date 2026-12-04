@@ -28,45 +28,45 @@ const MOOD_LIGHT_CONFIGS: Record<
     rimColor: number;
     fillColor: number;
     groundColor: number;
-    coreTint: number;
+    bodyTint: number;
     accentLightColor: number;
   }
 > = {
   prize: {
-    keyColor: 0xf6f8ff,
-    rimColor: 0x7a8aff,
-    fillColor: 0x8663bd,
-    groundColor: 0x26121c,
-    coreTint: 0xdce4f8,
-    accentLightColor: 0xf2f5ff,
+    keyColor: 0xf4f6fc,
+    rimColor: 0x7c86b8,
+    fillColor: 0x757b96,
+    groundColor: 0x26141d,
+    bodyTint: 0x5c606d,
+    accentLightColor: 0xdce2f5,
   },
   'dice-blue': {
-    keyColor: 0xf1f7ff,
-    rimColor: 0x528cf2,
-    fillColor: 0x3f6bc4,
-    groundColor: 0x0c193a,
-    coreTint: 0xcfe0ff,
-    accentLightColor: 0xdceaff,
+    keyColor: 0xf0f6ff,
+    rimColor: 0x4f8ef7,
+    fillColor: 0x4b74bd,
+    groundColor: 0x0e1c42,
+    bodyTint: 0x4c5e7d,
+    accentLightColor: 0xcfe2ff,
   },
   'dice-purple': {
-    keyColor: 0xf8f3ff,
-    rimColor: 0xa474f0,
-    fillColor: 0x7e57bd,
+    keyColor: 0xf6f1ff,
+    rimColor: 0xa274f2,
+    fillColor: 0x7957b8,
     groundColor: 0x1e1136,
-    coreTint: 0xe3d6ff,
-    accentLightColor: 0xf0e4ff,
+    bodyTint: 0x5d5376,
+    accentLightColor: 0xe6d8ff,
   },
   'dice-red': {
-    keyColor: 0xfff3f5,
-    rimColor: 0xc9586e,
-    fillColor: 0x8d3548,
-    groundColor: 0x2b0b13,
-    coreTint: 0xf5d6dc,
-    accentLightColor: 0xffe4e9,
+    keyColor: 0xfff2f4,
+    rimColor: 0xd95870,
+    fillColor: 0x944252,
+    groundColor: 0x2c0d16,
+    bodyTint: 0x6b5059,
+    accentLightColor: 0xffd9e1,
   },
 };
 
-// Standard right-handed casino die pip layout (opposite faces sum to 7)
+// Standard right-handed die pip layout (opposite faces sum to 7)
 const FACE_SPECS: Array<{
   value: number;
   axis: 'x' | 'y' | 'z';
@@ -130,43 +130,30 @@ function detectSoftwareWebGL(): boolean {
 }
 
 /**
- * Builds merged pip socket + pearl inlay geometries with configurable LOD segment counts.
- * Hero uses smoother close-up curves; secondary instanced dice use lightweight curves (~75% fewer tris).
+ * Builds crisp flush-mounted circular pip inlays seated cleanly slightly proud of the outer shell
+ * so solid satin charcoal dice show sharp, unmistakable white pips at every angle (just like the reference design).
  */
 function buildMergedDiePipGeometries(
   latheSegments: number,
-  sphereWidthSegs: number,
-  sphereHeightSegs: number
+  discSegments: number
 ): {
   socketsGeo: THREE.BufferGeometry;
   inlaysGeo: THREE.BufferGeometry;
 } {
   const socketProfile = [
-    new THREE.Vector2(0.096, 0.0),
-    new THREE.Vector2(0.092, -0.004),
-    new THREE.Vector2(0.083, -0.011),
-    new THREE.Vector2(0.072, -0.019),
-    new THREE.Vector2(0.052, -0.025),
-    new THREE.Vector2(0.0, -0.027),
+    new THREE.Vector2(0.088, 0.002),
+    new THREE.Vector2(0.084, -0.004),
+    new THREE.Vector2(0.072, -0.01),
+    new THREE.Vector2(0.0, -0.012),
   ];
   const baseSocketGeo = new THREE.LatheGeometry(socketProfile, latheSegments);
-
-  const baseInlayGeo = new THREE.SphereGeometry(
-    0.072,
-    sphereWidthSegs,
-    sphereHeightSegs,
-    0,
-    Math.PI * 2,
-    0,
-    Math.PI * 0.58
-  );
-  baseInlayGeo.scale(1, 0.36, 1);
+  const baseInlayGeo = new THREE.CylinderGeometry(0.074, 0.076, 0.014, discSegments, 1);
 
   const socketParts: THREE.BufferGeometry[] = [];
   const inlayParts: THREE.BufferGeometry[] = [];
 
-  const faceOffset = 0.495;
-  const inlayOffset = 0.478;
+  const faceOffset = 0.499;
+  const inlayOffset = 0.501;
   const quat = new THREE.Quaternion();
   const euler = new THREE.Euler();
   const pos = new THREE.Vector3();
@@ -175,7 +162,7 @@ function buildMergedDiePipGeometries(
 
   for (const face of FACE_SPECS) {
     const coords = FACE_PIP_COORDS[face.value];
-    const pipScale = face.value === 1 ? 1.16 : 1.0;
+    const pipScale = face.value === 1 ? 1.15 : 1.0;
 
     if (face.axis === 'y') {
       euler.set(face.sign === 1 ? 0 : Math.PI, 0, 0);
@@ -232,7 +219,7 @@ const _targetKeyColor = new THREE.Color();
 const _targetRimColor = new THREE.Color();
 const _targetFillColor = new THREE.Color();
 const _targetGroundColor = new THREE.Color();
-const _targetCoreTint = new THREE.Color();
+const _targetBodyTint = new THREE.Color();
 const _targetAccentColor = new THREE.Color();
 const _dummy = new THREE.Object3D();
 
@@ -275,9 +262,8 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.2;
-    // Cap DPR to 1.25 to keep fragment shading crisp & locked at 60fps on Retina/4K displays
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.25));
+    renderer.toneMappingExposure = 1.16;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.35));
     renderer.setClearColor(0x000000, 0);
     renderer.shadowMap.enabled = false;
 
@@ -294,15 +280,15 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
     const updateCameraForAspect = (w: number, h: number) => {
       const aspect = w / Math.max(h, 1);
       camera.aspect = aspect;
-      if (aspect < 0.75) {
+      if (aspect < 0.72) {
         camera.fov = 52;
-        camera.position.set(0, 0, 12.6);
+        camera.position.set(0, -0.15, 13.4);
       } else if (aspect < 1.1) {
         camera.fov = 46;
-        camera.position.set(0, 0, 10.6);
+        camera.position.set(0, -0.05, 11.0);
       } else {
         camera.fov = 42;
-        camera.position.set(0, 0, 9.2);
+        camera.position.set(0, 0, 9.4);
       }
       camera.updateProjectionMatrix();
     };
@@ -310,12 +296,11 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+    const envTarget = pmremGenerator.fromScene(roomEnv, 0.045);
     scene.environment = envTarget.texture;
     roomEnv.dispose();
     pmremGenerator.dispose();
 
-    // Fast studio PBR lighting (replaces expensive per-pixel RectAreaLight LTC shaders)
     const initialMood = MOOD_LIGHT_CONFIGS[moodRef.current];
     const hemiLight = new THREE.HemisphereLight(
       initialMood.fillColor,
@@ -324,193 +309,148 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
     );
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(initialMood.keyColor, 2.7);
-    keyLight.position.set(5.5, 6.8, 7.2);
+    const keyLight = new THREE.DirectionalLight(initialMood.keyColor, 2.45);
+    keyLight.position.set(4.5, 6.2, 7.6);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(initialMood.rimColor, 2.25);
-    rimLight.position.set(-6.0, -3.5, -5.0);
+    const rimLight = new THREE.DirectionalLight(initialMood.rimColor, 1.9);
+    rimLight.position.set(-5.8, -3.2, -4.8);
     scene.add(rimLight);
 
-    const softSideLight = new THREE.DirectionalLight(initialMood.accentLightColor, 1.45);
-    softSideLight.position.set(-6.5, 3.2, 6.0);
+    const softSideLight = new THREE.DirectionalLight(initialMood.accentLightColor, 1.35);
+    softSideLight.position.set(-6.0, 2.8, 5.8);
     scene.add(softSideLight);
 
-    const sparkleLight = new THREE.PointLight(0xffffff, 2.4, 24);
-    sparkleLight.position.set(-2.6, 4.4, 5.8);
+    const sparkleLight = new THREE.PointLight(0xffffff, 1.9, 26);
+    sparkleLight.position.set(-2.2, 4.2, 6.0);
     scene.add(sparkleLight);
 
-    // 2-tier LOD geometry stack:
-    // Tier 1 (Hero centerpiece): refined curves for crisp close-up inspection
-    const heroOuterGeo = new RoundedBoxGeometry(1, 1, 1, 3, 0.165);
-    const heroInnerWallGeo = new RoundedBoxGeometry(0.935, 0.935, 0.935, 3, 0.15);
-    const heroInnerCoreGeo = new RoundedBoxGeometry(0.66, 0.66, 0.66, 2, 0.11);
+    // Tier 1: Hero & Ghost Foreground Dice
+    const heroBoxGeo = new RoundedBoxGeometry(1, 1, 1, 4, 0.165);
     const { socketsGeo: heroSocketsGeo, inlaysGeo: heroInlaysGeo } = buildMergedDiePipGeometries(
-      14,
-      12,
-      7
+      18,
+      20
     );
 
-    // Tier 2 (25 Instanced background dice): lightweight geometry (~75% fewer triangles, zero visual loss)
-    const instOuterGeo = new RoundedBoxGeometry(1, 1, 1, 2, 0.165);
-    const instInnerCoreGeo = new RoundedBoxGeometry(0.66, 0.66, 0.66, 1, 0.11);
+    // Tier 2: Background scattered dice
+    const instBoxGeo = new RoundedBoxGeometry(1, 1, 1, 2, 0.165);
     const { socketsGeo: instSocketsGeo, inlaysGeo: instInlaysGeo } = buildMergedDiePipGeometries(
-      8,
-      8,
-      5
+      10,
+      12
     );
 
-    const injectFresnelCrystalShader = (mat: THREE.Material) => {
-      mat.onBeforeCompile = (shader) => {
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <opaque_fragment>',
-          `
-          #include <opaque_fragment>
-          vec3 _pfdViewDir = normalize(vViewPosition);
-          vec3 _pfdNorm = normalize(normal);
-          float _pfdNdv = clamp(abs(dot(_pfdNorm, _pfdViewDir)), 0.0, 1.0);
-          float _pfdFresnel = pow(1.0 - _pfdNdv, 2.7);
-          gl_FragColor.rgb += vec3(0.76, 0.84, 0.98) * (_pfdFresnel * 0.56);
-          gl_FragColor.a = clamp(diffuseColor.a + _pfdFresnel * 0.66, 0.16, 0.92);
-          `
-        );
-      };
-    };
-
-    // Hero optical crystal shell (MeshPhysicalMaterial + clearcoat + Schlick Fresnel)
-    const heroCrystalMat = new THREE.MeshPhysicalMaterial({
-      color: 0xeef3ff,
-      metalness: 0.04,
-      roughness: 0.045,
-      transparent: true,
-      opacity: isSoftwareGl ? 0.24 : 0.2,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.035,
-      ior: 1.62,
-      reflectivity: 1.0,
-      specularIntensity: 1.0,
-      specularColor: new THREE.Color(0xffffff),
-      envMapIntensity: 2.35,
-      depthWrite: false,
-    });
-    injectFresnelCrystalShader(heroCrystalMat);
-    heroCrystalMat.customProgramCacheKey = () => 'pfd-optical-crystal-hero-v2';
-
-    // Lightweight crystal shell for 25 instanced dice (fast PBR + same Fresnel silhouette)
-    const instCrystalMat = new THREE.MeshStandardMaterial({
-      color: 0xeef3ff,
-      metalness: 0.08,
-      roughness: 0.055,
-      transparent: true,
-      opacity: isSoftwareGl ? 0.24 : 0.21,
-      envMapIntensity: 2.25,
-      depthWrite: false,
-    });
-    injectFresnelCrystalShader(instCrystalMat);
-    instCrystalMat.customProgramCacheKey = () => 'pfd-optical-crystal-inst-v2';
-
-    // Hero inner glass wall reflection (BackSide perimeter refraction)
-    const heroInnerWallMat = new THREE.MeshStandardMaterial({
-      color: 0xd9e4ff,
-      roughness: 0.1,
+    // Smooth satin charcoal-slate die body matching the reference screenshot
+    const heroBodyMat = new THREE.MeshPhysicalMaterial({
+      color: initialMood.bodyTint,
+      roughness: 0.34,
       metalness: 0.12,
-      side: THREE.BackSide,
-      transparent: true,
-      opacity: 0.18,
-      envMapIntensity: 1.5,
-      depthWrite: false,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.24,
+      envMapIntensity: 1.15,
     });
 
-    // Translucent frosted quartz core softly diffuses back-face pips
-    const innerCoreMat = new THREE.MeshStandardMaterial({
-      color: initialMood.coreTint,
-      roughness: 0.48,
-      metalness: 0.06,
-      transparent: true,
-      opacity: 0.16,
-      depthWrite: false,
+    const instBodyMat = new THREE.MeshStandardMaterial({
+      color: initialMood.bodyTint,
+      roughness: 0.38,
+      metalness: 0.14,
+      envMapIntensity: 1.05,
     });
 
-    // Precision-drilled recessed bezel sockets (shared across hero & instanced)
-    const pipSocketMat = new THREE.MeshStandardMaterial({
-      color: 0x0e1222,
+    // Translucent smoky-glass accent die overlapping the upper-right edge of countdown card
+    const ghostBodyMat = new THREE.MeshPhysicalMaterial({
+      color: 0x707585,
       roughness: 0.22,
-      metalness: 0.42,
+      metalness: 0.08,
       transparent: true,
-      opacity: 0.94,
-      depthWrite: true,
+      opacity: 0.56,
+      clearcoat: 0.6,
+      clearcoatRoughness: 0.15,
+      depthWrite: false,
     });
 
-    // Satin pearl-enamel pip domes seated inside sockets
+    const pipSocketMat = new THREE.MeshStandardMaterial({
+      color: 0x222530,
+      roughness: 0.55,
+      metalness: 0.2,
+    });
+
+    // Crisp opaque ivory-white pips so every dot reads unmistakably
     const pipInlayMat = new THREE.MeshStandardMaterial({
-      color: 0xf9fbff,
-      emissive: 0xd9e5ff,
-      emissiveIntensity: 0.26,
-      roughness: 0.14,
-      metalness: 0.08,
-      envMapIntensity: 1.6,
-      transparent: true,
-      opacity: 0.98,
-      depthWrite: true,
+      color: 0xf4f6fa,
+      emissive: 0xdce2f0,
+      emissiveIntensity: 0.28,
+      roughness: 0.2,
+      metalness: 0.05,
     });
 
     const diceRoot = new THREE.Group();
     scene.add(diceRoot);
 
-    // 1. Hero central precision crystal die (5-layer composite group)
+    // 1. Centerpiece Hero Charcoal Die (above center-top of the countdown box, showing 2 pips clearly)
     const heroGroup = new THREE.Group();
-    const heroBasePos = new THREE.Vector3(0.08, 0.14, 1.35);
-    const heroRotSpeed = new THREE.Vector3(0.1, 0.15, 0.06);
+    const heroBasePos = new THREE.Vector3(0.14, 0.34, 1.38);
+    const heroRotSpeed = new THREE.Vector3(0.08, 0.13, 0.05);
     heroGroup.position.copy(heroBasePos);
-    heroGroup.rotation.set(0.36, -1.18, 0.24);
-    heroGroup.scale.setScalar(2.42);
+    heroGroup.rotation.set(1.26, -0.34, 0.24);
+    heroGroup.scale.setScalar(2.48);
 
-    const heroCore = new THREE.Mesh(heroInnerCoreGeo, innerCoreMat);
-    heroCore.renderOrder = 1;
-    const heroWall = new THREE.Mesh(heroInnerWallGeo, heroInnerWallMat);
-    heroWall.renderOrder = 1;
+    const heroBody = new THREE.Mesh(heroBoxGeo, heroBodyMat);
     const heroSockets = new THREE.Mesh(heroSocketsGeo, pipSocketMat);
-    heroSockets.renderOrder = 2;
     const heroInlays = new THREE.Mesh(heroInlaysGeo, pipInlayMat);
-    heroInlays.renderOrder = 3;
-    const heroOuter = new THREE.Mesh(heroOuterGeo, heroCrystalMat);
-    heroOuter.renderOrder = 4;
-
-    heroGroup.add(heroCore, heroWall, heroSockets, heroInlays, heroOuter);
+    heroGroup.add(heroBody, heroSockets, heroInlays);
     diceRoot.add(heroGroup);
 
-    // 25 distributed secondary crystal dice (4-layer InstancedMesh batches, zero BackSide overdraw)
+    // 2. Semi-translucent foreground accent die overlapping right shoulder of hero & countdown edge
+    const ghostGroup = new THREE.Group();
+    const ghostBasePos = new THREE.Vector3(1.26, -0.78, 1.72);
+    const ghostRotSpeed = new THREE.Vector3(-0.09, 0.11, 0.07);
+    ghostGroup.position.copy(ghostBasePos);
+    ghostGroup.rotation.set(-0.38, 0.78, 0.42);
+    ghostGroup.scale.setScalar(1.36);
+
+    const ghostBody = new THREE.Mesh(heroBoxGeo, ghostBodyMat);
+    ghostBody.renderOrder = 3;
+    const ghostSockets = new THREE.Mesh(heroSocketsGeo, pipSocketMat);
+    ghostSockets.renderOrder = 2;
+    const ghostInlays = new THREE.Mesh(heroInlaysGeo, pipInlayMat);
+    ghostInlays.renderOrder = 4;
+    ghostGroup.add(ghostBody, ghostSockets, ghostInlays);
+    diceRoot.add(ghostGroup);
+
+    // 3. Distributed Charcoal Floating Dice matching the balanced framing of the reference image
     const secondaryDefs: Array<{
       pos: [number, number, number];
       scale: number;
       rot: [number, number, number];
       speed: [number, number, number];
     }> = [
-      { pos: [-1.72, 1.05, -0.45], scale: 1.34, rot: [0.45, 0.55, 0.22], speed: [0.12, 0.14, -0.08] },
-      { pos: [1.18, -0.82, 1.65], scale: 1.26, rot: [-0.35, 0.85, 0.38], speed: [-0.11, 0.15, 0.09] },
-      { pos: [-5.4, 2.55, -0.35], scale: 0.78, rot: [0.6, 0.4, 0.2], speed: [0.18, 0.14, -0.1] },
-      { pos: [-3.25, 1.68, -0.85], scale: 0.86, rot: [-0.4, 0.9, 0.3], speed: [-0.15, 0.2, 0.11] },
-      { pos: [4.55, 1.25, -0.8], scale: 0.68, rot: [0.3, -0.7, 0.5], speed: [0.12, -0.17, 0.14] },
-      { pos: [5.95, 2.75, -0.6], scale: 0.58, rot: [0.9, 0.2, -0.4], speed: [-0.14, -0.16, 0.18] },
-      { pos: [-3.15, -2.55, 0.25], scale: 0.82, rot: [0.2, 0.5, 0.8], speed: [0.22, 0.18, -0.15] },
-      { pos: [4.35, -1.85, -0.25], scale: 0.78, rot: [-0.5, 0.3, 0.7], speed: [-0.2, 0.16, 0.13] },
-      { pos: [-5.8, -0.25, -2.1], scale: 0.54, rot: [1.1, -0.3, 0.4], speed: [0.16, -0.22, 0.09] },
-      { pos: [5.65, -0.65, -2.0], scale: 0.48, rot: [-0.8, 0.6, -0.3], speed: [-0.18, 0.19, -0.12] },
-      { pos: [-3.3, -0.85, -1.7], scale: 0.72, rot: [0.4, 1.0, -0.2], speed: [0.25, -0.14, 0.19] },
-      { pos: [2.35, -2.35, -1.5], scale: 0.52, rot: [-0.3, -0.8, 0.6], speed: [-0.22, 0.21, -0.14] },
-      { pos: [0.65, 2.38, -2.6], scale: 0.44, rot: [0.7, 0.2, 1.1], speed: [0.15, 0.25, 0.1] },
-      { pos: [-0.85, 2.95, -3.2], scale: 0.38, rot: [-0.6, 0.8, -0.9], speed: [-0.19, -0.2, 0.17] },
-      { pos: [1.05, 1.38, -3.4], scale: 0.36, rot: [0.2, -1.1, 0.5], speed: [0.21, -0.18, -0.16] },
-      { pos: [3.2, -0.2, -3.1], scale: 0.44, rot: [1.0, 0.4, -0.5], speed: [-0.24, 0.15, 0.2] },
-      { pos: [-1.8, -2.05, -2.8], scale: 0.42, rot: [-0.9, 0.5, 0.8], speed: [0.26, 0.22, -0.12] },
-      { pos: [-6.1, -2.4, -3.1], scale: 0.48, rot: [0.5, -0.9, 0.4], speed: [-0.21, 0.24, 0.16] },
-      { pos: [6.2, -2.3, -3.2], scale: 0.46, rot: [0.8, 0.7, -0.6], speed: [0.2, -0.26, 0.14] },
-      { pos: [-2.45, 2.8, -4.1], scale: 0.38, rot: [-0.7, -0.4, 0.9], speed: [-0.25, 0.2, -0.18] },
-      { pos: [2.5, 2.75, -4.0], scale: 0.4, rot: [0.6, 0.9, -0.3], speed: [0.16, 0.22, -0.14] },
-      { pos: [-4.6, 0.9, -3.8], scale: 0.36, rot: [1.2, -0.2, 0.7], speed: [-0.18, 0.27, 0.11] },
-      { pos: [4.85, -0.25, -4.1], scale: 0.34, rot: [-0.4, 1.1, -0.8], speed: [0.23, -0.21, 0.15] },
-      { pos: [-0.65, -2.85, -3.6], scale: 0.4, rot: [0.3, 0.6, 0.9], speed: [0.28, 0.19, -0.2] },
-      { pos: [1.85, 0.15, -4.8], scale: 0.32, rot: [-0.8, 0.3, -0.7], speed: [-0.24, -0.23, 0.18] },
+      // Behind NEW/WEBSITE left shoulder + upper background
+      { pos: [-1.42, 0.88, -0.38], scale: 1.56, rot: [0.46, 0.54, 0.2], speed: [0.1, 0.12, -0.06] },
+      { pos: [-1.05, 1.15, -1.7], scale: 0.72, rot: [-0.3, 0.8, 0.3], speed: [-0.14, 0.15, 0.08] },
+      // Far upper corners
+      { pos: [-5.35, 2.7, -0.35], scale: 0.76, rot: [0.62, 0.44, 0.18], speed: [0.16, 0.14, -0.1] },
+      { pos: [-2.45, 2.05, -0.8], scale: 0.62, rot: [-0.4, 0.9, 0.25], speed: [-0.14, 0.18, 0.1] },
+      { pos: [4.45, 2.82, -0.45], scale: 0.74, rot: [0.55, -0.45, 0.35], speed: [0.14, -0.15, 0.12] },
+      { pos: [0.75, 2.6, -2.5], scale: 0.34, rot: [0.7, 0.2, 1.1], speed: [0.16, 0.2, 0.09] },
+      { pos: [0.85, 1.48, -2.8], scale: 0.28, rot: [0.2, -1.1, 0.5], speed: [0.18, -0.16, -0.12] },
+      { pos: [-2.35, 1.02, -2.3], scale: 0.26, rot: [0.9, 0.3, -0.4], speed: [-0.16, 0.18, 0.12] },
+      // Right & left mid perimeter
+      { pos: [4.05, 1.32, -0.75], scale: 0.6, rot: [0.32, -0.68, 0.48], speed: [0.12, -0.16, 0.13] },
+      { pos: [2.75, 0.05, -0.85], scale: 0.34, rot: [0.4, -0.9, 0.3], speed: [-0.18, 0.14, 0.15] },
+      { pos: [2.62, -0.34, -0.55], scale: 0.48, rot: [-0.45, 0.6, 0.35], speed: [0.15, 0.18, -0.1] },
+      { pos: [1.85, -0.48, -0.65], scale: 0.44, rot: [0.6, 0.25, -0.4], speed: [-0.16, -0.14, 0.14] },
+      { pos: [-4.12, -0.25, -1.1], scale: 0.38, rot: [0.8, -0.35, 0.4], speed: [0.18, -0.2, 0.1] },
+      { pos: [-5.7, -0.58, -1.2], scale: 0.42, rot: [-0.7, 0.6, -0.2], speed: [-0.16, 0.17, -0.1] },
+      { pos: [-2.42, -0.68, -0.6], scale: 0.56, rot: [0.42, 0.96, -0.2], speed: [0.2, -0.14, 0.16] },
+      { pos: [-1.88, -0.48, -0.8], scale: 0.5, rot: [-0.5, 0.4, 0.65], speed: [-0.18, 0.16, 0.11] },
+      // Lower corners + subtle behind countdown
+      { pos: [4.02, -1.2, -0.25], scale: 0.72, rot: [-0.52, 0.34, 0.68], speed: [-0.18, 0.15, 0.12] },
+      { pos: [4.05, -0.52, -1.9], scale: 0.26, rot: [0.5, -0.6, 0.4], speed: [0.2, -0.16, 0.14] },
+      { pos: [-0.42, -1.58, -1.6], scale: 0.3, rot: [0.3, 0.6, 0.85], speed: [0.22, 0.18, -0.15] },
+      { pos: [1.92, -2.06, -1.1], scale: 0.48, rot: [-0.32, -0.78, 0.58], speed: [-0.2, 0.19, -0.13] },
+      { pos: [0.92, -2.18, -1.2], scale: 0.36, rot: [0.7, -0.4, 0.3], speed: [0.18, -0.19, 0.14] },
+      { pos: [-1.85, -1.85, -1.8], scale: 0.28, rot: [-0.85, 0.5, 0.78], speed: [0.22, 0.18, -0.12] },
+      { pos: [-3.12, -2.65, 0.25], scale: 0.78, rot: [0.24, 0.52, 0.78], speed: [0.19, 0.16, -0.14] },
     ];
 
     const secondaryCount = secondaryDefs.length;
@@ -519,49 +459,38 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
       scale: spec.scale,
       rot: new THREE.Euler(...spec.rot),
       rotSpeed: new THREE.Vector3(...spec.speed),
-      floatAmp: 0.12 + (idx % 4) * 0.035,
-      floatFreq: 0.55 + (idx % 5) * 0.11,
+      floatAmp: 0.1 + (idx % 4) * 0.03,
+      floatFreq: 0.52 + (idx % 5) * 0.1,
       floatPhase: idx * 0.73,
-      parallaxFactor: 0.18 + (spec.pos[2] + 5.5) * 0.045,
+      parallaxFactor: 0.16 + (spec.pos[2] + 4.5) * 0.04,
     }));
 
-    const coreInstanced = new THREE.InstancedMesh(instInnerCoreGeo, innerCoreMat, secondaryCount);
+    const bodyInstanced = new THREE.InstancedMesh(instBoxGeo, instBodyMat, secondaryCount);
     const socketsInstanced = new THREE.InstancedMesh(instSocketsGeo, pipSocketMat, secondaryCount);
     const inlaysInstanced = new THREE.InstancedMesh(instInlaysGeo, pipInlayMat, secondaryCount);
-    const outerInstanced = new THREE.InstancedMesh(instOuterGeo, instCrystalMat, secondaryCount);
 
-    coreInstanced.renderOrder = 1;
-    socketsInstanced.renderOrder = 2;
-    inlaysInstanced.renderOrder = 3;
-    outerInstanced.renderOrder = 4;
-
-    const instancedLayers = [
-      coreInstanced,
-      socketsInstanced,
-      inlaysInstanced,
-      outerInstanced,
-    ];
+    const instancedLayers = [bodyInstanced, socketsInstanced, inlaysInstanced];
     instancedLayers.forEach((im) => {
       im.frustumCulled = false;
       diceRoot.add(im);
     });
 
-    // Subtle colorless space stardust particles
-    const particleCount = 72;
+    // Subtle crisp starlight dust
+    const particleCount = 88;
     const particlePositions = new Float32Array(particleCount * 3);
     for (let i = 0; i < particleCount; i++) {
-      particlePositions[i * 3] = (Math.random() - 0.5) * 19;
+      particlePositions[i * 3] = (Math.random() - 0.5) * 20;
       particlePositions[i * 3 + 1] = (Math.random() - 0.5) * 12;
-      particlePositions[i * 3 + 2] = -7.5 + Math.random() * 9.0;
+      particlePositions[i * 3 + 2] = -7.5 + Math.random() * 8.5;
     }
     const particleGeo = new THREE.BufferGeometry();
     particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
     particleGeo.computeBoundingSphere();
     const particleMat = new THREE.PointsMaterial({
-      color: 0xeaf0ff,
-      size: 0.04,
+      color: 0xe6ecff,
+      size: 0.036,
       transparent: true,
-      opacity: 0.4,
+      opacity: 0.36,
       depthWrite: false,
     });
     const dustPoints = new THREE.Points(particleGeo, particleMat);
@@ -652,7 +581,6 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
       smoothPointerX = THREE.MathUtils.damp(smoothPointerX, pointerX, 3.8, dt);
       smoothPointerY = THREE.MathUtils.damp(smoothPointerY, pointerY, 3.8, dt);
 
-      // Only interpolate mood colors during active mood transitions
       if (moodTransitionRef.current > 0) {
         moodTransitionRef.current = Math.max(0, moodTransitionRef.current - dt);
         const moodSpec = MOOD_LIGHT_CONFIGS[moodRef.current];
@@ -661,14 +589,15 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
         _targetRimColor.setHex(moodSpec.rimColor);
         _targetFillColor.setHex(moodSpec.fillColor);
         _targetGroundColor.setHex(moodSpec.groundColor);
-        _targetCoreTint.setHex(moodSpec.coreTint);
+        _targetBodyTint.setHex(moodSpec.bodyTint);
         _targetAccentColor.setHex(moodSpec.accentLightColor);
 
         keyLight.color.lerp(_targetKeyColor, lerpAlpha);
         rimLight.color.lerp(_targetRimColor, lerpAlpha);
         hemiLight.color.lerp(_targetFillColor, lerpAlpha);
         hemiLight.groundColor.lerp(_targetGroundColor, lerpAlpha);
-        innerCoreMat.color.lerp(_targetCoreTint, lerpAlpha);
+        heroBodyMat.color.lerp(_targetBodyTint, lerpAlpha);
+        instBodyMat.color.lerp(_targetBodyTint, lerpAlpha);
         softSideLight.color.lerp(_targetAccentColor, lerpAlpha);
       }
 
@@ -677,18 +606,27 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
         heroGroup.rotation.x += heroRotSpeed.x * dt;
         heroGroup.rotation.y += heroRotSpeed.y * dt;
         heroGroup.rotation.z += heroRotSpeed.z * dt;
+        ghostGroup.rotation.x += ghostRotSpeed.x * dt;
+        ghostGroup.rotation.y += ghostRotSpeed.y * dt;
+        ghostGroup.rotation.z += ghostRotSpeed.z * dt;
       }
-      const heroFloatY = Math.sin(elapsedTime * 0.6 + 0.2) * 0.16;
-      const heroFloatX = Math.cos(elapsedTime * 0.42 + 0.2) * 0.056;
+      const heroFloatY = Math.sin(elapsedTime * 0.58 + 0.2) * 0.14;
+      const heroFloatX = Math.cos(elapsedTime * 0.42 + 0.2) * 0.05;
       heroGroup.position.set(
-        heroBasePos.x + heroFloatX + smoothPointerX * 0.273,
-        heroBasePos.y + heroFloatY + smoothPointerY * 0.21,
+        heroBasePos.x + heroFloatX + smoothPointerX * 0.25,
+        heroBasePos.y + heroFloatY + smoothPointerY * 0.19,
         heroBasePos.z
       );
 
-      // Update 25 Instanced Secondary Dice (direct copy of matrix buffer for speed)
-      const ptrX = smoothPointerX * 0.65;
-      const ptrY = smoothPointerY * 0.5;
+      ghostGroup.position.set(
+        ghostBasePos.x + Math.cos(elapsedTime * 0.48) * 0.06 + smoothPointerX * 0.3,
+        ghostBasePos.y + Math.sin(elapsedTime * 0.62 + 1.1) * 0.11 + smoothPointerY * 0.22,
+        ghostBasePos.z
+      );
+
+      // Update scattered instanced charcoal dice
+      const ptrX = smoothPointerX * 0.58;
+      const ptrY = smoothPointerY * 0.45;
       for (let i = 0; i < secondaryCount; i++) {
         const d = secondarySpecs[i];
         if (!prefersReducedMotion) {
@@ -710,19 +648,17 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
         _dummy.scale.setScalar(d.scale);
         _dummy.updateMatrix();
 
-        coreInstanced.setMatrixAt(i, _dummy.matrix);
+        bodyInstanced.setMatrixAt(i, _dummy.matrix);
         socketsInstanced.setMatrixAt(i, _dummy.matrix);
         inlaysInstanced.setMatrixAt(i, _dummy.matrix);
-        outerInstanced.setMatrixAt(i, _dummy.matrix);
       }
 
-      coreInstanced.instanceMatrix.needsUpdate = true;
+      bodyInstanced.instanceMatrix.needsUpdate = true;
       socketsInstanced.instanceMatrix.needsUpdate = true;
       inlaysInstanced.instanceMatrix.needsUpdate = true;
-      outerInstanced.instanceMatrix.needsUpdate = true;
 
-      diceRoot.rotation.y = smoothPointerX * 0.045;
-      diceRoot.rotation.x = -smoothPointerY * 0.035;
+      diceRoot.rotation.y = smoothPointerX * 0.04;
+      diceRoot.rotation.x = -smoothPointerY * 0.03;
       if (!prefersReducedMotion) {
         dustPoints.rotation.y = elapsedTime * 0.015;
       }
@@ -768,20 +704,16 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
 
-      heroOuterGeo.dispose();
-      heroInnerWallGeo.dispose();
-      heroInnerCoreGeo.dispose();
+      heroBoxGeo.dispose();
       heroSocketsGeo.dispose();
       heroInlaysGeo.dispose();
-      instOuterGeo.dispose();
-      instInnerCoreGeo.dispose();
+      instBoxGeo.dispose();
       instSocketsGeo.dispose();
       instInlaysGeo.dispose();
       particleGeo.dispose();
-      heroCrystalMat.dispose();
-      instCrystalMat.dispose();
-      heroInnerWallMat.dispose();
-      innerCoreMat.dispose();
+      heroBodyMat.dispose();
+      instBodyMat.dispose();
+      ghostBodyMat.dispose();
       pipSocketMat.dispose();
       pipInlayMat.dispose();
       particleMat.dispose();
@@ -799,11 +731,11 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
     return (
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-10 overflow-hidden opacity-70"
+        className="pointer-events-none fixed inset-0 z-10 overflow-hidden opacity-75"
       >
-        <div className="absolute top-[18%] left-[12%] w-20 h-20 rounded-2xl border border-white/25 bg-white/[0.04] rotate-12" />
-        <div className="absolute top-[22%] right-[14%] w-24 h-24 rounded-3xl border border-white/30 bg-white/[0.05] -rotate-12" />
-        <div className="absolute bottom-[20%] left-[20%] w-16 h-16 rounded-2xl border border-white/20 bg-white/[0.03] rotate-45" />
+        <div className="absolute top-[16%] left-[10%] w-20 h-20 rounded-2xl border border-white/15 bg-[#383A47]/80 rotate-12" />
+        <div className="absolute top-[20%] right-[12%] w-24 h-24 rounded-3xl border border-white/15 bg-[#464957]/80 -rotate-12" />
+        <div className="absolute bottom-[18%] left-[18%] w-16 h-16 rounded-2xl border border-white/15 bg-[#3B3E4B]/80 rotate-45" />
       </div>
     );
   }

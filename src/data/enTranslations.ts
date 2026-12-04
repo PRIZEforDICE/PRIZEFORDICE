@@ -1,4 +1,5 @@
 import { Language } from '../context/LanguageContext';
+import { lookupCmsCustomTranslation } from '../services/cmsStore';
 import {
   ArtistMember,
   DiceCategoryBlock,
@@ -20,6 +21,10 @@ import {
   WorkCategoryBlock,
   WorkItem,
 } from '../types/cms';
+import { navMenuItems as defaultNavMenuItems } from './navigation';
+import { siteSettings as defaultSiteSettings } from './siteSettings';
+
+const DEFAULT_NAV_LABELS_TH = new Map(defaultNavMenuItems.map((m) => [m.id, m.label]));
 
 // ---------------------------------------------------------------------------
 // 1. Navigation & Site Settings
@@ -30,7 +35,6 @@ const NAV_LABELS_EN: Record<string, string> = {
   'nav-news': 'News',
   'nav-schedule': 'Schedule',
   'nav-prize-guide': "P'PRIZE Guide",
-  'nav-social-update': 'DICE Social Update',
   'nav-works': 'Works',
   'nav-dice': 'DICE',
   'nav-gallery': 'Gallery',
@@ -46,7 +50,6 @@ const MEGA_COLUMN_EN: Record<string, { heading: string; links: Record<string, st
       'mm-all-news': 'News',
       'mm-all-schedule': 'Schedule',
       'mm-all-prize-guide': "P'PRIZE Guide",
-      'mm-all-social-update': 'DICE Social Update',
       'mm-all-works': 'Works',
       'mm-all-dicetube': 'DICETUBE',
       'mm-all-dice': 'DICE',
@@ -102,32 +105,64 @@ const SPOTLIGHTS_EN: Record<string, { category: string; date: string; title: str
 
 export function localizeSiteSettings(settings: SiteSettings, lang: Language): SiteSettings {
   if (lang === 'th') return settings;
+  const customTagline = lookupCmsCustomTranslation(settings.tagline, lang);
+  const customDesc = lookupCmsCustomTranslation(settings.description, lang);
+  const isDefaultDesc = settings.description.trim() === defaultSiteSettings.description.trim();
+  const nextAbout = settings.aboutWebsite
+    ? {
+        ...settings.aboutWebsite,
+        eyebrow: lookupCmsCustomTranslation(settings.aboutWebsite.eyebrow, lang) ?? settings.aboutWebsite.eyebrow,
+        heading: lookupCmsCustomTranslation(settings.aboutWebsite.heading, lang) ?? settings.aboutWebsite.heading,
+        lead: lookupCmsCustomTranslation(settings.aboutWebsite.lead, lang) ?? settings.aboutWebsite.lead,
+        story: lookupCmsCustomTranslation(settings.aboutWebsite.story, lang) ?? settings.aboutWebsite.story,
+      }
+    : undefined;
+  const nextContact = settings.contactPage
+    ? {
+        ...settings.contactPage,
+        heading: lookupCmsCustomTranslation(settings.contactPage.heading, lang) ?? settings.contactPage.heading,
+        subtitle: lookupCmsCustomTranslation(settings.contactPage.subtitle, lang) ?? settings.contactPage.subtitle,
+        note: lookupCmsCustomTranslation(settings.contactPage.note, lang) ?? settings.contactPage.note,
+      }
+    : undefined;
+
   return {
     ...settings,
+    tagline: customTagline ?? settings.tagline,
     description:
-      'A unified fan information hub organizing news, #DICESCHEDULE calendar, discography, shows, and official profiles of all 10 DICE members under SONRAY MUSIC for every PRIZE.',
+      customDesc ??
+      (isDefaultDesc
+        ? 'A unified fan information hub organizing news, #DICESCHEDULE calendar, discography, shows, and official profiles of all 10 DICE members under SONRAY MUSIC for every PRIZE.'
+        : settings.description),
+    aboutWebsite: nextAbout,
+    contactPage: nextContact,
   };
 }
 
 export function localizeMenuItems(items: NavMenuItem[], lang: Language): NavMenuItem[] {
   if (lang === 'th') return items;
-  return items.map((item) => ({
-    ...item,
-    label: NAV_LABELS_EN[item.id] ?? item.label,
-  }));
+  return items.map((item) => {
+    const custom = lookupCmsCustomTranslation(item.label, lang);
+    if (custom) return { ...item, label: custom };
+    const isBuiltInDefault = DEFAULT_NAV_LABELS_TH.get(item.id) === item.label;
+    return {
+      ...item,
+      label: isBuiltInDefault ? (NAV_LABELS_EN[item.id] ?? item.label) : item.label,
+    };
+  });
 }
 
 export function localizeMegaColumns(columns: MegaMenuColumn[], lang: Language): MegaMenuColumn[] {
   if (lang === 'th') return columns;
   return columns.map((col) => {
     const tr = MEGA_COLUMN_EN[col.id];
-    if (!tr) return col;
+    const customHeading = lookupCmsCustomTranslation(col.heading, lang);
     return {
       ...col,
-      heading: tr.heading,
+      heading: customHeading ?? tr?.heading ?? col.heading,
       links: col.links.map((link) => ({
         ...link,
-        label: tr.links[link.id] ?? link.label,
+        label: lookupCmsCustomTranslation(link.label, lang) ?? tr?.links[link.id] ?? link.label,
       })),
     };
   });
@@ -137,8 +172,12 @@ export function localizeSpotlights(spotlights: MegaMenuSpotlight[], lang: Langua
   if (lang === 'th') return spotlights;
   return spotlights.map((spot) => {
     const tr = SPOTLIGHTS_EN[spot.id];
-    if (!tr) return spot;
-    return { ...spot, ...tr };
+    return {
+      ...spot,
+      category: lookupCmsCustomTranslation(spot.category, lang) ?? tr?.category ?? spot.category,
+      date: lookupCmsCustomTranslation(spot.date, lang) ?? tr?.date ?? spot.date,
+      title: lookupCmsCustomTranslation(spot.title, lang) ?? tr?.title ?? spot.title,
+    };
   });
 }
 

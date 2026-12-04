@@ -5,10 +5,9 @@ export const navMenuItems: NavMenuItem[] = [
   { id: 'nav-news', label: 'ข่าวสาร', href: '/news', order: 2, isVisible: true, hasMegaMenu: false },
   { id: 'nav-schedule', label: 'ตารางงาน', href: '/schedule', order: 3, isVisible: true, hasMegaMenu: false },
   { id: 'nav-prize-guide', label: 'คู่มือพี่ไพรซ์', href: '/prize-guide', order: 4, isVisible: true, hasMegaMenu: false },
-  { id: 'nav-social-update', label: 'DICE Social Update', href: '/social-update', order: 5, isVisible: true, hasMegaMenu: false },
-  { id: 'nav-works', label: 'ผลงาน', href: '/works', order: 6, isVisible: true, hasMegaMenu: false },
-  { id: 'nav-dice', label: 'DICE', href: '/dice', order: 7, isVisible: true, hasMegaMenu: false },
-  { id: 'nav-gallery', label: 'Gallery', href: '/gallery', order: 8, isVisible: true, hasMegaMenu: false },
+  { id: 'nav-works', label: 'ผลงาน', href: '/works', order: 5, isVisible: true, hasMegaMenu: false },
+  { id: 'nav-dice', label: 'DICE', href: '/dice', order: 6, isVisible: true, hasMegaMenu: false },
+  { id: 'nav-gallery', label: 'Gallery', href: '/gallery', order: 7, isVisible: true, hasMegaMenu: false },
 ];
 
 export const megaMenuColumns: MegaMenuColumn[] = [
@@ -24,7 +23,6 @@ export const megaMenuColumns: MegaMenuColumn[] = [
       { id: 'mm-all-news', label: 'ข่าวสาร', href: '/news', isVisible: true },
       { id: 'mm-all-schedule', label: 'ตารางงาน', href: '/schedule', isVisible: true },
       { id: 'mm-all-prize-guide', label: 'คู่มือพี่ไพรซ์', href: '/prize-guide', isVisible: true },
-      { id: 'mm-all-social-update', label: 'DICE Social Update', href: '/social-update', isVisible: true },
       { id: 'mm-all-works', label: 'ผลงาน', href: '/works', isVisible: true },
       { id: 'mm-all-dicetube', label: 'DICETUBE', href: 'https://dicetube.prizefordice.com', isVisible: true },
       { id: 'mm-all-dice', label: 'DICE', href: '/dice', isVisible: true },

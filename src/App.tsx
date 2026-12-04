@@ -53,6 +53,9 @@ const HelpPage = lazy(() =>
 const LegalDocumentPage = lazy(() =>
   import('./components/LegalDocumentPage').then((m) => ({ default: m.LegalDocumentPage }))
 );
+const LetterToSonrayPage = lazy(() =>
+  import('./components/LetterToSonrayPage').then((m) => ({ default: m.LetterToSonrayPage }))
+);
 const MemberDashboardPage = lazy(() =>
   import('./components/MemberDashboardPage').then((m) => ({ default: m.MemberDashboardPage }))
 );
@@ -78,9 +81,6 @@ const SearchModal = lazy(() =>
 );
 const SearchPage = lazy(() =>
   import('./components/SearchPage').then((m) => ({ default: m.SearchPage }))
-);
-const SocialUpdatePage = lazy(() =>
-  import('./components/SocialUpdatePage').then((m) => ({ default: m.SocialUpdatePage }))
 );
 const AdminDashboardPage = lazy(() =>
   import('./components/admin/AdminDashboardPage').then((m) => ({
@@ -325,7 +325,7 @@ function AppContent() {
   const isShowingCountdownScreen =
     pathname === '/countdown' ||
     pathname === '/coming-soon' ||
-    (isCountdownActive && !isAuthenticatedAdmin);
+    (isCountdownActive && !isAuthenticatedAdmin && pathname !== '/letter-to-sonray');
 
   useEffect(() => {
     const title =
@@ -475,10 +475,6 @@ function AppContent() {
       return <PrizeGuidePage onNavigate={(path) => navigateTo(path)} />;
     }
 
-    if (pathname === '/social-update') {
-      return <SocialUpdatePage onNavigate={(path) => navigateTo(path)} />;
-    }
-
     if (pathname === '/roadmap') {
       return <RoadmapPage onNavigate={(path) => navigateTo(path)} />;
     }
@@ -513,6 +509,10 @@ function AppContent() {
 
     if (pathname === '/privacy' || pathname === '/privacy-policy') {
       return <LegalDocumentPage docType="privacy" onNavigate={(path) => navigateTo(path)} />;
+    }
+
+    if (pathname === '/letter-to-sonray') {
+      return <LetterToSonrayPage onNavigate={(path) => navigateTo(path)} />;
     }
 
     if (pathname === '/extension') {
@@ -740,6 +740,7 @@ function AppContent() {
             dashMode={isDashMode}
             onNavigateAdmin={() => navigateTo('/admin')}
             onNavigateHome={() => navigateTo('/')}
+            onNavigatePath={(path) => navigateTo(path)}
             onCountdownComplete={() => setCountdownNowMs(Date.now() + 1000)}
           />
         </Suspense>

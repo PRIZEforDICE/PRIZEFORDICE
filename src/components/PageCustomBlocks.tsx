@@ -1,9 +1,18 @@
 import { motion } from 'motion/react';
 import { ArrowUpRight, Sparkles } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
+import { lookupUiTranslation } from '../data/uiTranslations';
+import { lookupCmsCustomTranslation } from '../services/cmsStore';
 import { contentRepository } from '../services/contentRepository';
 import { CustomPageBlock, EditablePageKey } from '../types/cms';
 import { resolveAppAssetUrl } from '../utils/assetUrl';
 import { isSafeHttpOrRelativeUrl, SmartMedia } from './SmartMedia';
+
+function pickTranslated(text: string | undefined, lang: string): string {
+  const raw = text?.trim() || '';
+  if (!raw || lang === 'th') return raw;
+  return lookupCmsCustomTranslation(raw, lang) || lookupUiTranslation(raw, lang) || raw;
+}
 
 export function usePageContent(
   pageKey: EditablePageKey,
@@ -14,14 +23,15 @@ export function usePageContent(
     description?: string;
   }
 ) {
+  const { lang } = useLanguage();
   const settings = contentRepository.getSiteSettings();
   const override = settings.pageOverrides?.[pageKey];
 
   return {
-    eyebrow: override?.eyebrow?.trim() || defaults.eyebrow || '',
-    heading: override?.heading?.trim() || defaults.heading,
-    subtitle: override?.subtitle?.trim() || defaults.subtitle || '',
-    description: override?.description?.trim() || defaults.description || '',
+    eyebrow: pickTranslated(override?.eyebrow?.trim() || defaults.eyebrow || '', lang),
+    heading: pickTranslated(override?.heading?.trim() || defaults.heading, lang),
+    subtitle: pickTranslated(override?.subtitle?.trim() || defaults.subtitle || '', lang),
+    description: pickTranslated(override?.description?.trim() || defaults.description || '', lang),
     isHidden: Boolean(override?.isHidden),
   };
 }
@@ -43,6 +53,7 @@ export function PageCustomBlocks({
   onNavigate?: (path: string) => void;
   className?: string;
 }) {
+  const { lang } = useLanguage();
   const settings = contentRepository.getSiteSettings();
   const blocks = (settings.customBlocks ?? [])
     .filter((b) => b.pageKey === pageKey && b.isVisible)
@@ -57,6 +68,10 @@ export function PageCustomBlocks({
           const gradient = ACCENT_RING[block.accent || 'purple'] || ACCENT_RING.purple;
           const hasSafeCta = Boolean(block.ctaUrl && isSafeHttpOrRelativeUrl(block.ctaUrl));
           const isExternal = Boolean(block.ctaUrl && /^https?:\/\//i.test(block.ctaUrl));
+          const displayBadge = block.badge ? pickTranslated(block.badge, lang) : '';
+          const displayTitle = block.title ? pickTranslated(block.title, lang) : '';
+          const displayBody = block.body ? pickTranslated(block.body, lang) : '';
+          const displayCta = block.ctaLabel ? pickTranslated(block.ctaLabel, lang) : '';
 
           return (
             <motion.article
@@ -74,10 +89,10 @@ export function PageCustomBlocks({
               />
 
               <div className="space-y-3 pt-0.5">
-                {block.badge && (
+                {displayBadge && (
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6D4AFF] dark:text-[#C5B6FF]">
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>{block.badge}</span>
+                    <span>{displayBadge}</span>
                   </span>
                 )}
 
@@ -85,26 +100,26 @@ export function PageCustomBlocks({
                   <div className="overflow-hidden rounded-2xl border border-[#E6E3EF]/80 dark:border-[#282438] aspect-[16/9] bg-[#FAF9FC] dark:bg-[#0D0C12]">
                     <SmartMedia
                       src={resolveAppAssetUrl(block.image)}
-                      alt={block.title}
+                      alt={displayTitle || block.title}
                       className="w-full h-full object-cover"
                     />
                   </div>
                 )}
 
-                {block.title && (
+                {displayTitle && (
                   <h3 className="text-base sm:text-lg font-bold text-[#22212A] dark:text-[#F4F3F8] leading-snug">
-                    {block.title}
+                    {displayTitle}
                   </h3>
                 )}
 
-                {block.body && (
+                {displayBody && (
                   <p className="text-xs sm:text-sm text-[#5F5B70] dark:text-[#B5B0C9] leading-relaxed whitespace-pre-line">
-                    {block.body}
+                    {displayBody}
                   </p>
                 )}
               </div>
 
-              {block.ctaLabel && hasSafeCta && block.ctaUrl && (
+              {displayCta && hasSafeCta && block.ctaUrl && (
                 <div>
                   {isExternal ? (
                     <a
@@ -113,7 +128,7 @@ export function PageCustomBlocks({
                       rel="noreferrer"
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF] dark:bg-[#261E42] hover:bg-[#E2D8FF] dark:hover:bg-[#312659] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] transition-colors"
                     >
-                      <span>{block.ctaLabel}</span>
+                      <span>{displayCta}</span>
                       <ArrowUpRight className="w-3.5 h-3.5" />
                     </a>
                   ) : (
@@ -122,7 +137,7 @@ export function PageCustomBlocks({
                       onClick={() => onNavigate?.(block.ctaUrl!)}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF] dark:bg-[#261E42] hover:bg-[#E2D8FF] dark:hover:bg-[#312659] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] transition-colors cursor-pointer"
                     >
-                      <span>{block.ctaLabel}</span>
+                      <span>{displayCta}</span>
                       <ArrowUpRight className="w-3.5 h-3.5" />
                     </button>
                   )}
