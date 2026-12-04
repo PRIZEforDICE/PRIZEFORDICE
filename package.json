@@ -39,6 +39,9 @@
     "typescript": "^7.0.2",
     "@types/express": "^4.17.21"
   },
+  "overrides": {
+    "@grpc/grpc-js": ">=1.14.7"
+  },
   "engines": {
     "node": ">=20.0.0"
   }

@@ -7,9 +7,26 @@ import {defineConfig} from 'vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+function resolveSafeBasePath(): string {
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    return process.env.VITE_BASE_PATH || '/';
+  }
+  const raw = (process.env.VITE_BASE_PATH || '').trim();
+  if (
+    !raw ||
+    /^https?:\/\//i.test(raw) ||
+    raw.includes('github.io') ||
+    raw === '/PRIZEFORDICE/' ||
+    raw === '/PRIZEFORDICE'
+  ) {
+    return '/';
+  }
+  return raw.startsWith('/') ? raw : `/${raw}`;
+}
+
 export default defineConfig(() => {
   return {
-    base: process.env.VITE_BASE_PATH || '/',
+    base: resolveSafeBasePath(),
     plugins: [
       react(),
       tailwindcss(),

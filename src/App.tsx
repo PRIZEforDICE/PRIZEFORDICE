@@ -135,6 +135,14 @@ const DICETUBE_EXTERNAL_URL = 'https://dicetube.prizefordice.com';
 
 function getAppBasePrefix(): string {
   const rawBase = import.meta.env.BASE_URL || '/';
+  if (/^https?:\/\//i.test(rawBase)) {
+    try {
+      const p = new URL(rawBase).pathname.replace(/\/+$/, '');
+      return p === '/' ? '' : p;
+    } catch {
+      return '';
+    }
+  }
   return rawBase === '/' ? '' : rawBase.replace(/\/+$/, '');
 }
 
