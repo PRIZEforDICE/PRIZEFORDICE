@@ -3575,9 +3575,17 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname, 'dist');
+    const candidateDistPaths = [
+      path.resolve(__dirname, 'dist'),
+      path.resolve(process.cwd(), 'dist'),
+    ];
+    const distPath =
+      candidateDistPaths.find((p) => existsSync(path.join(p, 'index.html'))) ||
+      candidateDistPaths[0];
     const assetsPath = path.join(distPath, 'assets');
-    const publicPath = path.resolve(__dirname, 'public');
+    const publicPath = existsSync(path.resolve(__dirname, 'public'))
+      ? path.resolve(__dirname, 'public')
+      : path.resolve(process.cwd(), 'public');
 
     // Gzip compression for fast production static delivery across Hostinger / Render / mobile networks
     app.use((req: Request, res: Response, next: NextFunction) => {
