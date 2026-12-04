@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
+import { spawn } from 'child_process';
 import crypto from 'crypto';
 import { existsSync } from 'fs';
 import fs from 'fs/promises';
@@ -1483,7 +1484,7 @@ async function startServer() {
   await fs.mkdir(dataDir, { recursive: true });
   await fs.mkdir(dataUploadsDir, { recursive: true });
   await fs.mkdir(dataFanUploadsDir, { recursive: true });
-  await syncUploadSubdirBidirectional(uploadsDir, dataUploadsDir);
+  void syncUploadSubdirBidirectional(uploadsDir, dataUploadsDir).catch(() => {});
 
   const requireMemberSession = createRequireMemberSession(fanMembersFile);
 
@@ -3640,13 +3641,45 @@ async function startServer() {
         },
       })
     );
+    let isAutoBuildingDist = false;
+    const ensureBackgroundDistBuild = () => {
+      const indexFile = path.join(distPath, 'index.html');
+      if (existsSync(indexFile) || isAutoBuildingDist) return;
+      const viteCli = path.resolve(__dirname, 'node_modules', 'vite', 'bin', 'vite.js');
+      if (!existsSync(viteCli)) return;
+      isAutoBuildingDist = true;
+      console.log('dist/index.html missing — building frontend in background...');
+      const child = spawn(process.execPath, [viteCli, 'build'], {
+        cwd: path.dirname(distPath),
+        env: {
+          ...process.env,
+          RAYON_NUM_THREADS: process.env.RAYON_NUM_THREADS || '1',
+          UV_THREADPOOL_SIZE: process.env.UV_THREADPOOL_SIZE || '1',
+        },
+        stdio: 'inherit',
+      });
+      child.on('exit', () => {
+        isAutoBuildingDist = false;
+      });
+      child.on('error', () => {
+        isAutoBuildingDist = false;
+      });
+    };
+    ensureBackgroundDistBuild();
+
     app.use(express.static(publicPath, { maxAge: '1d' }));
     app.get('*', (_req: Request, res: Response) => {
       const indexPath = path.join(distPath, 'index.html');
       if (!existsSync(indexPath)) {
+        ensureBackgroundDistBuild();
+        res.setHeader('Retry-After', '2');
         res
           .status(503)
-          .send('Application build not found. Run "npm run build" before starting production server.');
+          .send(
+            isAutoBuildingDist
+              ? '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="2"></head><body style="font-family:sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0d0c12;color:#f4f3f8"><p>กำลังเตรียมหน้าเว็บไซต์สักครู่...</p></body></html>'
+              : 'Application build not found. Run "npm run build" before starting production server.'
+          );
         return;
       }
       res.setHeader('Cache-Control', 'no-cache');
