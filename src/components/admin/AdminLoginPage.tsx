@@ -10,7 +10,7 @@ import {
   ShieldAlert,
   Sun,
 } from 'lucide-react';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { resolveAppAssetUrl } from '../../utils/assetUrl';
 
@@ -47,11 +47,20 @@ export function AdminLoginPage({
   const [localError, setLocalError] = useState<string | null>(null);
   const [resetSent, setResetSent] = useState(false);
 
+  const onNavigateDashboardRef = useRef(onNavigateDashboard);
+  onNavigateDashboardRef.current = onNavigateDashboard;
+  const hasNavigatedRef = useRef(false);
+
   useEffect(() => {
-    if (status === 'authenticated') {
-      onNavigateDashboard();
+    if (status !== 'authenticated') {
+      hasNavigatedRef.current = false;
+      return;
     }
-  }, [status, onNavigateDashboard]);
+    if (!hasNavigatedRef.current) {
+      hasNavigatedRef.current = true;
+      onNavigateDashboardRef.current();
+    }
+  }, [status]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

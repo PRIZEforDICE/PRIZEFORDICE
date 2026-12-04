@@ -339,10 +339,12 @@ function AppContent() {
     if (ogTitle) ogTitle.setAttribute('content', title);
   }, [pathname, isShowingCountdownScreen]);
 
-  // Schedule a single overflow-safe wake-up timeout for countdown expiry (zero 1Hz root re-renders)
+  // Sync initial clock on mount/target change; when countdown screen is visible,
+  // PreLaunchCountdownPage owns completion timing so its explosion finale plays completely.
   useEffect(() => {
     setCountdownNowMs(Date.now());
     if (!siteSettings.preLaunchEnabled || isDashMode) return;
+    if (isShowingCountdownScreen) return;
     let timerId: number | null = null;
     const scheduleNext = () => {
       const remaining = parsedCountdownMs - Date.now();
@@ -363,7 +365,7 @@ function AppContent() {
     return () => {
       if (timerId !== null) window.clearTimeout(timerId);
     };
-  }, [siteSettings.preLaunchEnabled, isDashMode, parsedCountdownMs]);
+  }, [siteSettings.preLaunchEnabled, isDashMode, parsedCountdownMs, isShowingCountdownScreen]);
 
   // Resolve active modals from current localized datasets
   const activeArticle = selectedArticle
@@ -429,7 +431,7 @@ function AppContent() {
       if (window.location.pathname !== browserPath) {
         window.history.pushState({}, '', browserPath);
       }
-      setPathname(normalized);
+      setPathname((prev) => (prev === normalized ? prev : normalized));
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
 
       if (targetItemId) {
@@ -445,6 +447,14 @@ function AppContent() {
     },
     [news, schedules, works, gallery.items]
   );
+
+  const handleToggleTheme = useCallback(() => setIsDark((prev) => !prev), []);
+  const handleNavigateHome = useCallback(() => navigateTo('/'), [navigateTo]);
+  const handleNavigateAdmin = useCallback(() => navigateTo('/admin'), [navigateTo]);
+  const handleNavigateAdminLogin = useCallback(() => navigateTo('/admin/login'), [navigateTo]);
+  const handleCountdownComplete = useCallback(() => {
+    setCountdownNowMs((prev) => Math.max(prev, Date.now() + 1000));
+  }, []);
 
   useEffect(() => {
     const handleShortcut = (e: KeyboardEvent) => {
@@ -718,18 +728,18 @@ function AppContent() {
         <Suspense fallback={<div className="min-h-screen bg-[#0D0C12]" />}>
           <AdminLoginPage
             isDark={isDark}
-            onToggleTheme={() => setIsDark((prev) => !prev)}
-            onNavigateHome={() => navigateTo('/')}
-            onNavigateDashboard={() => navigateTo('/admin')}
+            onToggleTheme={handleToggleTheme}
+            onNavigateHome={handleNavigateHome}
+            onNavigateDashboard={handleNavigateAdmin}
           />
         </Suspense>
       ) : pathname === '/admin' || pathname.startsWith('/admin/') ? (
-        <ProtectedAdminRoute onRedirectToLogin={() => navigateTo('/admin/login')}>
+        <ProtectedAdminRoute onRedirectToLogin={handleNavigateAdminLogin}>
           <Suspense fallback={<div className="min-h-screen bg-[#F7F6FC] dark:bg-[#0D0C12]" />}>
             <AdminDashboardPage
               isDark={isDark}
-              onToggleTheme={() => setIsDark((prev) => !prev)}
-              onNavigateHome={() => navigateTo('/')}
+              onToggleTheme={handleToggleTheme}
+              onNavigateHome={handleNavigateHome}
             />
           </Suspense>
         </ProtectedAdminRoute>
@@ -738,10 +748,10 @@ function AppContent() {
           <PreLaunchCountdownPage
             targetIso={siteSettings.countdownTargetIso}
             dashMode={isDashMode}
-            onNavigateAdmin={() => navigateTo('/admin')}
-            onNavigateHome={() => navigateTo('/')}
-            onNavigatePath={(path) => navigateTo(path)}
-            onCountdownComplete={() => setCountdownNowMs(Date.now() + 1000)}
+            onNavigateAdmin={handleNavigateAdmin}
+            onNavigateHome={handleNavigateHome}
+            onNavigatePath={navigateTo}
+            onCountdownComplete={handleCountdownComplete}
           />
         </Suspense>
       ) : pathname === '/documentary' ? (

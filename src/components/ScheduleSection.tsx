@@ -538,10 +538,16 @@ export function ScheduleSection({
     const evYm = resolveEventYearMonth(selectedEvent, baseYm);
     const parsed = parseYmToYearMonth(evYm);
     if (parsed) {
-      setActiveYearMonth(parsed);
+      setActiveYearMonth((prev) =>
+        prev.year === parsed.year && prev.monthIndex === parsed.monthIndex ? prev : parsed
+      );
     }
-    setSelectedDay(selectedEvent.dayOfMonth);
-    setFocusedDetailEvent(selectedEvent);
+    setSelectedDay((prev) =>
+      prev === selectedEvent.dayOfMonth ? prev : selectedEvent.dayOfMonth
+    );
+    setFocusedDetailEvent((prev) =>
+      prev?.id === selectedEvent.id ? prev : selectedEvent
+    );
   }, [isFullPage, selectedEvent, baseYm]);
 
   // Keep focusedDetailEvent aligned strictly with selectedDay without auto-jumping away from Today

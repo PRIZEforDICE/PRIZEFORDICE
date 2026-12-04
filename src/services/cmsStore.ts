@@ -846,43 +846,92 @@ export const cmsStore = {
     let es: EventSource | null = null;
     let pollTimer: number | null = null;
     let lastKnownUpdatedAt = 0;
+    let consecutiveErrors = 0;
+    let backendDisabled = false;
 
     const triggerHydrate = () => {
       void cmsStore.hydrateFromServer({ force: true });
     };
 
-    try {
-      if (typeof EventSource !== 'undefined') {
-        es = new EventSource('/api/cms/stream');
-        es.addEventListener('cms_updated', () => {
-          triggerHydrate();
-        });
-      }
-    } catch {
+    const stopRealtime = () => {
+      backendDisabled = true;
+      es?.close();
       es = null;
-    }
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
 
-    // Lightweight version heartbeat for reverse proxies / Hostinger / multi-cloud environments
-    pollTimer = window.setInterval(async () => {
-      if (document.visibilityState !== 'visible') return;
+    const probeAndConnect = async () => {
       try {
         const res = await fetch('/api/cms/version', { cache: 'no-store' });
-        if (!res.ok) return;
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          stopRealtime();
+          return;
+        }
         const data = (await res.json()) as { updatedAt?: number };
-        if (typeof data.updatedAt === 'number' && data.updatedAt > lastKnownUpdatedAt) {
-          if (lastKnownUpdatedAt > 0) {
-            triggerHydrate();
-          }
+        if (typeof data.updatedAt === 'number') {
           lastKnownUpdatedAt = data.updatedAt;
         }
       } catch {
-        // Ignore transient network errors
+        stopRealtime();
+        return;
       }
-    }, 15000);
+
+      if (backendDisabled) return;
+
+      try {
+        if (typeof EventSource !== 'undefined') {
+          es = new EventSource('/api/cms/stream');
+          es.addEventListener('open', () => {
+            consecutiveErrors = 0;
+          });
+          es.addEventListener('cms_updated', () => {
+            consecutiveErrors = 0;
+            triggerHydrate();
+          });
+          es.onerror = () => {
+            consecutiveErrors += 1;
+            if (consecutiveErrors >= 3) {
+              es?.close();
+              es = null;
+            }
+          };
+        }
+      } catch {
+        es = null;
+      }
+
+      // Lightweight version heartbeat for reverse proxies / Hostinger / multi-cloud environments
+      pollTimer = window.setInterval(async () => {
+        if (document.visibilityState !== 'visible' || backendDisabled) return;
+        try {
+          const res = await fetch('/api/cms/version', { cache: 'no-store' });
+          const contentType = res.headers.get('content-type') || '';
+          if (res.status === 404 || !contentType.includes('application/json')) {
+            stopRealtime();
+            return;
+          }
+          if (!res.ok) return;
+          const data = (await res.json()) as { updatedAt?: number };
+          if (typeof data.updatedAt === 'number' && data.updatedAt > lastKnownUpdatedAt) {
+            if (lastKnownUpdatedAt > 0) {
+              triggerHydrate();
+            }
+            lastKnownUpdatedAt = data.updatedAt;
+          }
+        } catch {
+          // Ignore transient network errors
+        }
+      }, 15000);
+    };
+
+    void probeAndConnect();
 
     return () => {
-      es?.close();
-      if (pollTimer !== null) window.clearInterval(pollTimer);
+      stopRealtime();
     };
   },
 

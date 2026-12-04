@@ -3565,7 +3565,22 @@ async function startServer() {
     });
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API_NOT_FOUND' });
+  });
+
+  const isDevLifecycle = process.env.npm_lifecycle_event === 'dev';
+  const isRunningTsx = process.execArgv.some((arg) => arg.includes('tsx'));
+  const isRunningBundledServer =
+    path.basename(process.argv[1] || '').includes('server.bundle') ||
+    path.basename(fileURLToPath(import.meta.url)).includes('server.bundle');
+  const distIndexExists = existsSync(path.resolve(__dirname, 'dist', 'index.html'));
+  const isProductionMode =
+    process.env.NODE_ENV === 'production' ||
+    ((isRunningBundledServer || process.env.npm_lifecycle_event === 'start') && distIndexExists) ||
+    (!isDevLifecycle && !isRunningTsx && distIndexExists);
+
+  if (!isProductionMode) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {

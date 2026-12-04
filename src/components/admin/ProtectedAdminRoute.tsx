@@ -1,4 +1,4 @@
-import { ReactNode, useEffect } from 'react';
+import { ReactNode, useEffect, useRef } from 'react';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { DiceMark } from '../DiceMark';
 
@@ -12,6 +12,9 @@ export function ProtectedAdminRoute({
   onRedirectToLogin,
 }: ProtectedAdminRouteProps) {
   const { status, adminUser } = useAdminAuth();
+  const onRedirectRef = useRef(onRedirectToLogin);
+  onRedirectRef.current = onRedirectToLogin;
+  const hasRedirectedRef = useRef(false);
 
   const isAuthorized =
     status === 'authenticated' &&
@@ -19,10 +22,15 @@ export function ProtectedAdminRoute({
     (adminUser.role === 'Admin' || adminUser.role === 'Super Admin');
 
   useEffect(() => {
-    if (status !== 'loading' && !isAuthorized) {
-      onRedirectToLogin();
+    if (status === 'loading' || isAuthorized) {
+      hasRedirectedRef.current = false;
+      return;
     }
-  }, [status, isAuthorized, onRedirectToLogin]);
+    if (!hasRedirectedRef.current) {
+      hasRedirectedRef.current = true;
+      onRedirectRef.current();
+    }
+  }, [status, isAuthorized]);
 
   if (status === 'loading') {
     return (
