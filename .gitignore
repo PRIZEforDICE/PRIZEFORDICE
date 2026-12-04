@@ -10,4 +10,5 @@ data/fan-members.json
 data/fan-moderation.json
 data/uploads/
 public/uploads/
+server.bundle.mjs
 
