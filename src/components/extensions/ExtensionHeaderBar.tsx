@@ -1,4 +1,4 @@
-import { Activity, ArrowLeft, BarChart3, Hash } from 'lucide-react';
+import { Activity, ArrowLeft, BarChart3, ExternalLink, Hash } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { extensionMenuCards } from '../../data/extensions';
 import { ExtensionSlug } from '../../types/cms';
@@ -34,16 +34,36 @@ export function ExtensionHeaderBar({ activeSlug, onNavigate }: ExtensionHeaderBa
           const Icon = EXT_ICONS[item.slug];
           const isActive = item.slug === activeSlug;
           const face = ((idx % 3) + 1) as 1 | 2 | 3;
+          const isExternal = item.href.startsWith('http://') || item.href.startsWith('https://');
+          const pillClass = `inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold border backdrop-blur-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+            isActive
+              ? 'bg-[#6D4AFF]/90 border-[#8E73FF]/50 text-white shadow-sm'
+              : 'bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90'
+          }`;
+
+          if (isExternal) {
+            return (
+              <a
+                key={item.slug}
+                href={item.href}
+                target="_blank"
+                rel="noreferrer"
+                className={pillClass}
+              >
+                <DiceMark className="w-3.5 h-3.5" pips={face} mono={isActive} colorful={!isActive} />
+                <Icon className="w-3.5 h-3.5" />
+                <span>{item.title}</span>
+                <ExternalLink className="w-3 h-3 opacity-80" />
+              </a>
+            );
+          }
+
           return (
             <button
               key={item.slug}
               type="button"
               onClick={() => onNavigate(item.href)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold border backdrop-blur-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                isActive
-                  ? 'bg-[#6D4AFF]/90 border-[#8E73FF]/50 text-white shadow-sm'
-                  : 'bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90'
-              }`}
+              className={pillClass}
             >
               <DiceMark className="w-3.5 h-3.5" pips={face} mono={isActive} colorful={!isActive} />
               <Icon className="w-3.5 h-3.5" />

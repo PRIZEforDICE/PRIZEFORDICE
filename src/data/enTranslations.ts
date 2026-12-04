@@ -80,7 +80,7 @@ const MEGA_COLUMN_EN: Record<string, { heading: string; links: Record<string, st
     links: {
       'mm-ext-chart': 'DICE CHART',
       'mm-ext-live': 'DICE LIVE COUNT',
-      'mm-ext-trends': 'DICE TrendsX',
+      'mm-ext-trends': 'TrendsXDICE',
     },
   },
 };
@@ -237,7 +237,7 @@ const DICE_PICKS_EN: Record<string, { category: string; title: string; note: str
   'pick-6': {
     category: 'Extension Tools',
     title: 'Extension Tools for PRIZE',
-    note: 'DICE CHART, DICE LIVE COUNT, and DICE TrendsX are currently under further development. We apologize for the inconvenience.',
+    note: 'DICE CHART and DICE LIVE COUNT are under further development, while TrendsXDICE links directly to X Trends.',
     ctaLabel: 'Open Extension Hub',
   },
 };

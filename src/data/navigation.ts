@@ -65,7 +65,7 @@ export const megaMenuColumns: MegaMenuColumn[] = [
     links: [
       { id: 'mm-ext-chart', label: 'DICE CHART', href: '/extension/dice-chart', isVisible: true },
       { id: 'mm-ext-live', label: 'DICE LIVE COUNT', href: '/extension/dice-live-count', isVisible: true },
-      { id: 'mm-ext-trends', label: 'DICE TrendsX', href: '/extension/dice-trends-x', isVisible: true },
+      { id: 'mm-ext-trends', label: 'TrendsXDICE', href: '/extension/dice-trends-x', isVisible: true },
     ],
   },
 ];

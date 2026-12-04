@@ -14,6 +14,7 @@ export function getFirebaseAuthClient(): Auth | null {
   }
   if (!cachedAuth) {
     cachedAuth = getAuth(cachedApp);
+    cachedAuth.useDeviceLanguage();
   }
   return cachedAuth;
 }
@@ -31,7 +32,7 @@ export async function signInWithFirebaseGooglePopup(): Promise<{
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   const cred = await signInWithPopup(auth, provider);
-  const idToken = await cred.user.getIdToken();
+  const idToken = await cred.user.getIdToken(true);
   return {
     idToken,
     displayName: cred.user.displayName || cred.user.email?.split('@')[0] || 'PRIZE',

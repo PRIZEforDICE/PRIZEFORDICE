@@ -4679,7 +4679,7 @@ export function AdminDiceTrendsManager() {
     <div className="space-y-4">
       <div className="rounded-2xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-5 sm:p-6 space-y-4">
         <ManagerHeader
-          title="DICE TrendsX"
+          title="TrendsXDICE"
           subtitle="กดค้างที่แถบจุดด้านซ้ายแล้วลากสลับลำดับ แก้ไขแฮชแท็กและกดเซฟยืนยันบันทึกลงเว็บไซต์"
           action={<AddToggleButton open={showAdd} onToggle={() => setShowAdd((v) => !v)} label="เพิ่มแฮชแท็ก" />}
         />

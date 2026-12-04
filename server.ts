@@ -1175,7 +1175,32 @@ function resolveAppBaseUrl(req: Request): string {
   return `${proto}://${host}`;
 }
 
-const xOAuthStates = new Map<string, { codeVerifier: string; expiresAt: number }>();
+function resolveOAuthBaseUrl(req: Request): string {
+  const forwardedHostRaw = req.headers['x-forwarded-host'];
+  const forwardedHost = Array.isArray(forwardedHostRaw)
+    ? forwardedHostRaw[0]
+    : forwardedHostRaw;
+  const hostCandidate = (forwardedHost || req.headers.host || '').split(',')[0].trim();
+  const proto =
+    (typeof req.headers['x-forwarded-proto'] === 'string' &&
+      req.headers['x-forwarded-proto'].split(',')[0].trim()) ||
+    req.protocol ||
+    'https';
+
+  if (
+    hostCandidate &&
+    !/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(hostCandidate) &&
+    !hostCandidate.endsWith('.internal')
+  ) {
+    return `${proto}://${hostCandidate}`;
+  }
+  return resolveAppBaseUrl(req);
+}
+
+const xOAuthStates = new Map<
+  string,
+  { codeVerifier: string; redirectUri: string; openerOrigin: string; expiresAt: number }
+>();
 const emailOtpResetMap = new Map<string, { otpHash: string; otpSalt: string; expiresAt: number }>();
 
 const ORPHAN_UPLOAD_FALLBACK_ASSETS: Array<{ match: RegExp; target: string }> = [
@@ -2126,7 +2151,13 @@ async function startServer() {
         return;
       }
 
-      const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+      const rawToken = req.body?.idToken;
+      const idToken =
+        typeof rawToken === 'string'
+          ? rawToken.trim()
+          : rawToken && typeof rawToken === 'object' && typeof rawToken.idToken === 'string'
+            ? rawToken.idToken.trim()
+            : '';
       if (!idToken) {
         res.status(400).json({ error: 'MISSING_ID_TOKEN', message: 'ไม่พบโทเค็นจาก Google' });
         return;
@@ -2188,19 +2219,46 @@ async function startServer() {
     }
   });
 
+  // Member Auth: X (Twitter) OAuth 2.0 Configuration Status
+  app.get('/api/auth/x/status', (req: Request, res: Response) => {
+    const clientId = (process.env.X_CLIENT_ID || '').trim().replace(/^['"]+|['"]+$/g, '');
+    const baseUrl = resolveOAuthBaseUrl(req);
+    res.json({
+      configured: Boolean(clientId),
+      callbackUrl: `${baseUrl}/api/auth/x/callback`,
+    });
+  });
+
   // Member Auth: X (Twitter) OAuth 2.0 PKCE Authorization URL
   app.get('/api/auth/x/url', (req: Request, res: Response) => {
-    const clientId = (process.env.X_CLIENT_ID || '').trim();
+    const clientId = (process.env.X_CLIENT_ID || '').trim().replace(/^['"]+|['"]+$/g, '');
+    const baseUrl = resolveOAuthBaseUrl(req);
+    const redirectUri = `${baseUrl}/api/auth/x/callback`;
     if (!clientId) {
       res.status(503).json({
         error: 'X_OAUTH_NOT_CONFIGURED',
+        callbackUrl: redirectUri,
         message: 'ยังไม่ได้ตั้งค่า X_CLIENT_ID และ X_CLIENT_SECRET ใน Secrets ของระบบ',
       });
       return;
     }
 
-    const baseUrl = resolveAppBaseUrl(req);
-    const redirectUri = `${baseUrl}/api/auth/x/callback`;
+    const requestedOrigin = typeof req.query.origin === 'string' ? req.query.origin.trim() : '';
+    let openerOrigin = baseUrl;
+    if (requestedOrigin) {
+      try {
+        const parsed = new URL(requestedOrigin);
+        if (
+          parsed.origin === baseUrl ||
+          (parsed.protocol === 'https:' && parsed.hostname.endsWith('.run.app'))
+        ) {
+          openerOrigin = parsed.origin;
+        }
+      } catch {
+        // Fallback to baseUrl
+      }
+    }
+
     const state = crypto.randomBytes(24).toString('base64url');
     const codeVerifier = crypto.randomBytes(32).toString('base64url');
     const codeChallenge = crypto
@@ -2213,7 +2271,7 @@ async function startServer() {
     for (const [k, v] of xOAuthStates.entries()) {
       if (v.expiresAt < now) xOAuthStates.delete(k);
     }
-    xOAuthStates.set(state, { codeVerifier, expiresAt: now + 10 * 60 * 1000 });
+    xOAuthStates.set(state, { codeVerifier, redirectUri, openerOrigin, expiresAt: now + 10 * 60 * 1000 });
 
     const params = new URLSearchParams({
       response_type: 'code',
@@ -2225,15 +2283,17 @@ async function startServer() {
       code_challenge_method: 'S256',
     });
 
-    res.json({ url: `https://twitter.com/i/oauth2/authorize?${params.toString()}` });
+    res.json({ url: `https://x.com/i/oauth2/authorize?${params.toString()}` });
   });
 
   // Member Auth: X (Twitter) OAuth 2.0 PKCE Callback (handles with or without trailing slash)
   app.get(['/api/auth/x/callback', '/api/auth/x/callback/'], async (req: Request, res: Response) => {
+    let targetOrigin = resolveOAuthBaseUrl(req);
     const sendPopupError = (message: string) => {
       const safeJson = JSON.stringify({ type: 'X_OAUTH_ERROR', message });
+      const safeOrigin = JSON.stringify(targetOrigin);
       res.status(400).send(
-        `<!doctype html><html><body><script>if(window.opener){window.opener.postMessage(${safeJson},window.location.origin);}window.close();</script><p>${message}</p></body></html>`
+        `<!doctype html><html><body><script>if(window.opener){window.opener.postMessage(${safeJson},${safeOrigin});}window.close();</script><p>${message}</p></body></html>`
       );
     };
 
@@ -2242,7 +2302,13 @@ async function startServer() {
       const state = typeof req.query.state === 'string' ? req.query.state : '';
       const oauthError = typeof req.query.error === 'string' ? req.query.error : '';
 
+      const savedState = state ? xOAuthStates.get(state) : undefined;
+      if (savedState?.openerOrigin) {
+        targetOrigin = savedState.openerOrigin;
+      }
+
       if (oauthError) {
+        if (state) xOAuthStates.delete(state);
         sendPopupError('การเข้าสู่ระบบด้วย X ถูกยกเลิก');
         return;
       }
@@ -2251,17 +2317,15 @@ async function startServer() {
         return;
       }
 
-      const savedState = xOAuthStates.get(state);
       xOAuthStates.delete(state);
       if (!savedState || Date.now() > savedState.expiresAt) {
         sendPopupError('เซสชันการเชื่อมต่อ X หมดอายุ กรุณาลองใหม่');
         return;
       }
 
-      const clientId = (process.env.X_CLIENT_ID || '').trim();
-      const clientSecret = (process.env.X_CLIENT_SECRET || '').trim();
-      const baseUrl = resolveAppBaseUrl(req);
-      const redirectUri = `${baseUrl}/api/auth/x/callback`;
+      const clientId = (process.env.X_CLIENT_ID || '').trim().replace(/^['"]+|['"]+$/g, '');
+      const clientSecret = (process.env.X_CLIENT_SECRET || '').trim().replace(/^['"]+|['"]+$/g, '');
+      const redirectUri = savedState.redirectUri || `${resolveOAuthBaseUrl(req)}/api/auth/x/callback`;
 
       const tokenHeaders: Record<string, string> = {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -2286,9 +2350,11 @@ async function startServer() {
       });
       const tokenData = (await tokenResp.json().catch(() => ({}))) as {
         access_token?: string;
+        error?: string;
       };
       if (!tokenResp.ok || !tokenData.access_token) {
-        sendPopupError('ไม่สามารถแลกโทเค็นกับ X ได้');
+        console.warn('X OAuth token exchange failed:', tokenResp.status, tokenData.error || '');
+        sendPopupError('ไม่สามารถแลกโทเค็นกับ X ได้ กรุณาตรวจสอบ Callback URI และ X Client Secret');
         return;
       }
 
@@ -2352,8 +2418,9 @@ async function startServer() {
         token,
         user: publicUser,
       });
+      const safeOrigin = JSON.stringify(targetOrigin);
       res.send(
-        `<!doctype html><html><body><script>if(window.opener){window.opener.postMessage(${safePayload},window.location.origin);}window.close();</script><p>เข้าสู่ระบบสำเร็จ กำลังปิดหน้าต่าง...</p></body></html>`
+        `<!doctype html><html><body><script>if(window.opener){window.opener.postMessage(${safePayload},${safeOrigin});}window.close();</script><p>เข้าสู่ระบบสำเร็จ กำลังปิดหน้าต่าง...</p></body></html>`
       );
     } catch {
       sendPopupError('เกิดข้อผิดพลาดระหว่างเชื่อมต่อบัญชี X');
@@ -2582,7 +2649,13 @@ async function startServer() {
         return;
       }
 
-      const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+      const rawToken = req.body?.idToken;
+      const idToken =
+        typeof rawToken === 'string'
+          ? rawToken.trim()
+          : rawToken && typeof rawToken === 'object' && typeof rawToken.idToken === 'string'
+            ? rawToken.idToken.trim()
+            : '';
       if (!idToken) {
         res.status(400).json({ error: 'MISSING_ID_TOKEN', message: 'ไม่พบโทเค็นจาก Google' });
         return;

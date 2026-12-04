@@ -542,7 +542,7 @@ function AppContent() {
     if (pathname === '/extension/dice-live-count') {
       return <DiceLiveCountPage onNavigate={(path) => navigateTo(path)} />;
     }
-    if (pathname === '/extension/dice-trends-x') {
+    if (pathname === '/extension/dice-trends-x' || pathname === '/trendsxdice') {
       return <DiceTrendsXPage onNavigate={(path) => navigateTo(path)} />;
     }
 

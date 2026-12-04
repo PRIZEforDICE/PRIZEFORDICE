@@ -70,8 +70,9 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
   const [lastRecoveryKey, setLastRecoveryKey] = useState<string | null>(null);
   const [isPortalOpen, setIsPortalOpen] = useState(false);
   const [portalTab, setPortalTab] = useState<MemberPortalTab>('signin');
+  const [xOAuthConfigured, setXOAuthConfigured] = useState<boolean | null>(null);
 
-  // Hydrate persistent HttpOnly cookie session on initial load
+  // Hydrate persistent HttpOnly cookie session & check X OAuth availability on initial load
   useEffect(() => {
     let cancelled = false;
     fetch('/api/member-auth/me', {
@@ -94,6 +95,17 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
       })
       .finally(() => {
         if (!cancelled) setIsHydratingSession(false);
+      });
+
+    fetch('/api/auth/x/status', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((status: { configured?: boolean } | null) => {
+        if (!cancelled && typeof status?.configured === 'boolean') {
+          setXOAuthConfigured(status.configured);
+        }
+      })
+      .catch(() => {
+        // Ignore on static hosting
       });
 
     return () => {
@@ -196,10 +208,37 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const formatGooglePopupError = (err: unknown, fallback: string): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    const msg = err instanceof Error && err.message ? err.message : fallback;
+    if (code === 'auth/popup-closed-by-user' || msg.includes('popup-closed-by-user')) {
+      return 'คุณปิดหน้าต่าง Google Sign-In ก่อนดำเนินการเสร็จสิ้น';
+    }
+    if (code === 'auth/cancelled-popup-request' || msg.includes('cancelled-popup-request')) {
+      return 'มีการเปิดหน้าต่าง Google ซ้อนกัน กรุณาลองใหม่อีกครั้ง';
+    }
+    if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
+      return 'เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กรุณาอนุญาตป๊อปอัปเพื่อเข้าสู่ระบบด้วย Google';
+    }
+    if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+      return 'โดเมนนี้ยังไม่ได้รับอนุญาตใน Firebase Authentication (Authorized domains)';
+    }
+    if (code === 'auth/operation-not-allowed' || msg.includes('operation-not-allowed')) {
+      return 'ยังไม่ได้เปิดใช้งาน Google Sign-In ใน Firebase Authentication';
+    }
+    if (code === 'auth/network-request-failed' || msg.includes('network-request-failed')) {
+      return 'ไม่สามารถเชื่อมต่อเครือข่ายกับ Google ได้ กรุณาลองใหม่อีกครั้ง';
+    }
+    return msg;
+  };
+
   const signInWithGoogle = useCallback(async (): Promise<AuthActionResult> => {
     setIsLoading(true);
     try {
-      const idToken = await signInWithFirebaseGooglePopup();
+      const { idToken } = await signInWithFirebaseGooglePopup();
       const res = await fetch('/api/member-auth/google', {
         method: 'POST',
         credentials: 'include',
@@ -222,15 +261,9 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
       setMemberUser(data.user);
       return { ok: true };
     } catch (err) {
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : 'ไม่สามารถเข้าสู่ระบบด้วย Google ได้';
       return {
         ok: false,
-        error: msg.includes('popup-closed-by-user')
-          ? 'คุณปิดหน้าต่าง Google Sign-In ก่อนดำเนินการเสร็จสิ้น'
-          : msg,
+        error: formatGooglePopupError(err, 'ไม่สามารถเข้าสู่ระบบด้วย Google ได้'),
       };
     } finally {
       setIsLoading(false);
@@ -246,7 +279,7 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
     }
     setIsLoading(true);
     try {
-      const idToken = await signInWithFirebaseGooglePopup();
+      const { idToken } = await signInWithFirebaseGooglePopup();
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (memberToken) headers.Authorization = `Bearer ${memberToken}`;
 
@@ -272,15 +305,9 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
       setMemberUser(data.user);
       return { ok: true };
     } catch (err) {
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : 'ไม่สามารถเชื่อมโยงบัญชี Google ได้';
       return {
         ok: false,
-        error: msg.includes('popup-closed-by-user')
-          ? 'คุณปิดหน้าต่าง Google ก่อนการเชื่อมโยงเสร็จสิ้น'
-          : msg,
+        error: formatGooglePopupError(err, 'ไม่สามารถเชื่อมโยงบัญชี Google ได้'),
       };
     } finally {
       setIsLoading(false);
@@ -288,15 +315,60 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
   }, [memberUser, memberToken]);
 
   const signInWithX = useCallback(async (): Promise<AuthActionResult> => {
+    if (xOAuthConfigured === false) {
+      return {
+        ok: false,
+        error: 'ยังไม่ได้ตั้งค่า X_CLIENT_ID และ X_CLIENT_SECRET ใน Secrets ของระบบ',
+      };
+    }
+
     setIsLoading(true);
+    let popup: Window | null = null;
     try {
-      const urlRes = await fetch('/api/auth/x/url', { credentials: 'include' });
+      // Open popup synchronously inside user click gesture so browsers/iframes do not block it
+      const width = 540;
+      const height = 680;
+      const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+      const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+      popup = window.open(
+        '',
+        'pfd_x_oauth',
+        `width=${width},height=${height},left=${left},top=${top}`
+      );
+
+      if (!popup) {
+        return {
+          ok: false,
+          error: 'เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กรุณาอนุญาตป๊อปอัปเพื่อเชื่อมต่อ X',
+        };
+      }
+
+      try {
+        popup.document.write(
+          '<!doctype html><html><body style="font-family:sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#14121b;color:#f4f3f8"><p>กำลังเชื่อมต่อไปยัง X...</p></body></html>'
+        );
+      } catch {
+        // Ignore cross-origin document access errors
+      }
+
+      const urlRes = await fetch(
+        `/api/auth/x/url?origin=${encodeURIComponent(window.location.origin)}`,
+        { credentials: 'include' }
+      );
       const urlData = (await urlRes.json().catch(() => ({}))) as {
         url?: string;
         message?: string;
         error?: string;
       };
       if (!urlRes.ok || !urlData.url) {
+        if (urlData.error === 'X_OAUTH_NOT_CONFIGURED') {
+          setXOAuthConfigured(false);
+        }
+        try {
+          popup.close();
+        } catch {
+          // Ignore close errors
+        }
         return {
           ok: false,
           error:
@@ -306,22 +378,7 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
         };
       }
 
-      const width = 540;
-      const height = 680;
-      const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
-      const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
-      const popup = window.open(
-        urlData.url,
-        'pfd_x_oauth',
-        `width=${width},height=${height},left=${left},top=${top},noopener=no`
-      );
-
-      if (!popup) {
-        return {
-          ok: false,
-          error: 'เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กรุณาอนุญาตป๊อปอัปเพื่อเชื่อมต่อ X',
-        };
-      }
+      popup.location.replace(urlData.url);
 
       return await new Promise<AuthActionResult>((resolve) => {
         let settled = false;
@@ -340,7 +397,10 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
         };
 
         const onMessage = (event: MessageEvent) => {
-          if (event.origin !== window.location.origin) return;
+          const isAllowedOrigin =
+            event.origin === window.location.origin ||
+            (event.origin.startsWith('https://') && event.origin.endsWith('.run.app'));
+          if (!isAllowedOrigin) return;
           const payload = event.data as {
             type?: string;
             token?: string;
@@ -362,7 +422,7 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
         };
 
         const pollTimer = window.setInterval(() => {
-          if (popup.closed) {
+          if (popup && popup.closed) {
             // Check cookie session briefly in case postMessage missed
             fetch('/api/member-auth/me', { credentials: 'include', cache: 'no-store' })
               .then((r) => (r.ok ? r.json() : null))
@@ -397,6 +457,11 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
         window.addEventListener('message', onMessage);
       });
     } catch {
+      try {
+        popup?.close();
+      } catch {
+        // Ignore
+      }
       return {
         ok: false,
         error: 'เกิดข้อผิดพลาดระหว่างเชื่อมต่อ X กรุณาลองใหม่อีกครั้ง',
@@ -404,7 +469,7 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [xOAuthConfigured]);
 
   const requestPasswordReset = useCallback(async (email: string): Promise<ForgotPasswordResult> => {
     setIsLoading(true);

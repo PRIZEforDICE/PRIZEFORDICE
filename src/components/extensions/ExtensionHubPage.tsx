@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { Activity, ArrowUpRight, BarChart3, Hash, Wrench } from 'lucide-react';
+import { Activity, ArrowUpRight, BarChart3, ExternalLink, Hash, Wrench } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { localizeExtensionCards } from '../../data/enTranslations';
 import { extensionMenuCards } from '../../data/extensions';
@@ -82,17 +82,9 @@ export function ExtensionHubPage({ onNavigate }: ExtensionHubPageProps) {
           {cards.map((card, idx) => {
             const Icon = EXT_ICONS[card.slug];
             const palette = EXT_PALETTES[idx % EXT_PALETTES.length];
-            return (
-              <motion.button
-                key={card.slug}
-                type="button"
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.32, delay: idx * 0.06, ease: [0.16, 1, 0.3, 1] }}
-                whileHover={{ y: -3 }}
-                onClick={() => onNavigate(card.href)}
-                className="group relative overflow-hidden text-left rounded-3xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] hover:border-[#6D4AFF] p-6 sm:p-7 space-y-5 shadow-xs hover:shadow-[0_20px_42px_-16px_rgba(109,74,255,0.22)] transition-colors cursor-pointer"
-              >
+            const isExternal = card.href.startsWith('http://') || card.href.startsWith('https://');
+            const cardBody = (
+              <>
                 <span
                   aria-hidden="true"
                   className={`pointer-events-none absolute top-0 inset-x-0 h-1 bg-gradient-to-r ${palette.top}`}
@@ -119,16 +111,59 @@ export function ExtensionHubPage({ onNavigate }: ExtensionHubPageProps) {
                     {card.title}
                   </h2>
                   <p className="text-sm text-[#777584] dark:text-[#A19DB2] leading-relaxed">
-                    {isEn
-                      ? 'Currently under further development. We apologize for the inconvenience.'
-                      : 'อยู่ในระหว่างการพัฒนาเพิ่มเติมขออภัยในความไม่สะดวก'}
+                    {card.description}
                   </p>
                 </div>
 
                 <div className={`pt-4 border-t border-[#E6E3EF] dark:border-[#282438] flex items-center justify-between text-xs font-semibold ${palette.accent}`}>
-                  <span>{isEn ? `View ${card.title} Status` : `ดูสถานะ ${card.title}`}</span>
-                  <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                  <span>
+                    {isExternal
+                      ? isEn
+                        ? 'Open Trends on X'
+                        : 'เปิดดู Trends บน X โดยตรง'
+                      : isEn
+                        ? `View ${card.title} Status`
+                        : `ดูสถานะ ${card.title}`}
+                  </span>
+                  {isExternal ? (
+                    <ExternalLink className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                  ) : (
+                    <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                  )}
                 </div>
+              </>
+            );
+
+            if (isExternal) {
+              return (
+                <motion.a
+                  key={card.slug}
+                  href={card.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.32, delay: idx * 0.06, ease: [0.16, 1, 0.3, 1] }}
+                  whileHover={{ y: -3 }}
+                  className="group relative overflow-hidden text-left rounded-3xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] hover:border-[#6D4AFF] p-6 sm:p-7 space-y-5 shadow-xs hover:shadow-[0_20px_42px_-16px_rgba(109,74,255,0.22)] transition-colors cursor-pointer block"
+                >
+                  {cardBody}
+                </motion.a>
+              );
+            }
+
+            return (
+              <motion.button
+                key={card.slug}
+                type="button"
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.32, delay: idx * 0.06, ease: [0.16, 1, 0.3, 1] }}
+                whileHover={{ y: -3 }}
+                onClick={() => onNavigate(card.href)}
+                className="group relative overflow-hidden text-left rounded-3xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] hover:border-[#6D4AFF] p-6 sm:p-7 space-y-5 shadow-xs hover:shadow-[0_20px_42px_-16px_rgba(109,74,255,0.22)] transition-colors cursor-pointer"
+              >
+                {cardBody}
               </motion.button>
             );
           })}

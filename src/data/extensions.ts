@@ -31,8 +31,8 @@ export const extensionMenuCards: {
   },
   {
     slug: 'dice-trends-x',
-    title: 'DICE TrendsX',
-    subtitle: 'X (Twitter) Hashtag & Trend Hub',
+    title: 'TrendsXDICE',
+    subtitle: 'X (Twitter) Hashtag & Trend Tracker',
     description: 'อยู่ในระหว่างการพัฒนาเพิ่มเติมขออภัยในความไม่สะดวก',
     href: '/extension/dice-trends-x',
     badge: 'กำลังพัฒนาเพิ่มเติม',
@@ -195,65 +195,4 @@ export const diceLiveCounters: DiceLiveCounterItem[] = [
   },
 ];
 
-export const diceTrendsXList: DiceTrendItem[] = [
-  {
-    id: 'trend-1',
-    hashtag: '#HBDMaddocDICE #MADDOCdavies',
-    topicTitle: 'ฉลองวันคล้ายวันเกิด แมดดอค รีส์ เดวีส์ (28 พ.ย.)',
-    category: 'Member',
-    peakRankTH: '#1 Thailand Trends',
-    postVolumeLabel: '142K+ Posts',
-    status: 'Trending Now',
-    scheduleWindow: '28 พ.ย. 2569 · ตลอดวัน',
-    templateText:
-      'Happy Birthday MADDOC! ขอให้มีความสุขและเติบโตอย่างสดใสไปพร้อมกับ PRIZE นะครับ #MADDOCdavies #DICERED #DICE_SONRAY',
-  },
-  {
-    id: 'trend-2',
-    hashtag: '#DICE_SONRAY #TheDICEcoveryinTaipei',
-    topicTitle: 'DICE FANCON: The DICEcovery in Taipei ณ HANA SPACE',
-    category: 'Schedule',
-    peakRankTH: '#2 Thailand Trends',
-    postVolumeLabel: '215K+ Posts',
-    status: 'Archive Peak',
-    scheduleWindow: '21 พ.ย. 2569 · 16:00 น. เป็นต้นไป',
-    templateText:
-      'ส่งกำลังใจให้ DICE ทั้ง 10 คนบนเวที HANA SPACE ไทเป #DICE_SONRAY #MINthanakrit #ALEXbuckland #JAYkansopon #APOwachirakon #JISANGakira #OBOaphinat #CHEESEchayapol #MADDOCdavies #OTTOsippavich #FRAMEthanannat',
-  },
-  {
-    id: 'trend-3',
-    hashtag: '#DICEBLUE #ELLEMENStyleAwards2026',
-    topicTitle: 'DICEBLUE ALL MEMBERS ร่วมงาน ELLE MEN Style Awards',
-    category: 'Schedule',
-    peakRankTH: '#3 Thailand Trends',
-    postVolumeLabel: '89K+ Posts',
-    status: 'Archive Peak',
-    scheduleWindow: '25 พ.ย. 2569 · 18:00 น.',
-    templateText:
-      'DICEBLUE ALL MEMBERS สุดหล่อในงาน ELLE MEN Style Awards ณ อนันตรา สยาม! #DICEBLUE #DICE_SONRAY #ALEXbuckland #JAYkansopon #JISANGakira #OBOaphinat #CHEESEchayapol',
-  },
-  {
-    id: 'trend-4',
-    hashtag: '#DICERED #DICE_SONRAY',
-    topicTitle: 'ยูนิต DICERED และตารางงานสำคัญประจำเดือนพฤศจิกายน 2569',
-    category: 'Schedule',
-    peakRankTH: '#4 Thailand Trends',
-    postVolumeLabel: '76K+ Posts',
-    status: 'Campaign Ready',
-    scheduleWindow: 'ตลอดเดือนพฤศจิกายน 2569',
-    templateText:
-      'ส่งกำลังใจให้ DICERED และสมาชิก DICE ทั้ง 10 คนในทุกสเตจเดือนนี้ครับ! #DICERED #DICE_SONRAY #MINthanakrit #APOwachirakon #MADDOCdavies #OTTOsippavich #FRAMEthanannat',
-  },
-  {
-    id: 'trend-5',
-    hashtag: '#DICE_SONRAY #DICE_MonaLisa',
-    topicTitle: 'สตรีมซิงเกิลเปิดตัว Mona Lisa สู่เป้าหมาย 10 ล้านวิว',
-    category: 'Music',
-    peakRankTH: '#5 Thailand Trends',
-    postVolumeLabel: '128K+ Posts',
-    status: 'Campaign Ready',
-    scheduleWindow: 'แคมเปญสตรีมประจำสัปดาห์',
-    templateText:
-      'ชวน PRIZE มาสตรีมเพลง Mona Lisa ของ DICE ไปด้วยกันสู่ 10M Views! #DICE_SONRAY #DICERED #DICEBLUE',
-  },
-];
+export const diceTrendsXList: DiceTrendItem[] = [];

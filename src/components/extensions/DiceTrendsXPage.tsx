@@ -24,11 +24,11 @@ export function DiceTrendsXPage({ onNavigate }: DiceTrendsXPageProps) {
         >
           <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-rose-600 dark:text-rose-400">
             <DiceMark className="w-4 h-4" pips={3} colorful />
-            <span>EXTENSION · X (TWITTER) HASHTAG & TREND TRACKER</span>
+            <span>EXTENSION · X (TWITTER) HASHTAG &amp; TREND TRACKER</span>
           </p>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2.5 text-[#22212A] dark:text-[#F4F3F8]">
             <Hash className="w-7 h-7 text-rose-500" />
-            <span>DICE TrendsX</span>
+            <span>TrendsXDICE</span>
           </h1>
         </motion.div>
 
@@ -49,8 +49,8 @@ export function DiceTrendsXPage({ onNavigate }: DiceTrendsXPageProps) {
             </h2>
             <p className="text-sm text-[#777584] dark:text-[#A19DB2] leading-relaxed">
               {isEn
-                ? 'We are upgrading DICE TrendsX to organize hashtags and X trend tracking even better for PRIZE.'
-                : 'ทีมงานกำลังพัฒนาและปรับปรุงระบบ DICE TrendsX ให้พร้อมใช้งานสำหรับพี่ไพรซ์ในเร็ว ๆ นี้'}
+                ? 'We are upgrading TrendsXDICE to track DICE-specific X trends seamlessly for PRIZE.'
+                : 'ทีมงานกำลังพัฒนาและปรับปรุงระบบ TrendsXDICE ให้พร้อมใช้งานสำหรับพี่ไพรซ์ในเร็ว ๆ นี้'}
             </p>
           </div>
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
