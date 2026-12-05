@@ -1,6 +1,6 @@
 import { motion } from 'motion/react';
 import { ArrowRight, Check, Copy, ExternalLink, GraduationCap, Hash, User, Users } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { ArtistMember, MEMBER_HASHTAGS, OFFICIAL_DICE_TAGS } from '../types/cms';
 import { resolveAppAssetUrl } from '../utils/assetUrl';
@@ -27,6 +27,14 @@ export function ArtistInfoSection({
 }: ArtistInfoSectionProps) {
   const { isEn } = useLanguage();
   const [copiedTag, setCopiedTag] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   const pageContent = usePageContent('information', {
     eyebrow: 'ARTIST INFORMATION · SONRAY MUSIC (TADA Entertainment)',
     heading: isEn ? 'DICE Artist Profile' : 'ข้อมูลศิลปินวง DICE (ไดซ์)',
@@ -40,7 +48,11 @@ export function ArtistInfoSection({
     try {
       await navigator.clipboard.writeText(tag);
       setCopiedTag(tag);
-      window.setTimeout(() => setCopiedTag((prev) => (prev === tag ? null : prev)), 1800);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedTag((prev) => (prev === tag ? null : prev));
+      }, 1800);
     } catch {
       // Ignore clipboard failures
     }
@@ -58,7 +70,7 @@ export function ArtistInfoSection({
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.08 }}
+        viewport={{ once: true, amount: 0.05 }}
         transition={{ duration: 0.32 }}
         className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8 sm:space-y-10"
       >
@@ -139,7 +151,7 @@ export function ArtistInfoSection({
                   key={member.id}
                   type="button"
                   onClick={onOpenFullPage}
-                  className="group flex flex-col items-center text-center p-2.5 rounded-2xl border border-transparent hover:border-[#DFD6FF] dark:hover:border-[#342B59] hover:bg-[#F8F5FF]/70 dark:hover:bg-[#1B172C]/70 transition-all hover:-translate-y-0.5 cursor-pointer"
+                  className="group flex flex-col items-center text-center p-2.5 rounded-2xl border border-transparent hover:border-[#DFD6FF] dark:hover:border-[#342B59] hover:bg-[#F8F5FF]/70 dark:hover:bg-[#1B172C]/70 transition-[transform,background-color,border-color] duration-200 hover:-translate-y-0.5 cursor-pointer"
                 >
                   <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border-2 border-[#DFD6FF] dark:border-[#392E63] bg-[#F1ECFF] dark:bg-[#1E1833] shadow-xs group-hover:border-[#6D4AFF] transition-colors shrink-0">
                     {member.photo ? (
@@ -194,7 +206,7 @@ export function ArtistInfoSection({
                 <button
                   type="button"
                   onClick={onOpenFullPage}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#6D4AFF]/88 hover:bg-[#5B35F0] backdrop-blur-md text-white text-xs sm:text-sm font-semibold shadow-[0_12px_28px_-10px_rgba(109,74,255,0.55)] transition-all cursor-pointer"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs sm:text-sm font-semibold shadow-[0_12px_28px_-10px_rgba(109,74,255,0.55)] transition-colors cursor-pointer"
                 >
                   <span>
                     {isEn
@@ -246,7 +258,7 @@ export function ArtistInfoSection({
               {members.map((member) => (
                 <article
                   key={member.id}
-                  className="group rounded-3xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] p-3 flex flex-col justify-between transition-all hover:border-[#CBBDFB] dark:hover:border-[#4B3B82] hover:shadow-[0_18px_38px_-16px_rgba(109,74,255,0.2)]"
+                  className="group rounded-3xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] p-3 flex flex-col justify-between transition-[border-color,box-shadow] hover:border-[#CBBDFB] dark:hover:border-[#4B3B82] hover:shadow-[0_18px_38px_-16px_rgba(109,74,255,0.2)]"
                 >
                   <div className="space-y-4">
                     <div className="aspect-[3/4] w-full rounded-2xl overflow-hidden bg-[#171326] relative">

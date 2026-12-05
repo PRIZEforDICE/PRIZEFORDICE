@@ -105,6 +105,10 @@ export function FloatingHeader({
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       window.removeEventListener('keydown', handleKeyDown);
+      if (closeTimerRef.current) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -117,6 +121,9 @@ export function FloatingHeader({
   };
 
   const scheduleCloseMegaMenu = () => {
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current);
+    }
     closeTimerRef.current = window.setTimeout(() => {
       setIsMegaOpen(false);
     }, 140);
@@ -144,7 +151,7 @@ export function FloatingHeader({
     >
       <div className="max-w-7xl mx-auto pointer-events-auto">
         <header
-          className={`relative flex items-center justify-between gap-2 sm:gap-4 h-[62px] sm:h-[68px] px-3.5 sm:px-5 rounded-3xl border transition-all duration-200 backdrop-blur-xl ${
+          className={`relative flex items-center justify-between gap-2 sm:gap-4 h-[62px] sm:h-[68px] px-3.5 sm:px-5 rounded-3xl border transition-[background-color,border-color,box-shadow] duration-200 backdrop-blur-xl ${
             isScrolled || isMegaOpen
               ? 'bg-white/82 dark:bg-[#15131E]/82 border-[#E2DCFF] dark:border-[#2F274B] shadow-[0_12px_34px_-12px_rgba(109,74,255,0.2)] dark:shadow-[0_14px_34px_-12px_rgba(0,0,0,0.55)]'
               : 'bg-white/74 dark:bg-[#15131E]/74 border-[#E6E3EF]/85 dark:border-[#282438]/85 shadow-[0_6px_22px_-8px_rgba(109,74,255,0.12)]'
@@ -258,10 +265,10 @@ export function FloatingHeader({
                 aria-expanded={isLangMenuOpen}
                 aria-label={isEn ? `Change language (${lang.toUpperCase()})` : `เปลี่ยนภาษา (${lang.toUpperCase()})`}
                 title={isEn ? 'Switch language' : 'สลับภาษาเว็บไซต์'}
-                className={`inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border backdrop-blur-md transition-all cursor-pointer ${
+                className={`inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border transition-colors cursor-pointer ${
                   isLangMenuOpen
-                    ? 'border-[#6D4AFF] bg-[#6D4AFF]/88 text-white shadow-xs'
-                    : 'border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF]/80 dark:bg-[#2A214B]/75 hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF]'
+                    ? 'border-[#6D4AFF] bg-[#6D4AFF] text-white shadow-xs'
+                    : 'border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF]'
                 }`}
               >
                 <Globe className="w-[18px] h-[18px] shrink-0" />
@@ -270,6 +277,7 @@ export function FloatingHeader({
               <AnimatePresence>
                 {isLangMenuOpen && (
                   <motion.div
+                    key="header-lang-menu"
                     initial={{ opacity: 0, y: 6, scale: 0.96 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 4, scale: 0.96 }}
@@ -313,7 +321,7 @@ export function FloatingHeader({
               }}
               aria-label={isEn ? 'Search' : 'ค้นหา'}
               title={isEn ? 'Search' : 'ค้นหา'}
-              className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF]/80 dark:bg-[#2A214B]/75 hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF] backdrop-blur-md transition-all shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF] transition-colors shrink-0 cursor-pointer"
             >
               <Search className="w-[18px] h-[18px]" />
             </button>
@@ -343,10 +351,10 @@ export function FloatingHeader({
                       ? 'Menu: Sign In · Theme · Help'
                       : 'เข้าสู่ระบบ · ธีม · ช่วยเหลือ'
                 }
-                className={`relative inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border backdrop-blur-md transition-all shrink-0 cursor-pointer ${
+                className={`relative inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border transition-colors shrink-0 cursor-pointer ${
                   isProfileMenuOpen
-                    ? 'border-[#6D4AFF] bg-[#6D4AFF]/88 text-white shadow-xs'
-                    : 'border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF]/80 dark:bg-[#2A214B]/75 hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF]'
+                    ? 'border-[#6D4AFF] bg-[#6D4AFF] text-white shadow-xs'
+                    : 'border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF]'
                 }`}
               >
                 <MinimalUserIcon className="w-[19px] h-[19px]" />
@@ -361,11 +369,12 @@ export function FloatingHeader({
               <AnimatePresence>
                 {isProfileMenuOpen && (
                   <motion.div
+                    key="header-profile-menu"
                     initial={{ opacity: 0, y: 6, scale: 0.96 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 4, scale: 0.96 }}
                     transition={{ duration: 0.14 }}
-                    className="absolute right-0 mt-2 w-60 rounded-3xl bg-white/88 dark:bg-[#191529]/90 backdrop-blur-xl border border-[#E2DCFF] dark:border-[#322B4A] shadow-2xl p-2 z-50 space-y-1"
+                    className="absolute right-0 mt-2 w-60 rounded-3xl bg-white/92 dark:bg-[#191529]/95 backdrop-blur-xl border border-[#E2DCFF] dark:border-[#322B4A] shadow-2xl p-2 z-50 space-y-1"
                   >
                     {memberUser ? (
                       <>
@@ -414,7 +423,7 @@ export function FloatingHeader({
                           }
                           handleLinkClick('/login');
                         }}
-                        className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full text-xs font-semibold bg-[#6D4AFF]/88 hover:bg-[#6D4AFF] text-white shadow-xs transition-all cursor-pointer"
+                        className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full text-xs font-semibold bg-[#6D4AFF] hover:bg-[#5B3DF5] text-white shadow-xs transition-colors cursor-pointer"
                       >
                         <LogIn className="w-4 h-4" />
                         <span>{isEn ? 'Sign In' : 'เข้าสู่ระบบ'}</span>
@@ -500,7 +509,7 @@ export function FloatingHeader({
                     : 'เปิดเมนู'
               }
               aria-expanded={isMobileOpen}
-              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-full border border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF]/80 dark:bg-[#2A214B]/75 text-[#4930A8] dark:text-[#EFEAFF] backdrop-blur-md transition-all cursor-pointer"
+              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-full border border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF] dark:bg-[#2A214B] text-[#4930A8] dark:text-[#EFEAFF] transition-colors cursor-pointer"
             >
               {isMobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -511,6 +520,7 @@ export function FloatingHeader({
         <AnimatePresence>
           {isMegaOpen && (
             <motion.div
+              key="header-mega-menu"
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
@@ -632,6 +642,7 @@ export function FloatingHeader({
         <AnimatePresence>
           {isMobileOpen && (
             <motion.div
+              key="header-mobile-drawer"
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}

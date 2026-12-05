@@ -19,6 +19,7 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
   const [isPaused, setIsPaused] = useState(false);
   const pointerStartX = useRef<number | null>(null);
   const didSwipe = useRef(false);
+  const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
 
   useEffect(() => {
     if (banners.length <= 1 || isPaused) return;
@@ -28,11 +29,23 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
     return () => window.clearInterval(timer);
   }, [banners.length, isPaused]);
 
+  const safeIndex = banners.length > 0 ? activeIndex % banners.length : 0;
+
+  useEffect(() => {
+    banners.forEach((banner, idx) => {
+      const video = videoRefs.current[banner.id];
+      if (!video) return;
+      if (idx === safeIndex) {
+        video.play().catch(() => {});
+      } else {
+        video.pause();
+      }
+    });
+  }, [banners, safeIndex]);
+
   if (banners.length === 0) {
     return null;
   }
-
-  const safeIndex = activeIndex % banners.length;
 
   const handlePrev = () => {
     setActiveIndex((prev) => (prev - 1 + banners.length) % banners.length);
@@ -74,7 +87,7 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
         <div className="relative">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-3 sm:-inset-5 rounded-[2rem] opacity-65 dark:opacity-40 blur-2xl"
+            className="pointer-events-none absolute -inset-3 sm:-inset-5 rounded-[2rem] opacity-65 dark:opacity-40"
             style={{
               background:
                 'radial-gradient(ellipse at 50% 45%, rgba(109,74,255,0.28) 0%, rgba(185,167,255,0.18) 50%, transparent 78%)',
@@ -123,13 +136,16 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
                   >
                     {isVideo ? (
                       <video
+                        ref={(el) => {
+                          videoRefs.current[banner.id] = el;
+                        }}
                         src={resolveAppAssetUrl(banner.image)}
                         aria-label={banner.imageAlt}
                         muted
-                        autoPlay
+                        autoPlay={isCurrent}
                         loop
                         playsInline
-                        preload="auto"
+                        preload={isCurrent ? 'auto' : 'metadata'}
                         className="w-full h-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-[1.015]"
                       />
                     ) : (
@@ -174,7 +190,7 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
                       ? 'เล่นสไลด์อัตโนมัติ'
                       : 'หยุดสไลด์ชั่วคราว'
                 }
-                className="w-9 h-9 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer"
+                className="w-9 h-9 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-colors cursor-pointer"
               >
                 {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
               </button>
@@ -182,7 +198,7 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
                 type="button"
                 onClick={handlePrev}
                 aria-label={isEn ? 'Previous banner' : 'แบนเนอร์ก่อนหน้า'}
-                className="w-9 h-9 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer"
+                className="w-9 h-9 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-colors cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -193,7 +209,7 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
                     type="button"
                     onClick={() => setActiveIndex(idx)}
                     aria-label={isEn ? `Select banner ${idx + 1}` : `เลือกแบนเนอร์ ${idx + 1}`}
-                    className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
+                    className={`h-1.5 rounded-full transition-[width,background-color,box-shadow] duration-300 cursor-pointer ${
                       idx === safeIndex
                         ? 'w-7 bg-[#6D4AFF] shadow-[0_0_10px_rgba(109,74,255,0.6)]'
                         : 'w-1.5 bg-[#DFD6FF] dark:bg-[#322952] hover:bg-[#6D4AFF]/50'
@@ -205,7 +221,7 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
                 type="button"
                 onClick={handleNext}
                 aria-label={isEn ? 'Next banner' : 'แบนเนอร์ถัดไป'}
-                className="w-9 h-9 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer"
+                className="w-9 h-9 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-colors cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>

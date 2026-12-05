@@ -162,6 +162,11 @@ export interface GalleryAlbum {
   photoCount: number;
 }
 
+export interface GalleryMediaAsset {
+  url: string;
+  mediaKind: 'image' | 'video';
+}
+
 export interface GalleryItem {
   id: string;
   albumId: string;
@@ -172,6 +177,7 @@ export interface GalleryItem {
   category: string;
   relatedArtist: string;
   image?: string;
+  mediaItems?: GalleryMediaAsset[];
   plateVariant?: 'monograph-frame' | 'contact-sheet' | 'program-plate';
   aspectClass: 'tall' | 'wide' | 'square';
   sourceCredit: string;

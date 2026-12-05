@@ -141,7 +141,7 @@ export function NewsSection({
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
+          viewport={{ once: true, amount: 0.05 }}
           transition={{ duration: 0.35 }}
           className="flex flex-col lg:flex-row lg:items-end justify-between gap-5"
         >
@@ -165,7 +165,7 @@ export function NewsSection({
                   type="button"
                   onClick={() => setViewMode('list')}
                   aria-label={isEn ? 'Readable list view' : 'มุมมองแบบรายการอ่านง่าย'}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                     viewMode === 'list'
                       ? 'bg-[#6D4AFF]/95 text-white shadow-xs'
                       : 'text-[#4930A8] dark:text-[#D5C9FF]'
@@ -178,7 +178,7 @@ export function NewsSection({
                   type="button"
                   onClick={() => setViewMode('grid')}
                   aria-label={isEn ? 'Card grid view' : 'มุมมองแบบการ์ด'}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                     viewMode === 'grid'
                       ? 'bg-[#6D4AFF]/95 text-white shadow-xs'
                       : 'text-[#4930A8] dark:text-[#D5C9FF]'
@@ -194,7 +194,7 @@ export function NewsSection({
               <button
                 type="button"
                 onClick={onOpenFullPage}
-                className="px-5 py-2.5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] transition-all cursor-pointer"
+                className="px-5 py-2.5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] transition-colors cursor-pointer"
               >
                 {isEn ? 'All News →' : 'อ่านข่าวทั้งหมด →'}
               </button>
@@ -230,7 +230,7 @@ export function NewsSection({
               <motion.div
                 initial={{ opacity: 0, y: 14 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.15 }}
+                viewport={{ once: true, amount: 0.05 }}
                 transition={{ duration: 0.35 }}
                 className="relative grid grid-cols-1 lg:grid-cols-12 items-center gap-6 lg:gap-0"
               >
@@ -364,7 +364,7 @@ export function NewsSection({
                               }));
                             }}
                             aria-label={isEn ? 'Bookmark article' : 'บันทึกข่าว'}
-                            className={`w-8 h-8 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] inline-flex items-center justify-center transition-all cursor-pointer ${
+                            className={`w-8 h-8 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] inline-flex items-center justify-center transition-colors cursor-pointer ${
                               savedIds[leadStory.id]
                                 ? 'bg-[#6D4AFF]/95 text-white'
                                 : 'bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
@@ -389,7 +389,7 @@ export function NewsSection({
                           )
                         }
                         aria-label={isEn ? 'Previous news' : 'ข่าวก่อนหน้า'}
-                        className="w-10 h-10 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer shadow-xs"
+                        className="w-10 h-10 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-colors cursor-pointer shadow-xs"
                       >
                         <ArrowLeft className="w-4 h-4" />
                       </button>
@@ -399,7 +399,7 @@ export function NewsSection({
                           setFeaturedIndex((prev) => (prev + 1) % featuredCandidates.length)
                         }
                         aria-label={isEn ? 'Next news' : 'ข่าวถัดไป'}
-                        className="w-10 h-10 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer shadow-xs"
+                        className="w-10 h-10 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-colors cursor-pointer shadow-xs"
                       >
                         <ArrowRight className="w-4 h-4" />
                       </button>
@@ -417,8 +417,8 @@ export function NewsSection({
                     key={story.id}
                     initial={{ opacity: 0, y: 10 }}
                     whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true, amount: 0.1 }}
-                    transition={{ duration: 0.25, delay: idx * 0.04 }}
+                    viewport={{ once: true, amount: 0.05 }}
+                    transition={{ duration: 0.24, delay: Math.min(idx, 5) * 0.03 }}
                     onClick={() => onSelectArticle(story)}
                     className="group p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-5 cursor-pointer hover:bg-[#F8F5FF]/60 dark:hover:bg-[#1C182B] transition-colors"
                   >
@@ -492,7 +492,7 @@ export function NewsSection({
                           imgClassName="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-300"
                         />
                       </div>
-                      <ArrowUpRight className="hidden sm:block w-4 h-4 text-[#777584] group-hover:text-[#6D4AFF] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
+                      <ArrowUpRight className="hidden sm:block w-4 h-4 text-[#777584] group-hover:text-[#6D4AFF] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-[color,transform]" />
                     </div>
                   </motion.article>
                 ))}
@@ -504,8 +504,8 @@ export function NewsSection({
                     key={story.id}
                     initial={{ opacity: 0, y: 12 }}
                     whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true, amount: 0.1 }}
-                    transition={{ duration: 0.25, delay: idx * 0.04 }}
+                    viewport={{ once: true, amount: 0.05 }}
+                    transition={{ duration: 0.24, delay: Math.min(idx, 5) * 0.03 }}
                     onClick={() => onSelectArticle(story)}
                     className="group rounded-2xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] overflow-hidden flex flex-col cursor-pointer hover:border-[#6D4AFF]/60 transition-colors"
                   >
@@ -573,6 +573,7 @@ export function NewsSection({
         <AnimatePresence>
           {selectedArticle && (
             <motion.div
+              key="news-reader-modal"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}

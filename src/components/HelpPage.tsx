@@ -84,7 +84,7 @@ export function HelpPage({ settings, onNavigate }: HelpPageProps) {
           <button
             type="button"
             onClick={() => onNavigate('/')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF]/80 dark:bg-[#2A214B]/75 hover:bg-[#E2D8FF] text-[#4930A8] dark:text-[#EFEAFF] border border-[#6D4AFF]/25 backdrop-blur-md text-xs font-semibold transition-all cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] text-[#4930A8] dark:text-[#EFEAFF] border border-[#6D4AFF]/25 text-xs font-semibold transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>{isEn ? 'Back to Home' : 'กลับหน้าหลัก'}</span>
@@ -118,7 +118,7 @@ export function HelpPage({ settings, onNavigate }: HelpPageProps) {
             <button
               type="button"
               onClick={() => onNavigate('/prize-guide')}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF]/88 hover:bg-[#6D4AFF] text-white text-xs font-semibold border border-white/25 backdrop-blur-md shadow-sm transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF] hover:bg-[#5B3DF5] text-white text-xs font-semibold border border-white/25 shadow-sm transition-colors cursor-pointer"
             >
               <HelpCircle className="w-4 h-4" />
               <span>{isEn ? "Open P'PRIZE Guide" : 'เปิดคู่มือพี่ไพรซ์'}</span>
@@ -126,7 +126,7 @@ export function HelpPage({ settings, onNavigate }: HelpPageProps) {
             <button
               type="button"
               onClick={() => onNavigate('/contact')}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#EFEAFF]/80 dark:bg-[#2A214B]/75 hover:bg-[#E2D8FF] text-[#4930A8] dark:text-[#EFEAFF] border border-[#6D4AFF]/25 backdrop-blur-md text-xs font-semibold transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] text-[#4930A8] dark:text-[#EFEAFF] border border-[#6D4AFF]/25 text-xs font-semibold transition-colors cursor-pointer"
             >
               <Mail className="w-4 h-4" />
               <span>{isEn ? 'Contact Us' : 'แจ้งปัญหา / ติดต่อทีมงาน'}</span>
@@ -177,6 +177,7 @@ export function HelpPage({ settings, onNavigate }: HelpPageProps) {
                   <AnimatePresence initial={false}>
                     {isOpen && (
                       <motion.div
+                        key={`faq-content-${faq.id}`}
                         initial={{ height: 0, opacity: 0 }}
                         animate={{ height: 'auto', opacity: 1 }}
                         exit={{ height: 0, opacity: 0 }}
@@ -215,7 +216,7 @@ export function HelpPage({ settings, onNavigate }: HelpPageProps) {
                 href={social.url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF]/75 dark:bg-[#2A214B]/70 hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF] border border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 backdrop-blur-md text-xs font-semibold transition-all"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF] border border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 text-xs font-semibold transition-colors"
               >
                 <span>
                   {social.label}: {social.handle}
@@ -225,7 +226,7 @@ export function HelpPage({ settings, onNavigate }: HelpPageProps) {
             ))}
             <a
               href={`mailto:${settings.contactEmail || 'contact@prizefordice.com'}`}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF]/75 dark:bg-[#2A214B]/70 hover:bg-[#E2D8FF] text-[#4930A8] dark:text-[#EFEAFF] border border-[#6D4AFF]/25 backdrop-blur-md text-xs font-semibold transition-all"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] text-[#4930A8] dark:text-[#EFEAFF] border border-[#6D4AFF]/25 text-xs font-semibold transition-colors"
             >
               <Mail className="w-3.5 h-3.5" />
               <span>{settings.contactEmail || 'contact@prizefordice.com'}</span>

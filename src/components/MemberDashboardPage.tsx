@@ -22,10 +22,10 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useMemberAuth } from '../context/MemberAuthContext';
-import { cmsStore, resolveGalleryMediaKind } from '../services/cmsStore';
+import { cmsStore, resolveGalleryMediaAssets, resolveGalleryMediaKind } from '../services/cmsStore';
 import { GalleryItem } from '../types/cms';
 import { DiceMark } from './DiceMark';
 import { SmartMedia } from './SmartMedia';
@@ -89,6 +89,13 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
   const [linkSuccess, setLinkSuccess] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const [myPosts, setMyPosts] = useState<GalleryItem[]>([]);
   const [postsLoading, setPostsLoading] = useState(false);
@@ -137,20 +144,30 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
   }, [memberUser, loadMyPosts]);
 
   const imagePostsCount = useMemo(
-    () => myPosts.filter((p) => resolveGalleryMediaKind(p) === 'image').length,
+    () =>
+      myPosts.filter((p) =>
+        resolveGalleryMediaAssets(p).some((m) => m.mediaKind === 'image')
+      ).length,
     [myPosts]
   );
   const videoPostsCount = useMemo(
-    () => myPosts.filter((p) => resolveGalleryMediaKind(p) === 'video').length,
+    () =>
+      myPosts.filter((p) =>
+        resolveGalleryMediaAssets(p).some((m) => m.mediaKind === 'video')
+      ).length,
     [myPosts]
   );
 
   const visiblePosts = useMemo(() => {
     if (postFilter === 'image') {
-      return myPosts.filter((p) => resolveGalleryMediaKind(p) === 'image');
+      return myPosts.filter((p) =>
+        resolveGalleryMediaAssets(p).some((m) => m.mediaKind === 'image')
+      );
     }
     if (postFilter === 'video') {
-      return myPosts.filter((p) => resolveGalleryMediaKind(p) === 'video');
+      return myPosts.filter((p) =>
+        resolveGalleryMediaAssets(p).some((m) => m.mediaKind === 'video')
+      );
     }
     return myPosts;
   }, [myPosts, postFilter]);
@@ -231,7 +248,11 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
     try {
       await navigator.clipboard.writeText(lastRecoveryKey);
       setCopiedKey(true);
-      window.setTimeout(() => setCopiedKey(false), 2000);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedKey(false);
+      }, 2000);
     } catch {
       // Ignore clipboard failure
     }
@@ -295,7 +316,7 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
           <button
             type="button"
             onClick={() => onNavigate('/')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md border border-[#DFD6FF]/85 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 mb-6 cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF] dark:bg-[#251D40] border border-[#DFD6FF]/85 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] dark:hover:bg-[#2E2450] mb-6 cursor-pointer transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>{isEn ? 'Back to Home' : 'กลับสู่หน้าแรก'}</span>
@@ -319,7 +340,7 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
               <button
                 type="button"
                 onClick={() => goAuth('/login')}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B3DF5] backdrop-blur-md border border-[#8E73FF]/50 text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full bg-[#6D4AFF] hover:bg-[#5B3DF5] border border-[#8E73FF]/50 text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
               >
                 <LogIn className="w-4 h-4" />
                 <span>{isEn ? 'Sign In' : 'เข้าสู่ระบบ'}</span>
@@ -327,7 +348,7 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
               <button
                 type="button"
                 onClick={() => goAuth('/signup')}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 text-[#4930A8] dark:text-[#EFEAFF] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] hover:bg-[#E4DBFF] dark:hover:bg-[#2E2450] text-[#4930A8] dark:text-[#EFEAFF] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
               >
                 <UserPlus className="w-4 h-4 text-[#6D4AFF] dark:text-[#C5B6FF]" />
                 <span>{isEn ? 'Create PRIZE Account' : 'สมัครสมาชิกใหม่'}</span>
@@ -368,7 +389,7 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
             <button
               type="button"
               onClick={() => onNavigate('/gallery/upload')}
-              className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B3DF5] backdrop-blur-md border border-[#8E73FF]/50 text-white text-xs font-semibold transition-colors cursor-pointer shadow-xs whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full bg-[#6D4AFF] hover:bg-[#5B3DF5] border border-[#8E73FF]/50 text-white text-xs font-semibold transition-colors cursor-pointer shadow-xs whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" />
               <span>{isEn ? 'Share Image / Video' : 'แบ่งปันรูป / วิดีโอใหม่'}</span>
@@ -376,7 +397,7 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
             <button
               type="button"
               onClick={() => onNavigate('/gallery')}
-              className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] hover:bg-[#E4DBFF] dark:hover:bg-[#2E2450] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] transition-colors cursor-pointer whitespace-nowrap"
             >
               <ImageIcon className="w-3.5 h-3.5 text-[#6D4AFF] dark:text-[#C5B6FF]" />
               <span>{isEn ? 'Open Gallery' : 'ไปที่คลังสื่อ'}</span>
@@ -384,7 +405,7 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
             <button
               type="button"
               onClick={() => onNavigate('/contact')}
-              className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] hover:bg-[#E4DBFF] dark:hover:bg-[#2E2450] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] transition-colors cursor-pointer whitespace-nowrap"
             >
               <Mail className="w-3.5 h-3.5 text-[#6D4AFF] dark:text-[#C5B6FF]" />
               <span>{isEn ? 'Contact' : 'ติดต่อ'}</span>
@@ -395,7 +416,7 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
               onClick={() => {
                 void signOut().then(() => onNavigate('/'));
               }}
-              className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md hover:border-rose-300 hover:text-rose-600 dark:hover:text-rose-400 text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] hover:border-rose-300 hover:text-rose-600 dark:hover:text-rose-400 text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] transition-colors cursor-pointer whitespace-nowrap"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>{isEn ? 'Sign Out' : 'ออกจากระบบ'}</span>
@@ -568,7 +589,7 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
                     isLoading ||
                     renameInput.trim() === memberUser.displayName
                   }
-                  className="px-5 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B3DF5] backdrop-blur-md disabled:opacity-50 text-white font-semibold cursor-pointer shrink-0 transition-colors"
+                  className="px-5 py-2.5 rounded-full bg-[#6D4AFF] hover:bg-[#5B3DF5] disabled:opacity-50 text-white font-semibold cursor-pointer shrink-0 transition-colors"
                 >
                   {isEn ? 'Save Name' : 'บันทึกชื่อใหม่'}
                 </button>
@@ -665,7 +686,7 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
                       type="button"
                       disabled={isLoading}
                       onClick={() => void handleLinkGoogle()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B3DF5] backdrop-blur-md disabled:opacity-60 text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#6D4AFF] hover:bg-[#5B3DF5] disabled:opacity-60 text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
                     >
                       {isLoading ? (
                         <Loader2 className="w-3 h-3 animate-spin" />
@@ -705,7 +726,7 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
                   type="button"
                   disabled={isLoading}
                   onClick={() => void regenerateRecoveryKey()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md hover:bg-[#E4DBFF]/90 text-[#4930A8] dark:text-[#EFEAFF] font-semibold cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] hover:bg-[#E4DBFF] text-[#4930A8] dark:text-[#EFEAFF] font-semibold cursor-pointer transition-colors"
                 >
                   <KeyRound className="w-3.5 h-3.5" />
                   <span>{isEn ? 'Generate New Key' : 'สร้าง Recovery Key ใหม่'}</span>
@@ -783,7 +804,7 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
               </div>
 
               <div className="flex items-center gap-2">
-                <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#EFEAFF]/75 dark:bg-[#251D40]/75 backdrop-blur-md border border-[#DFD6FF]/85 dark:border-[#392E63]">
+                <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#EFEAFF] dark:bg-[#251D40] border border-[#DFD6FF]/85 dark:border-[#392E63]">
                   {(
                     [
                       { id: 'all', label: isEn ? 'All' : 'ทั้งหมด', count: myPosts.length },
@@ -811,7 +832,7 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
                   disabled={postsLoading}
                   onClick={() => void loadMyPosts()}
                   aria-label={isEn ? 'Refresh list' : 'รีเฟรชรายการ'}
-                  className="w-9 h-9 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 inline-flex items-center justify-center cursor-pointer transition-colors"
+                  className="w-9 h-9 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center cursor-pointer transition-colors"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${postsLoading ? 'animate-spin' : ''}`} />
                 </button>
@@ -852,7 +873,9 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {visiblePosts.map((post) => {
-                  const kind = resolveGalleryMediaKind(post);
+                  const assets = resolveGalleryMediaAssets(post);
+                  const kind = assets[0]?.mediaKind ?? resolveGalleryMediaKind(post);
+                  const coverSrc = assets[0]?.url || post.image;
                   const confirming = confirmDeletePostId === post.id;
                   const isDeleting = deletingPostId === post.id;
 
@@ -862,21 +885,28 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
                       className="rounded-2xl border border-[#E6E3EF] dark:border-[#282438] bg-[#FAF9FC] dark:bg-[#110F18] overflow-hidden flex flex-col"
                     >
                       <div className="relative aspect-[16/10] bg-[#161224] overflow-hidden">
-                        {post.image && (
+                        {coverSrc && (
                           <SmartMedia
-                            src={post.image}
+                            src={coverSrc}
                             alt={post.title}
                             className="w-full h-full object-cover"
                           />
                         )}
-                        <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-semibold">
-                          {kind === 'video' ? (
-                            <Film className="w-3 h-3 text-sky-300" />
-                          ) : (
-                            <ImageIcon className="w-3 h-3 text-amber-300" />
+                        <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-semibold">
+                            {kind === 'video' ? (
+                              <Film className="w-3 h-3 text-sky-300" />
+                            ) : (
+                              <ImageIcon className="w-3 h-3 text-amber-300" />
+                            )}
+                            <span>{kind === 'video' ? 'Video' : 'Image'}</span>
+                          </span>
+                          {assets.length > 1 && (
+                            <span className="px-2 py-0.5 rounded-md bg-[#6D4AFF]/90 text-white text-[10px] font-bold tabular-nums">
+                              {assets.length} {isEn ? 'items' : 'รายการ'}
+                            </span>
                           )}
-                          <span>{kind === 'video' ? 'Video' : 'Image'}</span>
-                        </span>
+                        </div>
                       </div>
 
                       <div className="p-4 flex-1 flex flex-col justify-between gap-3 text-xs">

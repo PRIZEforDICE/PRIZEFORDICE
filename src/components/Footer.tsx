@@ -247,7 +247,7 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
                   href={social.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="px-3 py-1 rounded-full bg-[#EFEAFF] dark:bg-[#241C42] border border-[#6D4AFF]/20 text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E2D8FF] dark:hover:bg-[#312659] transition-all"
+                  className="px-3 py-1 rounded-full bg-[#EFEAFF] dark:bg-[#241C42] border border-[#6D4AFF]/20 text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E2D8FF] dark:hover:bg-[#312659] transition-colors"
                 >
                   {social.label}: <span className="font-semibold">{social.handle}</span>
                 </a>
@@ -261,7 +261,7 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
                   aria-expanded={isLangMenuOpen}
                   aria-label={isEn ? `Change language (${lang.toUpperCase()})` : `เปลี่ยนภาษา (${lang.toUpperCase()})`}
                   title={isEn ? 'Switch language' : 'สลับภาษาเว็บไซต์'}
-                  className={`inline-flex items-center justify-center w-9 h-9 rounded-full border transition-all cursor-pointer ${
+                  className={`inline-flex items-center justify-center w-9 h-9 rounded-full border transition-colors cursor-pointer ${
                     isLangMenuOpen
                       ? 'border-[#6D4AFF] bg-[#6D4AFF] text-white shadow-xs'
                       : 'border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF]'
@@ -273,6 +273,7 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
                 <AnimatePresence>
                   {isLangMenuOpen && (
                     <motion.div
+                      key="footer-lang-menu"
                       initial={{ opacity: 0, y: 6, scale: 0.96 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 4, scale: 0.96 }}

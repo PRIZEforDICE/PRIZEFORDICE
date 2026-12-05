@@ -15,6 +15,7 @@ import {
   HelpCircle,
   Home,
   Image as ImageIcon,
+  Layers,
   LayoutDashboard,
   LayoutGrid,
   Loader2,
@@ -40,7 +41,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 're
 import { Language, LANGUAGE_OPTIONS, useLanguage } from '../context/LanguageContext';
 import { useMemberAuth } from '../context/MemberAuthContext';
 import { artistMembers } from '../data/artists';
-import { cmsStore, resolveGalleryMediaKind } from '../services/cmsStore';
+import { cmsStore, resolveGalleryMediaAssets, resolveGalleryMediaKind } from '../services/cmsStore';
 import { resolveAppAssetUrl } from '../utils/assetUrl';
 import {
   GalleryAlbum,
@@ -65,6 +66,17 @@ interface GallerySectionProps {
   onToggleTheme?: () => void;
   onOpenFullPage?: () => void;
   onNavigate?: (path: string) => void;
+}
+
+const MAX_GALLERY_IMAGES = 10;
+const MAX_GALLERY_VIDEOS = 5;
+
+interface PendingUploadAsset {
+  id: string;
+  file: File;
+  previewUrl: string;
+  mediaKind: 'image' | 'video';
+  uploadedUrl?: string;
 }
 
 const ARTIST_OPTIONS = [
@@ -499,11 +511,13 @@ export function GallerySection({
 
   useBodyScrollLock(Boolean(selectedPhoto) || (!initialUploadMode && isUploadOpen) || mobileSidebarOpen);
 
-  // Fan upload form state
+  // Fan upload form state (supports 1-10 images and/or 1-5 videos per post)
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [previewIsVideo, setPreviewIsVideo] = useState(false);
+  const uploadQueueRef = useRef<PendingUploadAsset[]>([]);
+  const uploadSuccessTimerRef = useRef<number | null>(null);
+  const focusSearchTimerRef = useRef<number | null>(null);
+  const [uploadQueue, setUploadQueue] = useState<PendingUploadAsset[]>([]);
+  const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadArtist, setUploadArtist] = useState('DICE');
   const [uploadCaption, setUploadCaption] = useState('');
@@ -512,6 +526,31 @@ export function GallerySection({
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
+  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+
+  useEffect(() => {
+    uploadQueueRef.current = uploadQueue;
+  }, [uploadQueue]);
+
+  useEffect(() => {
+    return () => {
+      if (uploadSuccessTimerRef.current !== null) {
+        window.clearTimeout(uploadSuccessTimerRef.current);
+      }
+      if (focusSearchTimerRef.current !== null) {
+        window.clearTimeout(focusSearchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const queueImageCount = useMemo(
+    () => uploadQueue.filter((item) => item.mediaKind === 'image').length,
+    [uploadQueue]
+  );
+  const queueVideoCount = useMemo(
+    () => uploadQueue.filter((item) => item.mediaKind === 'video').length,
+    [uploadQueue]
+  );
 
   const normalizedAlbums = useMemo(() => {
     const base =
@@ -528,8 +567,12 @@ export function GallerySection({
             { id: 'alb-image', title: 'Image', slug: 'image', date: '2026', photoCount: 0 },
             { id: 'alb-video', title: 'Video', slug: 'video', date: '2026', photoCount: 0 },
           ];
-    const imageCount = items.filter((i) => resolveGalleryMediaKind(i) === 'image').length;
-    const videoCount = items.filter((i) => resolveGalleryMediaKind(i) === 'video').length;
+    const imageCount = items.filter((i) =>
+      resolveGalleryMediaAssets(i).some((m) => m.mediaKind === 'image')
+    ).length;
+    const videoCount = items.filter((i) =>
+      resolveGalleryMediaAssets(i).some((m) => m.mediaKind === 'video')
+    ).length;
     return base.map((alb) => ({
       ...alb,
       photoCount:
@@ -551,8 +594,12 @@ export function GallerySection({
         ? getUploaderDisplayName(matching[0])
         : safeDecodeUri(activeUploaderKey.replace(/^(member:|credit:)/, '')));
     const safeDisplayName = (displayName || 'PRIZE Member').trim();
-    const imageCount = matching.filter((it) => resolveGalleryMediaKind(it) === 'image').length;
-    const videoCount = matching.filter((it) => resolveGalleryMediaKind(it) === 'video').length;
+    const imageCount = matching.filter((it) =>
+      resolveGalleryMediaAssets(it).some((m) => m.mediaKind === 'image')
+    ).length;
+    const videoCount = matching.filter((it) =>
+      resolveGalleryMediaAssets(it).some((m) => m.mediaKind === 'video')
+    ).length;
     return {
       key: activeUploaderKey,
       displayName: safeDisplayName,
@@ -570,8 +617,9 @@ export function GallerySection({
     const q = searchQuery.trim().toLowerCase();
 
     const matched = sourceList.filter((item) => {
-      if (activeAlbumId === 'alb-image' && resolveGalleryMediaKind(item) !== 'image') return false;
-      if (activeAlbumId === 'alb-video' && resolveGalleryMediaKind(item) !== 'video') return false;
+      const assets = resolveGalleryMediaAssets(item);
+      if (activeAlbumId === 'alb-image' && !assets.some((m) => m.mediaKind === 'image')) return false;
+      if (activeAlbumId === 'alb-video' && !assets.some((m) => m.mediaKind === 'video')) return false;
 
       if (selectedArtistOrTag !== 'ALL' && !itemMatchesTagOrMember(item, selectedArtistOrTag)) {
         return false;
@@ -720,14 +768,25 @@ export function GallerySection({
     });
   }, []);
 
-  // Track user view & scroll lightbox smoothly back to top whenever selectedPhoto switches
+  // Reset lightbox slide index and scroll back to top whenever selectedPhoto switches
   useEffect(() => {
+    setActiveSlideIndex(0);
     if (!selectedPhoto) return;
     recordInterestForItem(selectedPhoto, 2);
     if (lightboxScrollRef.current) {
       lightboxScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, [selectedPhoto?.id, recordInterestForItem]);
+
+  const activeMediaAssets = useMemo(
+    () => (selectedPhoto ? resolveGalleryMediaAssets(selectedPhoto) : []),
+    [selectedPhoto]
+  );
+  const safeSlideIndex =
+    activeMediaAssets.length > 0
+      ? Math.min(activeSlideIndex, activeMediaAssets.length - 1)
+      : 0;
+  const activeSlideAsset = activeMediaAssets[safeSlideIndex] ?? null;
 
   const recommendedItems = useMemo(() => {
     if (!selectedPhoto) return [];
@@ -772,7 +831,13 @@ export function GallerySection({
             ? 'Your media passed safety checks and has been published to the PRIZE Community Gallery!'
             : 'สื่อของคุณผ่านการตรวจสอบความปลอดภัยและเผยแพร่ลงในคลังภาพ PRIZE เรียบร้อยแล้ว'
         );
-        window.setTimeout(() => setUploadSuccess(null), 5000);
+        if (uploadSuccessTimerRef.current !== null) {
+          window.clearTimeout(uploadSuccessTimerRef.current);
+        }
+        uploadSuccessTimerRef.current = window.setTimeout(() => {
+          uploadSuccessTimerRef.current = null;
+          setUploadSuccess(null);
+        }, 5000);
       }
     } catch {
       // Ignore sessionStorage error
@@ -781,9 +846,11 @@ export function GallerySection({
 
   useEffect(() => {
     return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      for (const item of uploadQueueRef.current) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
     };
-  }, [previewUrl]);
+  }, []);
 
   // Always hydrate fan community gallery directly from durable backup endpoint on mount
   useEffect(() => {
@@ -800,54 +867,124 @@ export function GallerySection({
     });
   };
 
-  const handleSelectFile = (file: File | null) => {
+  const handleSelectFiles = (fileList: FileList | null) => {
     setUploadError(null);
-    if (!file) {
-      setUploadFile(null);
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(null);
-      setPreviewIsVideo(false);
-      return;
-    }
+    if (!fileList || fileList.length === 0) return;
 
     const allowedImageTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
     const allowedVideoTypes = ['video/mp4', 'video/webm'];
-    const isImage = allowedImageTypes.includes(file.type);
-    const isVideo = allowedVideoTypes.includes(file.type);
 
-    if (!isImage && !isVideo) {
-      setUploadError(
-        isEn
-          ? 'Only PNG, JPG, WEBP images or MP4, WEBM videos are supported.'
-          : 'รองรับเฉพาะไฟล์รูปภาพ (PNG, JPG, WEBP) และวิดีโอ (MP4, WEBM) เท่านั้น'
+    let runningImages = uploadQueue.filter((item) => item.mediaKind === 'image').length;
+    let runningVideos = uploadQueue.filter((item) => item.mediaKind === 'video').length;
+    const nextAdditions: PendingUploadAsset[] = [];
+    const warnings: string[] = [];
+
+    for (const file of Array.from(fileList)) {
+      const isImage = allowedImageTypes.includes(file.type);
+      const isVideo = allowedVideoTypes.includes(file.type);
+      if (!isImage && !isVideo) {
+        warnings.push(
+          isEn
+            ? `Unsupported file "${file.name}" (PNG, JPG, WEBP, MP4, WEBM only).`
+            : `ไฟล์ "${file.name}" ไม่รองรับ (เฉพาะ PNG, JPG, WEBP, MP4, WEBM)`
+        );
+        continue;
+      }
+
+      if (isImage && file.size > 10 * 1024 * 1024) {
+        warnings.push(
+          isEn
+            ? `Image "${file.name}" exceeds 10 MB.`
+            : `รูปภาพ "${file.name}" มีขนาดเกิน 10 MB`
+        );
+        continue;
+      }
+      if (isVideo && file.size > 25 * 1024 * 1024) {
+        warnings.push(
+          isEn
+            ? `Video "${file.name}" exceeds 25 MB.`
+            : `วิดีโอ "${file.name}" มีขนาดเกิน 25 MB`
+        );
+        continue;
+      }
+
+      const duplicateInQueue = [...uploadQueue, ...nextAdditions].some(
+        (q) =>
+          q.file.name === file.name &&
+          q.file.size === file.size &&
+          q.file.lastModified === file.lastModified
       );
-      return;
+      if (duplicateInQueue) continue;
+
+      if (isImage) {
+        if (runningImages >= MAX_GALLERY_IMAGES) {
+          warnings.push(
+            isEn
+              ? `Maximum ${MAX_GALLERY_IMAGES} images allowed per post.`
+              : `ลงรูปภาพได้สูงสุดไม่เกิน ${MAX_GALLERY_IMAGES} รูปต่อโพสต์`
+          );
+          continue;
+        }
+        runningImages += 1;
+      } else {
+        if (runningVideos >= MAX_GALLERY_VIDEOS) {
+          warnings.push(
+            isEn
+              ? `Maximum ${MAX_GALLERY_VIDEOS} videos allowed per post.`
+              : `ลงวิดีโอได้สูงสุดไม่เกิน ${MAX_GALLERY_VIDEOS} คลิปต่อโพสต์`
+          );
+          continue;
+        }
+        runningVideos += 1;
+      }
+
+      nextAdditions.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        mediaKind: isVideo ? 'video' : 'image',
+      });
     }
 
-    if (isImage && file.size > 10 * 1024 * 1024) {
-      setUploadError(
-        isEn ? 'Image size must not exceed 10 MB.' : 'ขนาดไฟล์รูปภาพต้องไม่เกิน 10 MB'
-      );
-      return;
+    if (nextAdditions.length > 0) {
+      setUploadQueue((prev) => [...prev, ...nextAdditions]);
     }
-    if (isVideo && file.size > 25 * 1024 * 1024) {
-      setUploadError(
-        isEn ? 'Video size must not exceed 25 MB.' : 'ขนาดไฟล์วิดีโอต้องไม่เกิน 25 MB'
-      );
-      return;
+    if (warnings.length > 0) {
+      setUploadError(warnings[0]);
     }
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
 
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setUploadFile(file);
-    setPreviewIsVideo(isVideo);
-    setPreviewUrl(URL.createObjectURL(file));
+  const handleRemoveQueuedAsset = (assetId: string) => {
+    setUploadError(null);
+    setUploadQueue((prev) => {
+      const target = prev.find((item) => item.id === assetId);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((item) => item.id !== assetId);
+    });
+  };
+
+  const handleMoveQueuedAsset = (assetId: string, direction: -1 | 1) => {
+    setUploadQueue((prev) => {
+      const idx = prev.findIndex((item) => item.id === assetId);
+      if (idx < 0) return prev;
+      const nextIdx = idx + direction;
+      if (nextIdx < 0 || nextIdx >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, moved);
+      return copy;
+    });
   };
 
   const resetUploadForm = () => {
-    setUploadFile(null);
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setPreviewUrl(null);
-    setPreviewIsVideo(false);
+    setUploadQueue((prev) => {
+      for (const item of prev) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+      return [];
+    });
+    setUploadProgressText(null);
     setUploadTitle('');
     setUploadArtist('DICE');
     setUploadCaption('');
@@ -870,11 +1007,27 @@ export function GallerySection({
       return;
     }
 
-    if (!uploadFile) {
+    if (uploadQueue.length === 0) {
       setUploadError(
         isEn
-          ? 'Please select an image or video file.'
-          : 'กรุณาเลือกไฟล์รูปภาพหรือวิดีโอที่ต้องการแบ่งปัน'
+          ? 'Please select at least 1 image or video file.'
+          : 'กรุณาเลือกไฟล์รูปภาพหรือวิดีโออย่างน้อย 1 รายการ'
+      );
+      return;
+    }
+    if (queueImageCount > MAX_GALLERY_IMAGES) {
+      setUploadError(
+        isEn
+          ? `Maximum ${MAX_GALLERY_IMAGES} images allowed per post.`
+          : `ลงรูปภาพได้ไม่เกิน ${MAX_GALLERY_IMAGES} รูปต่อโพสต์`
+      );
+      return;
+    }
+    if (queueVideoCount > MAX_GALLERY_VIDEOS) {
+      setUploadError(
+        isEn
+          ? `Maximum ${MAX_GALLERY_VIDEOS} videos allowed per post.`
+          : `ลงวิดีโอได้ไม่เกิน ${MAX_GALLERY_VIDEOS} คลิปต่อโพสต์`
       );
       return;
     }
@@ -887,37 +1040,72 @@ export function GallerySection({
 
     setIsUploading(true);
     try {
-      const uploadHeaders: Record<string, string> = {
-        'Content-Type': uploadFile.type,
-        'x-file-name': encodeURIComponent(uploadFile.name),
-      };
-      if (memberToken) {
-        uploadHeaders.Authorization = `Bearer ${memberToken}`;
-      }
+      const uploadedAssets: Array<{ url: string; mediaKind: 'image' | 'video' }> = [];
+      const updatedQueue = [...uploadQueue];
 
-      const uploadRes = await fetch('/api/gallery/upload', {
-        method: 'POST',
-        credentials: 'include',
-        headers: uploadHeaders,
-        body: uploadFile,
-      });
-
-      const uploadJson = (await uploadRes.json().catch(() => ({}))) as {
-        url?: string;
-        mediaKind?: 'image' | 'video';
-        message?: string;
-        error?: string;
-      };
-
-      if (!uploadRes.ok || !uploadJson.url) {
-        if (uploadRes.status === 401) {
-          openPortalModal('signin');
+      for (let i = 0; i < updatedQueue.length; i += 1) {
+        const entry = updatedQueue[i];
+        if (entry.uploadedUrl) {
+          uploadedAssets.push({ url: entry.uploadedUrl, mediaKind: entry.mediaKind });
+          continue;
         }
-        throw new Error(uploadJson.message || uploadJson.error || 'อัปโหลดไม่สำเร็จ');
+
+        setUploadProgressText(
+          isEn
+            ? `Verifying & uploading file ${i + 1} of ${updatedQueue.length}...`
+            : `กำลังตรวจสอบและอัปโหลดไฟล์ที่ ${i + 1} / ${updatedQueue.length}...`
+        );
+
+        const uploadHeaders: Record<string, string> = {
+          'Content-Type': entry.file.type,
+          'x-file-name': encodeURIComponent(entry.file.name),
+        };
+        if (memberToken) {
+          uploadHeaders.Authorization = `Bearer ${memberToken}`;
+        }
+
+        const uploadRes = await fetch('/api/gallery/upload', {
+          method: 'POST',
+          credentials: 'include',
+          headers: uploadHeaders,
+          body: entry.file,
+        });
+
+        const uploadJson = (await uploadRes.json().catch(() => ({}))) as {
+          url?: string;
+          mediaKind?: 'image' | 'video';
+          message?: string;
+          error?: string;
+        };
+
+        if (!uploadRes.ok || !uploadJson.url) {
+          if (uploadRes.status === 401) {
+            openPortalModal('signin');
+          }
+          throw new Error(
+            uploadJson.message ||
+              uploadJson.error ||
+              (isEn
+                ? `Failed to upload "${entry.file.name}".`
+                : `อัปโหลดไฟล์ "${entry.file.name}" ไม่สำเร็จ`)
+          );
+        }
+
+        const resolvedKind: 'image' | 'video' =
+          uploadJson.mediaKind === 'video' || entry.mediaKind === 'video' ? 'video' : 'image';
+        updatedQueue[i] = { ...entry, uploadedUrl: uploadJson.url, mediaKind: resolvedKind };
+        setUploadQueue([...updatedQueue]);
+        uploadedAssets.push({ url: uploadJson.url, mediaKind: resolvedKind });
       }
 
+      setUploadProgressText(
+        isEn ? 'Publishing to PRIZE Gallery...' : 'กำลังบันทึกลงคลังสื่อ PRIZE...'
+      );
+
+      const postImageCount = uploadedAssets.filter((a) => a.mediaKind === 'image').length;
+      const postVideoCount = uploadedAssets.filter((a) => a.mediaKind === 'video').length;
       const detectedKind: 'image' | 'video' =
-        uploadJson.mediaKind === 'video' || previewIsVideo ? 'video' : 'image';
+        postImageCount === 0 && postVideoCount > 0 ? 'video' : 'image';
       const targetAlbumId = detectedKind === 'video' ? 'alb-video' : 'alb-image';
       const targetAlbumTitle = detectedKind === 'video' ? 'Video' : 'Image';
 
@@ -940,7 +1128,8 @@ export function GallerySection({
           caption: uploadCaption.trim(),
           relatedArtist: uploadArtist,
           tags: selectedTags,
-          image: uploadJson.url,
+          image: uploadedAssets[0].url,
+          mediaItems: uploadedAssets,
           sourceCredit: uploadCredit.trim() || memberUser.displayName,
         }),
       });
@@ -976,7 +1165,13 @@ export function GallerySection({
           ? 'Your media passed safety checks and has been published to the PRIZE Community Gallery!'
           : 'สื่อของคุณผ่านการตรวจสอบความปลอดภัยและเผยแพร่ลงในคลังภาพ PRIZE เรียบร้อยแล้ว'
       );
-      window.setTimeout(() => setUploadSuccess(null), 5000);
+      if (uploadSuccessTimerRef.current !== null) {
+        window.clearTimeout(uploadSuccessTimerRef.current);
+      }
+      uploadSuccessTimerRef.current = window.setTimeout(() => {
+        uploadSuccessTimerRef.current = null;
+        setUploadSuccess(null);
+      }, 5000);
     } catch (err) {
       setUploadError(
         err instanceof Error
@@ -987,6 +1182,7 @@ export function GallerySection({
       );
     } finally {
       setIsUploading(false);
+      setUploadProgressText(null);
     }
   };
 
@@ -1048,16 +1244,23 @@ export function GallerySection({
     if (initialUploadMode && onNavigate) {
       onNavigate('/gallery');
     }
-    window.setTimeout(() => searchInputRef.current?.focus(), 80);
+    if (focusSearchTimerRef.current !== null) {
+      window.clearTimeout(focusSearchTimerRef.current);
+    }
+    focusSearchTimerRef.current = window.setTimeout(() => {
+      focusSearchTimerRef.current = null;
+      searchInputRef.current?.focus();
+    }, 80);
   };
 
-  const handleSaveMediaToDevice = async (photo: GalleryItem) => {
-    if (!photo.image || isDownloading) return;
+  const handleSaveMediaToDevice = async (photo: GalleryItem, overrideUrl?: string, overrideKind?: 'image' | 'video') => {
+    const targetUrl = overrideUrl || photo.image;
+    if (!targetUrl || isDownloading) return;
     setIsDownloading(true);
     recordInterestForItem(photo, 4);
-    const kind = resolveGalleryMediaKind(photo);
+    const kind = overrideKind || resolveGalleryMediaKind(photo);
     const fallbackExt = kind === 'video' ? 'mp4' : 'jpg';
-    const rawExtMatch = photo.image.split('?')[0].match(/\.([a-z0-9]{2,5})$/i);
+    const rawExtMatch = targetUrl.split('?')[0].match(/\.([a-z0-9]{2,5})$/i);
     const ext = rawExtMatch ? rawExtMatch[1].toLowerCase() : fallbackExt;
     const safeTitle = (photo.title || 'dice-gallery')
       .replace(/[^\w\u0E00-\u0E7F-]+/g, '_')
@@ -1065,7 +1268,7 @@ export function GallerySection({
       .slice(0, 48);
     const filename = `${safeTitle || 'prize-for-dice'}.${ext}`;
 
-    const resolvedImageUrl = resolveAppAssetUrl(photo.image);
+    const resolvedImageUrl = resolveAppAssetUrl(targetUrl);
     try {
       const response = await fetch(resolvedImageUrl);
       if (!response.ok) throw new Error('Fetch failed');
@@ -1125,7 +1328,7 @@ export function GallerySection({
                   key={tag}
                   type="button"
                   onClick={() => toggleTag(tag)}
-                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#6D4AFF]/90 text-white shadow-xs'
                       : 'bg-[#F4F0FF]/80 dark:bg-[#231C3E]/75 text-[#4930A8] dark:text-[#D5C9FF] border border-[#DFD6FF]/80 dark:border-[#392E63] hover:bg-[#EAE3FF] dark:hover:bg-[#2E2552]'
@@ -1192,12 +1395,205 @@ export function GallerySection({
         </p>
         <p className="opacity-90">
           {isEn
-            ? 'Files are automatically sorted into Image or Video and screened against spam, duplicates, and inappropriate content before publishing.'
-            : 'ระบบคัดแยก Image / Video อัตโนมัติ พร้อมตรวจสอบสแปม ไฟล์ซ้ำ และความเหมาะสมของสื่อก่อนเผยแพร่จริง'}
+            ? `Upload up to ${MAX_GALLERY_IMAGES} images and ${MAX_GALLERY_VIDEOS} videos per post. Files are automatically screened against spam, duplicates, and inappropriate content.`
+            : `ลงรูปภาพได้สูงสุด ${MAX_GALLERY_IMAGES} รูป และวิดีโอได้สูงสุด ${MAX_GALLERY_VIDEOS} คลิปต่อโพสต์ พร้อมคัดกรองสแปม ไฟล์ซ้ำ และความเหมาะสมอัตโนมัติ`}
         </p>
       </div>
     </div>
   );
+
+  // Reusable multi-file selector & thumbnail grid (used by both /gallery/upload & upload modal)
+  const renderMultiMediaPicker = (compact = false) => {
+    const canAddMore = queueImageCount < MAX_GALLERY_IMAGES || queueVideoCount < MAX_GALLERY_VIDEOS;
+    return (
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="font-semibold text-[#22212A] dark:text-[#F4F3F8]">
+            {isEn
+              ? `Select Images (up to ${MAX_GALLERY_IMAGES}, ≤10MB) / Videos (up to ${MAX_GALLERY_VIDEOS}, ≤25MB) *`
+              : `เลือกไฟล์รูปภาพ (ไม่เกิน ${MAX_GALLERY_IMAGES} รูป, ≤10MB) / วิดีโอ (ไม่เกิน ${MAX_GALLERY_VIDEOS} คลิป, ≤25MB) *`}
+          </label>
+          <div className="flex items-center gap-2 text-[11px] font-semibold tabular-nums">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${
+                queueImageCount >= MAX_GALLERY_IMAGES
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
+                  : 'bg-[#F4F0FF] dark:bg-[#211A38] border-[#DFD6FF] dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF]'
+              }`}
+            >
+              <ImageIcon className="w-3 h-3" />
+              <span>
+                {queueImageCount}/{MAX_GALLERY_IMAGES}
+              </span>
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${
+                queueVideoCount >= MAX_GALLERY_VIDEOS
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
+                  : 'bg-[#F4F0FF] dark:bg-[#211A38] border-[#DFD6FF] dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF]'
+              }`}
+            >
+              <Film className="w-3 h-3" />
+              <span>
+                {queueVideoCount}/{MAX_GALLERY_VIDEOS}
+              </span>
+            </span>
+          </div>
+        </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+          onChange={(e) => handleSelectFiles(e.target.files)}
+          className="hidden"
+        />
+
+        {uploadQueue.length === 0 ? (
+          <button
+            type="button"
+            disabled={isUploading}
+            onClick={() => fileInputRef.current?.click()}
+            className={`w-full ${compact ? 'py-7' : 'py-10'} px-4 rounded-2xl border-2 border-dashed border-[#D6D1E6] dark:border-[#302B45] hover:border-[#6D4AFF] bg-[#F8F5FF]/60 dark:bg-[#1A162B]/60 flex flex-col items-center justify-center gap-2 text-[#777584] dark:text-[#A19DB2] transition-colors cursor-pointer`}
+          >
+            <Upload className={`${compact ? 'w-6 h-6' : 'w-7 h-7'} text-[#6D4AFF]`} />
+            <span className="font-semibold text-sm text-[#22212A] dark:text-[#F4F3F8]">
+              {isEn
+                ? 'Click to select multiple images or videos'
+                : 'กดเพื่อเลือกรูปภาพหรือวิดีโอ (เลือกพร้อมกันได้หลายไฟล์)'}
+            </span>
+            <span className="text-[11px] opacity-80">
+              {isEn
+                ? `PNG / JPG / WEBP (max ${MAX_GALLERY_IMAGES}) · MP4 / WEBM (max ${MAX_GALLERY_VIDEOS})`
+                : `PNG / JPG / WEBP สูงสุด ${MAX_GALLERY_IMAGES} รูป · MP4 / WEBM สูงสุด ${MAX_GALLERY_VIDEOS} คลิป`}
+            </span>
+          </button>
+        ) : (
+          <div className="space-y-2.5">
+            <div
+              className={`grid gap-2.5 ${
+                compact
+                  ? 'grid-cols-2 sm:grid-cols-3'
+                  : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4'
+              }`}
+            >
+              {uploadQueue.map((item, idx) => (
+                <div
+                  key={item.id}
+                  className="group relative aspect-square rounded-xl overflow-hidden border border-[#DFD6FF] dark:border-[#342B59] bg-[#0D0C12]"
+                >
+                  {item.mediaKind === 'video' ? (
+                    <video
+                      src={item.previewUrl}
+                      muted
+                      playsInline
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <img
+                      src={item.previewUrl}
+                      alt={item.file.name}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/35" />
+
+                  <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-semibold">
+                    {item.mediaKind === 'video' ? (
+                      <Film className="w-2.5 h-2.5 text-sky-300" />
+                    ) : (
+                      <ImageIcon className="w-2.5 h-2.5 text-amber-300" />
+                    )}
+                    <span>{idx === 0 ? (isEn ? 'Cover' : 'หน้าปก') : `#${idx + 1}`}</span>
+                  </span>
+
+                  {!isUploading && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveQueuedAsset(item.id)}
+                      aria-label={isEn ? 'Remove file' : 'ลบไฟล์'}
+                      className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 hover:bg-rose-600 text-white inline-flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  <div className="absolute inset-x-1.5 bottom-1.5 flex items-center justify-between gap-1">
+                    {!isUploading && uploadQueue.length > 1 ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveQueuedAsset(item.id, -1)}
+                          aria-label={isEn ? 'Move left' : 'เลื่อนซ้าย'}
+                          className="w-5 h-5 rounded bg-black/75 hover:bg-[#6D4AFF] disabled:opacity-35 text-white inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <ChevronLeft className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === uploadQueue.length - 1}
+                          onClick={() => handleMoveQueuedAsset(item.id, 1)}
+                          aria-label={isEn ? 'Move right' : 'เลื่อนขวา'}
+                          className="w-5 h-5 rounded bg-black/75 hover:bg-[#6D4AFF] disabled:opacity-35 text-white inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <ChevronRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ) : (
+                      <span />
+                    )}
+                    {item.uploadedUrl && (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-600/90 text-white text-[9px] font-bold">
+                        <Check className="w-2.5 h-2.5" />
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+
+              {canAddMore && !isUploading && (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="aspect-square rounded-xl border-2 border-dashed border-[#D6D1E6] dark:border-[#342B59] hover:border-[#6D4AFF] bg-[#F8F5FF]/70 dark:bg-[#1A162B]/70 flex flex-col items-center justify-center gap-1 text-[#4930A8] dark:text-[#D5C9FF] transition-colors cursor-pointer p-2 text-center"
+                >
+                  <Plus className="w-5 h-5 text-[#6D4AFF]" />
+                  <span className="text-[11px] font-semibold leading-tight">
+                    {isEn ? 'Add More' : 'เพิ่มไฟล์'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {!isUploading && (
+              <div className="flex items-center justify-between text-[11px] text-[#777584] dark:text-[#A19DB2]">
+                <span>
+                  {isEn
+                    ? `Selected ${uploadQueue.length} item(s) · First item is the cover`
+                    : `เลือกแล้ว ${uploadQueue.length} รายการ · รายการแรกจะเป็นภาพหน้าปก`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUploadQueue((prev) => {
+                      for (const it of prev) URL.revokeObjectURL(it.previewUrl);
+                      return [];
+                    });
+                    setUploadError(null);
+                  }}
+                  className="font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                >
+                  {isEn ? 'Clear All' : 'ล้างทั้งหมด'}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   // Standalone Upload Page Content (reused cleanly inside standalone sidebar shell)
   const renderUploadScreenContent = () => (
@@ -1263,7 +1659,7 @@ export function GallerySection({
               <button
                 type="button"
                 onClick={() => goToLoginWithReturn('/login', '/gallery/upload')}
-                className="inline-flex items-center justify-center gap-2 py-3 px-5 rounded-full bg-[#6D4AFF]/88 hover:bg-[#5B35F0] text-white font-semibold shadow-[0_12px_26px_-10px_rgba(109,74,255,0.65)] backdrop-blur-md transition-all cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 py-3 px-5 rounded-full bg-[#6D4AFF] hover:bg-[#5B35F0] text-white font-semibold shadow-[0_12px_26px_-10px_rgba(109,74,255,0.65)] transition-colors cursor-pointer"
               >
                 <LogIn className="w-4 h-4" />
                 <span>{isEn ? 'Sign In (Email / Google / X)' : 'เข้าสู่ระบบ (Email / Google / X)'}</span>
@@ -1272,7 +1668,7 @@ export function GallerySection({
               <button
                 type="button"
                 onClick={() => goToLoginWithReturn('/signup', '/gallery/upload')}
-                className="inline-flex items-center justify-center gap-2 py-3 px-5 rounded-full border border-[#DFD6FF]/80 dark:border-[#392E63] bg-[#EFEAFF]/78 dark:bg-[#261E42]/78 hover:bg-[#E4DBFF] dark:hover:bg-[#312755] text-[#4930A8] dark:text-[#EFEAFF] font-semibold backdrop-blur-md transition-all cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 py-3 px-5 rounded-full border border-[#DFD6FF]/80 dark:border-[#392E63] bg-[#EFEAFF]/78 dark:bg-[#261E42]/78 hover:bg-[#E4DBFF] dark:hover:bg-[#312755] text-[#4930A8] dark:text-[#EFEAFF] font-semibold transition-colors cursor-pointer"
               >
                 <UserPlus className="w-4 h-4 text-[#6D4AFF] dark:text-[#C5B6FF]" />
                 <span>{isEn ? 'Create PRIZE Account' : 'สมัครสมาชิกพี่ไพรซ์ใหม่'}</span>
@@ -1310,58 +1706,7 @@ export function GallerySection({
 
             {renderModerationNotice()}
 
-            <div>
-              <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
-                {isEn
-                  ? 'Select Image (PNG/JPG/WEBP ≤ 10MB) or Video (MP4/WEBM ≤ 25MB) *'
-                  : 'เลือกไฟล์รูปภาพ (PNG/JPG/WEBP ≤ 10MB) หรือ วิดีโอ (MP4/WEBM ≤ 25MB) *'}
-              </label>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
-                onChange={(e) => handleSelectFile(e.target.files?.[0] ?? null)}
-                className="hidden"
-              />
-              {previewUrl ? (
-                <div className="relative rounded-2xl overflow-hidden border border-[#E6E3EF] dark:border-[#282438] bg-[#0D0C12] aspect-video">
-                  {previewIsVideo ? (
-                    <video
-                      src={previewUrl}
-                      controls
-                      playsInline
-                      className="w-full h-full object-contain"
-                    />
-                  ) : (
-                    <img
-                      src={previewUrl}
-                      alt="Preview"
-                      className="w-full h-full object-contain"
-                    />
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="absolute top-3 right-3 px-3.5 py-1.5 rounded-xl bg-black/75 text-white text-xs font-semibold hover:bg-black cursor-pointer"
-                  >
-                    {isEn ? 'Change File' : 'เปลี่ยนไฟล์'}
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-full py-10 px-4 rounded-2xl border-2 border-dashed border-[#D6D1E6] dark:border-[#302B45] hover:border-[#6D4AFF] bg-[#F8F5FF]/60 dark:bg-[#1A162B]/60 flex flex-col items-center justify-center gap-2.5 text-[#777584] dark:text-[#A19DB2] transition-colors cursor-pointer"
-                >
-                  <Upload className="w-7 h-7 text-[#6D4AFF]" />
-                  <span className="font-semibold text-sm text-[#22212A] dark:text-[#F4F3F8]">
-                    {isEn
-                      ? 'Click to select an image or video from your device'
-                      : 'กดเพื่อเลือกรูปภาพหรือวิดีโอจากเครื่องของคุณ'}
-                  </span>
-                </button>
-              )}
-            </div>
+            {renderMultiMediaPicker(false)}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -1437,9 +1782,10 @@ export function GallerySection({
               <div className="rounded-xl border border-[#6D4AFF]/40 bg-[#F4F1FF] dark:bg-[#221B3D] px-4 py-3 flex items-center gap-2.5 text-[#4930A8] dark:text-[#D5C9FF] font-semibold">
                 <Loader2 className="w-4 h-4 animate-spin shrink-0 text-[#6D4AFF]" />
                 <span>
-                  {isEn
-                    ? 'This may take a moment — our system is verifying your media...'
-                    : 'อาจใช้เวลาสักครู่ ระบบกำลังตรวจสอบสื่อของคุณ...'}
+                  {uploadProgressText ||
+                    (isEn
+                      ? 'This may take a moment — our system is verifying your media...'
+                      : 'อาจใช้เวลาสักครู่ ระบบกำลังตรวจสอบสื่อของคุณ...')}
                 </span>
               </div>
             )}
@@ -1461,18 +1807,26 @@ export function GallerySection({
               </button>
               <button
                 type="submit"
-                disabled={isUploading}
+                disabled={isUploading || uploadQueue.length === 0}
                 className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] disabled:opacity-60 text-white font-semibold shadow-[0_12px_26px_-10px_rgba(109,74,255,0.6)] cursor-pointer"
               >
                 {isUploading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>{isEn ? 'Verifying media...' : 'อาจใช้เวลาสักครู่ ระบบกำลังตรวจสอบสื่อ...'}</span>
+                    <span>{uploadProgressText || (isEn ? 'Verifying media...' : 'กำลังตรวจสอบสื่อ...')}</span>
                   </>
                 ) : (
                   <>
                     <Upload className="w-4 h-4" />
-                    <span>{isEn ? 'Publish Media' : 'เผยแพร่ลงคลังสื่อ'}</span>
+                    <span>
+                      {isEn
+                        ? uploadQueue.length > 1
+                          ? `Publish ${uploadQueue.length} Items`
+                          : 'Publish Media'
+                        : uploadQueue.length > 1
+                          ? `เผยแพร่ ${uploadQueue.length} รายการ`
+                          : 'เผยแพร่ลงคลังสื่อ'}
+                    </span>
                   </>
                 )}
               </button>
@@ -1537,30 +1891,24 @@ export function GallerySection({
 
     return (
       <div className="columns-1 sm:columns-2 md:columns-3 xl:columns-4 2xl:columns-5 gap-4 space-y-4">
-        {filteredItems.map((photo, idx) => {
-          const kind = resolveGalleryMediaKind(photo);
+        {filteredItems.map((photo) => {
+          const assets = resolveGalleryMediaAssets(photo);
+          const kind = assets[0]?.mediaKind ?? resolveGalleryMediaKind(photo);
+          const coverSrc = assets[0]?.url || photo.image;
           const uploaderName = getUploaderDisplayName(photo);
           const displayTags =
             photo.tags && photo.tags.length > 0 ? photo.tags.slice(0, 2) : ['#DICE_SONRAY'];
 
           return (
-            <motion.figure
+            <figure
               key={`${photo.id}-${shuffleSeed}`}
-              initial={{ opacity: 0, y: 14, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{
-                duration: 0.28,
-                delay: Math.min(idx, 12) * 0.025,
-                ease: [0.22, 1, 0.36, 1],
-              }}
-              whileHover={{ y: -4 }}
               onClick={() => onSelectPhoto(photo)}
-              className="break-inside-avoid group rounded-3xl overflow-hidden bg-white/92 dark:bg-[#15131E]/92 border border-white/80 dark:border-[#342D52]/80 hover:border-[#6D4AFF]/70 shadow-[0_14px_34px_-18px_rgba(34,33,42,0.14)] hover:shadow-[0_20px_44px_-16px_rgba(109,74,255,0.28)] transition-all cursor-pointer flex flex-col"
+              className="break-inside-avoid group rounded-3xl overflow-hidden bg-white/92 dark:bg-[#15131E]/92 border border-white/80 dark:border-[#342D52]/80 hover:border-[#6D4AFF]/70 shadow-[0_14px_34px_-18px_rgba(34,33,42,0.14)] hover:shadow-[0_20px_44px_-16px_rgba(109,74,255,0.28)] hover:-translate-y-1 transition-[transform,border-color,box-shadow] duration-200 cursor-pointer flex flex-col"
             >
               <div className="relative w-full overflow-hidden bg-[#161224]">
-                {photo.image && (
+                {coverSrc && (
                   <SmartMedia
-                    src={photo.image}
+                    src={coverSrc}
                     alt={photo.title}
                     className={`w-full object-cover object-center group-hover:scale-[1.04] transition-transform duration-300 ${
                       photo.aspectClass === 'tall'
@@ -1576,7 +1924,7 @@ export function GallerySection({
                   aria-hidden="true"
                 />
 
-                {/* Top Left Kind Badge */}
+                {/* Top Left Kind + Multi-Media Count Badge */}
                 <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/72 text-white text-[10px] font-semibold">
                     {kind === 'video' ? (
@@ -1586,6 +1934,12 @@ export function GallerySection({
                     )}
                     <span>{kind === 'video' ? 'Video' : 'Image'}</span>
                   </span>
+                  {assets.length > 1 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#6D4AFF]/90 text-white text-[10px] font-bold tabular-nums shadow-xs">
+                      <Layers className="w-2.5 h-2.5" />
+                      <span>{assets.length}</span>
+                    </span>
+                  )}
                 </div>
 
                 {/* Hover Maximize */}
@@ -1637,7 +1991,7 @@ export function GallerySection({
                   ))}
                 </div>
               </figcaption>
-            </motion.figure>
+            </figure>
           );
         })}
       </div>
@@ -1708,7 +2062,7 @@ export function GallerySection({
                         setIsUploadOpen(false);
                         goToLoginWithReturn('/login', '/gallery/upload');
                       }}
-                      className="inline-flex items-center justify-center gap-2 py-3 px-4 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white font-semibold transition-all cursor-pointer"
+                      className="inline-flex items-center justify-center gap-2 py-3 px-4 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white font-semibold transition-colors cursor-pointer"
                     >
                       <LogIn className="w-4 h-4" />
                       <span>{isEn ? 'Sign In (Email / Google / X)' : 'เข้าสู่ระบบ (Email / Google / X)'}</span>
@@ -1720,7 +2074,7 @@ export function GallerySection({
                         setIsUploadOpen(false);
                         goToLoginWithReturn('/signup', '/gallery/upload');
                       }}
-                      className="inline-flex items-center justify-center gap-2 py-3 px-4 rounded-full border border-[#DFD6FF]/80 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#261E42]/80 hover:bg-[#E4DBFF] text-[#4930A8] dark:text-[#EFEAFF] font-semibold transition-all cursor-pointer"
+                      className="inline-flex items-center justify-center gap-2 py-3 px-4 rounded-full border border-[#DFD6FF]/80 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#261E42]/80 hover:bg-[#E4DBFF] text-[#4930A8] dark:text-[#EFEAFF] font-semibold transition-colors cursor-pointer"
                     >
                       <UserPlus className="w-4 h-4 text-[#6D4AFF] dark:text-[#C5B6FF]" />
                       <span>{isEn ? 'Create PRIZE Account' : 'สมัครสมาชิกพี่ไพรซ์ใหม่'}</span>
@@ -1741,49 +2095,7 @@ export function GallerySection({
                 <form onSubmit={handleFanUploadSubmit} className="p-6 space-y-4 overflow-y-auto text-xs">
                   {renderModerationNotice()}
 
-                  <div>
-                    <label className="block font-semibold text-[#22212A] dark:text-[#F4F3F8] mb-1.5">
-                      {isEn
-                        ? 'Select Image (PNG/JPG/WEBP ≤ 10MB) or Video (MP4/WEBM ≤ 25MB) *'
-                        : 'เลือกไฟล์รูปภาพ (PNG/JPG/WEBP ≤ 10MB) หรือ วิดีโอ (MP4/WEBM ≤ 25MB) *'}
-                    </label>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
-                      onChange={(e) => handleSelectFile(e.target.files?.[0] ?? null)}
-                      className="hidden"
-                    />
-                    {previewUrl ? (
-                      <div className="relative rounded-xl overflow-hidden border border-[#E6E3EF] dark:border-[#282438] bg-[#0D0C12] aspect-video">
-                        {previewIsVideo ? (
-                          <video src={previewUrl} controls playsInline className="w-full h-full object-contain" />
-                        ) : (
-                          <img src={previewUrl} alt="Preview" className="w-full h-full object-contain" />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="absolute top-2.5 right-2.5 px-3 py-1.5 rounded-lg bg-black/75 text-white text-[11px] font-semibold hover:bg-black cursor-pointer"
-                        >
-                          {isEn ? 'Change File' : 'เปลี่ยนไฟล์'}
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="w-full py-7 px-4 rounded-xl border-2 border-dashed border-[#D6D1E6] dark:border-[#302B45] hover:border-[#6D4AFF] bg-[#F8F5FF]/60 dark:bg-[#1A162B]/60 flex flex-col items-center justify-center gap-2 text-[#777584] dark:text-[#A19DB2] transition-colors cursor-pointer"
-                      >
-                        <Upload className="w-6 h-6 text-[#6D4AFF]" />
-                        <span className="font-semibold text-[#22212A] dark:text-[#F4F3F8]">
-                          {isEn
-                            ? 'Click to select an image or video from your device'
-                            : 'กดเพื่อเลือกรูปภาพหรือวิดีโอจากเครื่องของคุณ'}
-                        </span>
-                      </button>
-                    )}
-                  </div>
+                  {renderMultiMediaPicker(true)}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -1820,6 +2132,16 @@ export function GallerySection({
 
                   {renderHashtagSelector()}
 
+                  {isUploading && (
+                    <div className="rounded-xl border border-[#6D4AFF]/40 bg-[#F4F1FF] dark:bg-[#221B3D] px-3 py-2.5 flex items-center gap-2 text-[#4930A8] dark:text-[#D5C9FF] font-semibold">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[#6D4AFF]" />
+                      <span>
+                        {uploadProgressText ||
+                          (isEn ? 'Verifying media...' : 'กำลังตรวจสอบและอัปโหลดสื่อ...')}
+                      </span>
+                    </div>
+                  )}
+
                   {uploadError && (
                     <p className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3 py-2 text-rose-600 dark:text-rose-300 font-medium">
                       {uploadError}
@@ -1837,18 +2159,26 @@ export function GallerySection({
                     </button>
                     <button
                       type="submit"
-                      disabled={isUploading}
+                      disabled={isUploading || uploadQueue.length === 0}
                       className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#6D4AFF] hover:bg-[#4930A8] disabled:opacity-60 text-white font-semibold cursor-pointer"
                     >
                       {isUploading ? (
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          <span>{isEn ? 'Verifying...' : 'อาจใช้เวลาสักครู่ ระบบกำลังตรวจสอบสื่อ...'}</span>
+                          <span>{uploadProgressText || (isEn ? 'Verifying...' : 'กำลังตรวจสอบสื่อ...')}</span>
                         </>
                       ) : (
                         <>
                           <Upload className="w-3.5 h-3.5" />
-                          <span>{isEn ? 'Publish Media' : 'เผยแพร่ลงคลังสื่อ'}</span>
+                          <span>
+                            {isEn
+                              ? uploadQueue.length > 1
+                                ? `Publish ${uploadQueue.length} Items`
+                                : 'Publish Media'
+                              : uploadQueue.length > 1
+                                ? `เผยแพร่ ${uploadQueue.length} รายการ`
+                                : 'เผยแพร่ลงคลังสื่อ'}
+                          </span>
                         </>
                       )}
                     </button>
@@ -1861,16 +2191,17 @@ export function GallerySection({
       )}
 
       {/* Scrollable Lightbox Viewer with Save/Download, Clickable Uploader Profile & Interest-Based Recommended Feed */}
-      <AnimatePresence>
-        {selectedPhoto && (
-          <ModalPortal isLocked={Boolean(selectedPhoto)}>
+      <ModalPortal isLocked={Boolean(selectedPhoto)}>
+        <AnimatePresence>
+          {selectedPhoto && (
             <motion.div
+              key="gallery-lightbox-modal"
               ref={lightboxScrollRef}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="fixed inset-0 z-[120] bg-[#0D0C12]/95 backdrop-blur-md overflow-y-auto"
+              className="fixed inset-0 z-[120] bg-[#0D0C12]/95 overflow-y-auto"
               onClick={() => onSelectPhoto(null)}
               role="dialog"
               aria-modal="true"
@@ -1884,8 +2215,18 @@ export function GallerySection({
                 <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 text-white">
                   <div className="text-xs text-white/75 flex items-center gap-2 min-w-0">
                     <span className="text-[#B9A7FF] font-semibold shrink-0">
-                      {resolveGalleryMediaKind(selectedPhoto) === 'video' ? 'Video' : 'Image'}
+                      {(activeSlideAsset?.mediaKind ?? resolveGalleryMediaKind(selectedPhoto)) === 'video'
+                        ? 'Video'
+                        : 'Image'}
                     </span>
+                    {activeMediaAssets.length > 1 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="px-2 py-0.5 rounded-full bg-white/15 text-white text-[11px] font-semibold tabular-nums shrink-0">
+                          {safeSlideIndex + 1} / {activeMediaAssets.length}
+                        </span>
+                      </>
+                    )}
                     <span aria-hidden="true">·</span>
                     <span className="tabular-nums shrink-0">{selectedPhoto.date}</span>
                     {selectedPhoto.exifMeta && (
@@ -1902,12 +2243,18 @@ export function GallerySection({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {selectedPhoto.image && (
+                    {(activeSlideAsset?.url || selectedPhoto.image) && (
                       <button
                         type="button"
                         disabled={isDownloading}
-                        onClick={() => void handleSaveMediaToDevice(selectedPhoto)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#6D4AFF]/88 hover:bg-[#5734E6] disabled:opacity-60 text-white text-xs font-semibold shadow-sm backdrop-blur-md transition-colors cursor-pointer"
+                        onClick={() =>
+                          void handleSaveMediaToDevice(
+                            selectedPhoto,
+                            activeSlideAsset?.url,
+                            activeSlideAsset?.mediaKind
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#6D4AFF] hover:bg-[#5734E6] disabled:opacity-60 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
                       >
                         {isDownloading ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -1949,18 +2296,19 @@ export function GallerySection({
                             (currentIndex - 1 + filteredItems.length) % filteredItems.length;
                           onSelectPhoto(filteredItems[prevIdx]);
                         }}
-                        aria-label={isEn ? 'Previous item' : 'รายการก่อนหน้า'}
+                        aria-label={isEn ? 'Previous post' : 'โพสต์ก่อนหน้า'}
                         className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                       >
                         <ChevronLeft className="w-5 h-5" />
                       </button>
                     )}
 
-                    <div className="max-h-[78vh] overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
-                      {selectedPhoto.image &&
-                        (resolveGalleryMediaKind(selectedPhoto) === 'video' ? (
+                    <div className="relative max-h-[78vh] overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
+                      {activeSlideAsset &&
+                        (activeSlideAsset.mediaKind === 'video' ? (
                           <video
-                            src={resolveAppAssetUrl(selectedPhoto.image)}
+                            key={activeSlideAsset.url}
+                            src={resolveAppAssetUrl(activeSlideAsset.url)}
                             controls
                             autoPlay
                             playsInline
@@ -1968,11 +2316,40 @@ export function GallerySection({
                           />
                         ) : (
                           <SmartMedia
-                            src={selectedPhoto.image}
-                            alt={selectedPhoto.title}
+                            key={activeSlideAsset.url}
+                            src={activeSlideAsset.url}
+                            alt={`${selectedPhoto.title} (${safeSlideIndex + 1})`}
                             className="max-h-[78vh] w-auto object-contain mx-auto"
                           />
                         ))}
+
+                      {activeMediaAssets.length > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveSlideIndex(
+                                (safeSlideIndex - 1 + activeMediaAssets.length) %
+                                  activeMediaAssets.length
+                              )
+                            }
+                            aria-label={isEn ? 'Previous slide' : 'สื่อก่อนหน้าในโพสต์'}
+                            className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/65 hover:bg-[#6D4AFF] text-white inline-flex items-center justify-center border border-white/20 transition-colors cursor-pointer"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveSlideIndex((safeSlideIndex + 1) % activeMediaAssets.length)
+                            }
+                            aria-label={isEn ? 'Next slide' : 'สื่อถัดไปในโพสต์'}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/65 hover:bg-[#6D4AFF] text-white inline-flex items-center justify-center border border-white/20 transition-colors cursor-pointer"
+                          >
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+                        </>
+                      )}
                     </div>
 
                     {filteredItems.length > 1 && currentIndex >= 0 && (
@@ -1982,13 +2359,54 @@ export function GallerySection({
                           const nextIdx = (currentIndex + 1) % filteredItems.length;
                           onSelectPhoto(filteredItems[nextIdx]);
                         }}
-                        aria-label={isEn ? 'Next item' : 'รายการถัดไป'}
+                        aria-label={isEn ? 'Next post' : 'โพสต์ถัดไป'}
                         className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                       >
                         <ChevronRight className="w-5 h-5" />
                       </button>
                     )}
                   </div>
+
+                  {/* Multi-Media Carousel Thumbnail Strip */}
+                  {activeMediaAssets.length > 1 && (
+                    <div className="max-w-4xl mx-auto flex items-center justify-center gap-2 flex-wrap px-2">
+                      {activeMediaAssets.map((asset, sIdx) => {
+                        const isActiveSlide = sIdx === safeSlideIndex;
+                        return (
+                          <button
+                            key={`${asset.url}-${sIdx}`}
+                            type="button"
+                            onClick={() => setActiveSlideIndex(sIdx)}
+                            className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden border-2 transition-[transform,opacity,border-color] cursor-pointer shrink-0 bg-black ${
+                              isActiveSlide
+                                ? 'border-[#8D72FF] scale-105 shadow-[0_0_0_2px_rgba(109,74,255,0.45)]'
+                                : 'border-white/15 opacity-60 hover:opacity-100'
+                            }`}
+                          >
+                            {asset.mediaKind === 'video' ? (
+                              <video
+                                src={resolveAppAssetUrl(asset.url)}
+                                muted
+                                playsInline
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <img
+                                src={resolveAppAssetUrl(asset.url)}
+                                alt={`${selectedPhoto.title} #${sIdx + 1}`}
+                                className="w-full h-full object-cover"
+                              />
+                            )}
+                            {asset.mediaKind === 'video' && (
+                              <span className="absolute bottom-1 right-1 w-4 h-4 rounded bg-black/75 text-sky-300 inline-flex items-center justify-center">
+                                <Film className="w-2.5 h-2.5" />
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   {/* Minimal Subtle Action Strip Below Enlarged Media */}
                   <div className="max-w-3xl w-full mx-auto flex flex-wrap items-center justify-center gap-2 text-xs text-white/80">
@@ -2039,21 +2457,14 @@ export function GallerySection({
                     </div>
 
                     <div className="columns-2 sm:columns-3 md:columns-4 lg:columns-5 gap-3.5 space-y-3.5">
-                      {recommendedItems.map((rec, rIdx) => {
+                      {recommendedItems.map((rec) => {
                         const recKind = resolveGalleryMediaKind(rec);
                         const recUploader = getUploaderDisplayName(rec);
                         return (
-                          <motion.div
+                          <div
                             key={rec.id}
-                            initial={{ opacity: 0, y: 12 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{
-                              duration: 0.25,
-                              delay: Math.min(rIdx, 10) * 0.025,
-                            }}
-                            whileHover={{ y: -3 }}
                             onClick={() => onSelectPhoto(rec)}
-                            className="break-inside-avoid group rounded-2xl overflow-hidden bg-[#181523] border border-white/10 hover:border-[#6D4AFF]/80 cursor-pointer transition-colors"
+                            className="break-inside-avoid group rounded-2xl overflow-hidden bg-[#181523] border border-white/10 hover:border-[#6D4AFF]/80 hover:-translate-y-0.5 cursor-pointer transition-[transform,border-color] duration-200"
                           >
                             <div className="relative overflow-hidden bg-black">
                               {rec.image && (
@@ -2091,7 +2502,7 @@ export function GallerySection({
                                 {recUploader}
                               </p>
                             </div>
-                          </motion.div>
+                          </div>
                         );
                       })}
                     </div>
@@ -2099,9 +2510,9 @@ export function GallerySection({
                 )}
               </div>
             </motion.div>
-          </ModalPortal>
-        )}
-      </AnimatePresence>
+          )}
+        </AnimatePresence>
+      </ModalPortal>
     </>
   );
 
@@ -2146,7 +2557,7 @@ export function GallerySection({
             <button
               type="button"
               onClick={handleGoHomeInGallery}
-              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full font-semibold transition-all cursor-pointer ${
+              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full font-semibold transition-colors cursor-pointer ${
                 !initialUploadMode && !activeUploaderKey && !showMyArchiveGuest && galleryViewMode === 'home'
                   ? 'bg-[#EFEAFF]/90 dark:bg-[#2A214B]/90 text-[#4930A8] dark:text-[#EFEAFF] border border-[#DFD6FF]/85 dark:border-[#3D316B] shadow-xs'
                   : 'text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65'
@@ -2159,7 +2570,7 @@ export function GallerySection({
             <button
               type="button"
               onClick={handleOpenGallerySearch}
-              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full font-semibold transition-all cursor-pointer ${
+              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full font-semibold transition-colors cursor-pointer ${
                 !initialUploadMode && !activeUploaderKey && !showMyArchiveGuest && galleryViewMode === 'search'
                   ? 'bg-[#EFEAFF]/90 dark:bg-[#2A214B]/90 text-[#4930A8] dark:text-[#EFEAFF] border border-[#DFD6FF]/85 dark:border-[#3D316B] shadow-xs'
                   : 'text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65'
@@ -2184,7 +2595,7 @@ export function GallerySection({
                   }
                 }
               }}
-              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full font-semibold transition-all cursor-pointer ${
+              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full font-semibold transition-colors cursor-pointer ${
                 showMyArchiveGuest || (memberUser && activeUploaderKey === `member:${memberUser.id}`)
                   ? 'bg-[#EFEAFF]/90 dark:bg-[#2A214B]/90 text-[#4930A8] dark:text-[#EFEAFF] border border-[#DFD6FF]/85 dark:border-[#3D316B] shadow-xs'
                   : 'text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65'
@@ -2199,7 +2610,7 @@ export function GallerySection({
           <button
             type="button"
             onClick={openUploadExperience}
-            className="w-full py-2.5 px-4 rounded-full bg-[#6D4AFF]/88 hover:bg-[#5A34EC] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-[0_12px_26px_-10px_rgba(109,74,255,0.65)] backdrop-blur-md transition-all cursor-pointer"
+            className="w-full py-2.5 px-4 rounded-full bg-[#6D4AFF] hover:bg-[#5A34EC] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-[0_12px_26px_-10px_rgba(109,74,255,0.65)] transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>{isEn ? 'Upload Media' : 'เพิ่มรูปภาพ / วิดีโอ'}</span>
@@ -2324,6 +2735,7 @@ export function GallerySection({
         <AnimatePresence>
           {mobileSidebarOpen && (
             <motion.div
+              key="gallery-mobile-sidebar"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -2430,7 +2842,7 @@ export function GallerySection({
                     <button
                       type="button"
                       onClick={() => goToLoginWithReturn('/login', '/gallery')}
-                      className="w-full py-3 px-4 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all"
+                      className="w-full py-3 px-4 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
                     >
                       <LogIn className="w-4 h-4" />
                       <span>{isEn ? 'Sign In' : 'เข้าสู่ระบบ'}</span>
@@ -2438,7 +2850,7 @@ export function GallerySection({
                     <button
                       type="button"
                       onClick={() => goToLoginWithReturn('/signup', '/gallery')}
-                      className="w-full py-3 px-4 rounded-full border border-[#DFD6FF] dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-all"
+                      className="w-full py-3 px-4 rounded-full border border-[#DFD6FF] dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
                     >
                       <UserPlus className="w-4 h-4" />
                       <span>{isEn ? 'Sign Up' : 'สมัครสมาชิก'}</span>
@@ -2658,7 +3070,7 @@ export function GallerySection({
                               setSearchQuery(active ? '' : tag);
                               recordFilterInterest(tag);
                             }}
-                            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer border ${
+                            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition-colors cursor-pointer border ${
                               active
                                 ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white'
                                 : 'bg-[#EFEAFF]/70 dark:bg-[#231C3E]/70 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
@@ -2678,7 +3090,7 @@ export function GallerySection({
                             key={album.id}
                             type="button"
                             onClick={() => setActiveAlbumId(album.id)}
-                            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
+                            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
                               active
                                 ? 'bg-[#6D4AFF] text-white shadow-xs'
                                 : 'text-[#4930A8] dark:text-[#D5C9FF]'
@@ -2735,7 +3147,7 @@ export function GallerySection({
                       <button
                         type="button"
                         onClick={() => setForYouMode((prev) => !prev)}
-                        className={`inline-flex items-center gap-1.5 h-11 px-4 rounded-full text-xs font-semibold border transition-all cursor-pointer whitespace-nowrap ${
+                        className={`inline-flex items-center gap-1.5 h-11 px-4 rounded-full text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                           forYouMode
                             ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white shadow-[0_10px_24px_-10px_rgba(109,74,255,0.65)]'
                             : 'bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border-[#DFD6FF]/85 dark:border-[#3B3066] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]'
@@ -2769,7 +3181,7 @@ export function GallerySection({
                             key={album.id}
                             type="button"
                             onClick={() => setActiveAlbumId(album.id)}
-                            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
                               active
                                 ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white shadow-xs'
                                 : 'bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
@@ -2795,7 +3207,7 @@ export function GallerySection({
                               setSelectedArtistOrTag(grp.id);
                               recordFilterInterest(grp.id);
                             }}
-                            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
                               active
                                 ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white shadow-xs'
                                 : 'bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
@@ -2819,7 +3231,7 @@ export function GallerySection({
                               setSelectedArtistOrTag(nextId);
                               if (nextId !== 'ALL') recordFilterInterest(nextId);
                             }}
-                            className={`inline-flex items-center gap-1.5 pl-1 pr-3 py-1 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                            className={`inline-flex items-center gap-1.5 pl-1 pr-3 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
                               active
                                 ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white shadow-xs'
                                 : 'bg-white/75 dark:bg-[#1B172C]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:border-[#6D4AFF]'
@@ -2847,10 +3259,11 @@ export function GallerySection({
                 <AnimatePresence>
                   {uploadSuccess && (
                     <motion.div
+                      key="gallery-upload-success-banner"
                       initial={{ opacity: 0, y: -8 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -8 }}
-                      className="rounded-2xl border border-emerald-300/80 dark:border-emerald-800 bg-emerald-50/85 dark:bg-emerald-950/50 backdrop-blur-md px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-3"
+                      className="rounded-2xl border border-emerald-300/80 dark:border-emerald-800 bg-emerald-50/92 dark:bg-emerald-950/65 px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-3"
                     >
                       <span className="inline-flex items-center gap-2">
                         <Sparkles className="w-4 h-4 shrink-0" />
@@ -2906,7 +3319,7 @@ export function GallerySection({
             <button
               type="button"
               onClick={openUploadExperience}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF]/88 hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-sm backdrop-blur-md transition-all cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF] hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" />
               <span>{isEn ? 'Upload Media' : 'เพิ่มรูปภาพ / วิดีโอ'}</span>
@@ -2915,7 +3328,7 @@ export function GallerySection({
               <button
                 type="button"
                 onClick={onOpenFullPage}
-                className="px-5 py-2.5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] transition-all cursor-pointer whitespace-nowrap"
+                className="px-5 py-2.5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] transition-colors cursor-pointer whitespace-nowrap"
               >
                 {isEn ? 'Open Full Gallery →' : 'เปิดหน้าต่างแกลเลอรีเต็ม →'}
               </button>

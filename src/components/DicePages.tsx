@@ -17,7 +17,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import {
   ALL_MEMBER_HASHTAGS,
@@ -157,6 +157,14 @@ export function DicePages({
   const { isEn } = useLanguage();
   const [lightboxMedia, setLightboxMedia] = useState<LightboxMedia | null>(null);
   const [copiedTag, setCopiedTag] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   const brandLogoPlates = getBrandLogoPlates(isEn);
   const shadeConcepts = getShadeConcepts(isEn);
   const pageContent = usePageContent('dice', {
@@ -172,7 +180,11 @@ export function DicePages({
     try {
       await navigator.clipboard.writeText(tag);
       setCopiedTag(tag);
-      window.setTimeout(() => setCopiedTag((prev) => (prev === tag ? null : prev)), 1800);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedTag((prev) => (prev === tag ? null : prev));
+      }, 1800);
     } catch {
       // Ignore clipboard failures
     }
@@ -192,7 +204,7 @@ export function DicePages({
           <button
             type="button"
             onClick={() => onNavigate('/dice')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md border border-[#DFD6FF]/85 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF] dark:bg-[#251D40] border border-[#DFD6FF]/85 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] dark:hover:bg-[#2E2450] transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>{isEn ? 'Back to DICE Hub' : 'กลับไปหน้ารวมข้อมูล DICE'}</span>
@@ -261,7 +273,7 @@ export function DicePages({
               key={item.slug}
               type="button"
               onClick={() => onNavigate(item.href)}
-              className={`px-4 py-2 rounded-full text-xs font-semibold border backdrop-blur-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-4 py-2 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 subPage === item.slug
                   ? 'bg-[#6D4AFF]/90 border-[#8E73FF]/50 text-white shadow-sm'
                   : 'bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90'
@@ -342,7 +354,7 @@ export function DicePages({
                   key={block.slug}
                   type="button"
                   onClick={() => onNavigate(block.href)}
-                  className="group relative overflow-hidden text-left rounded-2xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] hover:border-[#6D4AFF] flex flex-col justify-between transition-all hover:-translate-y-0.5 shadow-xs cursor-pointer"
+                  className="group relative overflow-hidden text-left rounded-2xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] hover:border-[#6D4AFF] flex flex-col justify-between transition-[transform,border-color,box-shadow] hover:-translate-y-0.5 shadow-xs cursor-pointer"
                 >
                   <span
                     aria-hidden="true"
@@ -408,7 +420,7 @@ export function DicePages({
                 <button
                   type="button"
                   onClick={() => void handleCopyTag([...OFFICIAL_DICE_TAGS, ...ALL_MEMBER_HASHTAGS].join(' '))}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B3DF5] backdrop-blur-md border border-[#8E73FF]/50 text-white text-xs font-semibold cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#6D4AFF] hover:bg-[#5B3DF5] border border-[#8E73FF]/50 text-white text-xs font-semibold cursor-pointer transition-colors"
                 >
                   {copiedTag === [...OFFICIAL_DICE_TAGS, ...ALL_MEMBER_HASHTAGS].join(' ') ? (
                     <Check className="w-3.5 h-3.5" />
@@ -424,7 +436,7 @@ export function DicePages({
                     key={tag}
                     type="button"
                     onClick={() => void handleCopyTag(tag)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/85 dark:bg-[#251D40]/85 backdrop-blur-md border border-[#DFD6FF]/90 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white dark:bg-[#251D40] border border-[#DFD6FF]/90 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] dark:hover:bg-[#2E2450] cursor-pointer transition-colors"
                   >
                     {copiedTag === tag ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3 opacity-60" />}
                     <span>{tag}</span>
@@ -437,7 +449,7 @@ export function DicePages({
               {members.map((member) => (
                 <article
                   key={member.id}
-                  className="group rounded-3xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] p-3 flex flex-col justify-between shadow-xs hover:shadow-[0_18px_40px_-18px_rgba(109,74,255,0.22)] hover:border-[#CBBDFB] dark:hover:border-[#4B3B82] transition-all"
+                  className="group rounded-3xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] p-3 flex flex-col justify-between shadow-xs hover:shadow-[0_18px_40px_-18px_rgba(109,74,255,0.22)] hover:border-[#CBBDFB] dark:hover:border-[#4B3B82] transition-[border-color,box-shadow]"
                 >
                   <div className="space-y-4">
                     <button
@@ -915,7 +927,7 @@ export function DicePages({
                   href={link.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md border border-[#DFD6FF]/85 dark:border-[#392E63] text-xs font-medium text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#EFEAFF] dark:bg-[#251D40] border border-[#DFD6FF]/85 dark:border-[#392E63] text-xs font-medium text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] dark:hover:bg-[#2E2450] transition-colors"
                 >
                   <span>
                     {link.label}: {link.handle}
@@ -935,7 +947,7 @@ export function DicePages({
                 key={tag}
                 type="button"
                 onClick={() => void handleCopyTag(tag)}
-                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md border border-[#DFD6FF]/85 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#EFEAFF] dark:bg-[#251D40] border border-[#DFD6FF]/85 dark:border-[#392E63] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] dark:hover:bg-[#2E2450] cursor-pointer transition-colors"
               >
                 {copiedTag === tag ? <Check className="w-3 h-3" /> : <Hash className="w-3 h-3" />}
                 <span>{tag}</span>
@@ -951,6 +963,7 @@ export function DicePages({
       <AnimatePresence>
         {lightboxMedia && (
           <motion.div
+            key="dice-lightbox-modal"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}

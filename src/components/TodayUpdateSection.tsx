@@ -166,7 +166,7 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
+          viewport={{ once: true, amount: 0.05 }}
           transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
           className="relative grid grid-cols-1 lg:grid-cols-12 items-center gap-6 lg:gap-0"
         >
@@ -195,17 +195,15 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
               }}
               className="group relative w-full h-[240px] sm:h-[340px] md:h-[380px] lg:h-[430px] rounded-3xl overflow-hidden border border-[#E6E3EF] dark:border-[#342C54] bg-[#141122] shadow-[0_28px_64px_-18px_rgba(73,48,168,0.24)] dark:shadow-[0_28px_64px_-18px_rgba(0,0,0,0.7)] ring-1 ring-white/40 dark:ring-white/10 cursor-zoom-in [contain:layout_paint]"
             >
-              {/* Subtle atmospheric fill behind portrait/square assets so any ratio centers stably */}
-              {mediaSrc && !isVideo && (
-                <img
-                  src={mediaSrc}
-                  alt=""
-                  aria-hidden="true"
-                  referrerPolicy="no-referrer"
-                  decoding="async"
-                  className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-35 pointer-events-none select-none"
-                />
-              )}
+              {/* Subtle atmospheric radial gradient behind portrait/square assets without heavy blur recomposition */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background:
+                    'radial-gradient(circle at 50% 45%, rgba(109,74,255,0.24) 0%, rgba(20,17,34,0.85) 75%)',
+                }}
+              />
 
               <AnimatePresence initial={false} mode="sync">
                 {mediaSrc ? (
@@ -373,7 +371,7 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
                           setSavedIds((prev) => ({ ...prev, [current.id]: !prev[current.id] }))
                         }
                         aria-label={isEn ? 'Bookmark update' : 'บันทึกอัปเดต'}
-                        className={`w-8 h-8 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] inline-flex items-center justify-center transition-all cursor-pointer ${
+                        className={`w-8 h-8 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] inline-flex items-center justify-center transition-colors cursor-pointer ${
                           isSaved
                             ? 'bg-[#6D4AFF]/95 text-white'
                             : 'bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
@@ -396,7 +394,7 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
                     setActiveIndex((prev) => (prev - 1 + items.length) % items.length)
                   }
                   aria-label={isEn ? 'Previous update' : 'อัปเดตก่อนหน้า'}
-                  className="w-10 h-10 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer shadow-xs"
+                  className="w-10 h-10 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-colors cursor-pointer shadow-xs"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
@@ -404,7 +402,7 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
                   type="button"
                   onClick={() => setActiveIndex((prev) => (prev + 1) % items.length)}
                   aria-label={isEn ? 'Next update' : 'อัปเดตถัดไป'}
-                  className="w-10 h-10 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-all cursor-pointer shadow-xs"
+                  className="w-10 h-10 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-colors cursor-pointer shadow-xs"
                 >
                   <ArrowRight className="w-4 h-4" />
                 </button>
@@ -412,7 +410,7 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
                   type="button"
                   onClick={() => setIsAutoPlaying((prev) => !prev)}
                   aria-label={isAutoPlaying ? 'หยุดเลื่อนอัตโนมัติ' : 'เล่นเลื่อนอัตโนมัติ'}
-                  className="h-10 px-4 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center gap-1.5 text-xs font-semibold transition-all cursor-pointer shadow-xs"
+                  className="h-10 px-4 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shadow-xs"
                 >
                   {isAutoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   <span>{isAutoPlaying ? (isEn ? 'Auto' : 'อัตโนมัติ') : (isEn ? 'Paused' : 'หยุดอยู่')}</span>
@@ -428,6 +426,7 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
         <AnimatePresence>
           {isLightboxOpen && (
             <motion.div
+              key="today-update-lightbox"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}

@@ -70,7 +70,7 @@ function DiceFacePips({
           <div key={idx} className="relative z-10 flex items-center justify-center">
             {lit && (
               <span
-                className={`w-3.5 h-3.5 rounded-full transition-all duration-300 flex items-center justify-center ${
+                className={`w-3.5 h-3.5 rounded-full transition-[transform,background-color,box-shadow] duration-200 flex items-center justify-center ${
                   isActive
                     ? `bg-white ${pipRing} scale-105 ring-2`
                     : 'bg-white/92 shadow-[0_0_8px_rgba(255,255,255,0.65)] ring-1 ring-white/35'
@@ -280,7 +280,7 @@ function InteractiveCube({
             ? { duration: 0.85, delay, times: [0, 0.35, 0.65, 0.82, 1] }
             : { duration: 4.4, repeat: Infinity, ease: 'easeInOut' }
         }
-        className="pointer-events-none absolute bottom-7 w-36 h-5 rounded-full blur-md"
+        className="pointer-events-none absolute bottom-7 w-36 h-5 rounded-full"
         style={{ background: shadowColor }}
       />
     </div>
@@ -307,10 +307,18 @@ export function DiceRollGimmick({ picks, onNavigate }: DiceRollGimmickProps) {
     null
   );
   const rollTimeoutRef = useRef<number | null>(null);
+  const pointerRafRef = useRef<number | null>(null);
+  const pendingPointerRef = useRef<{
+    nx: number;
+    ny: number;
+    clientX: number;
+    clientY: number;
+  } | null>(null);
 
   useEffect(() => {
     return () => {
       if (rollTimeoutRef.current) window.clearTimeout(rollTimeoutRef.current);
+      if (pointerRafRef.current !== null) window.cancelAnimationFrame(pointerRafRef.current);
     };
   }, []);
 
@@ -371,19 +379,31 @@ export function DiceRollGimmick({ picks, onNavigate }: DiceRollGimmickProps) {
 
   const handleStagePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
-    const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
-    setHoverTilt({ x: -ny * 9, y: nx * 11 });
+    if (rect.width <= 0 || rect.height <= 0) return;
+    pendingPointerRef.current = {
+      nx: ((e.clientX - rect.left) / rect.width - 0.5) * 2,
+      ny: ((e.clientY - rect.top) / rect.height - 0.5) * 2,
+      clientX: e.clientX,
+      clientY: e.clientY,
+    };
 
-    if (!dragStartRef.current) return;
-    const dx = e.clientX - dragStartRef.current.x;
-    const dy = e.clientY - dragStartRef.current.y;
-    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
-      dragStartRef.current.moved = true;
-    }
-    setDragAngles({
-      x: dragStartRef.current.ax - dy * 0.65,
-      y: dragStartRef.current.ay + dx * 0.65,
+    if (pointerRafRef.current !== null) return;
+    pointerRafRef.current = window.requestAnimationFrame(() => {
+      pointerRafRef.current = null;
+      const latest = pendingPointerRef.current;
+      if (!latest) return;
+      setHoverTilt({ x: -latest.ny * 9, y: latest.nx * 11 });
+
+      if (!dragStartRef.current) return;
+      const dx = latest.clientX - dragStartRef.current.x;
+      const dy = latest.clientY - dragStartRef.current.y;
+      if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+        dragStartRef.current.moved = true;
+      }
+      setDragAngles({
+        x: dragStartRef.current.ax - dy * 0.65,
+        y: dragStartRef.current.ay + dx * 0.65,
+      });
     });
   };
 
@@ -478,6 +498,11 @@ export function DiceRollGimmick({ picks, onNavigate }: DiceRollGimmickProps) {
               onPointerMove={handleStagePointerMove}
               onPointerUp={handleStagePointerUp}
               onPointerLeave={() => {
+                if (pointerRafRef.current !== null) {
+                  window.cancelAnimationFrame(pointerRafRef.current);
+                  pointerRafRef.current = null;
+                }
+                pendingPointerRef.current = null;
                 setHoverTilt({ x: 0, y: 0 });
                 if (isDraggingCube) {
                   setIsDraggingCube(false);
@@ -555,7 +580,7 @@ export function DiceRollGimmick({ picks, onNavigate }: DiceRollGimmickProps) {
               <button
                 type="button"
                 onClick={handleRoll}
-                className="inline-flex items-center gap-2.5 px-8 py-3.5 rounded-full bg-gradient-to-r from-[#6D4AFF]/90 via-[#8B5CF6]/90 to-[#0EA5E9]/90 hover:opacity-95 backdrop-blur-md text-white text-sm font-bold shadow-[0_14px_34px_-8px_rgba(109,74,255,0.55)] transition-transform active:scale-95 cursor-pointer"
+                className="inline-flex items-center gap-2.5 px-8 py-3.5 rounded-full bg-gradient-to-r from-[#6D4AFF]/90 via-[#8B5CF6]/90 to-[#0EA5E9]/90 hover:opacity-95 text-white text-sm font-bold shadow-[0_14px_34px_-8px_rgba(109,74,255,0.55)] transition-transform active:scale-95 cursor-pointer"
               >
                 <Dices className="w-4 h-4" />
                 <span>{isEn ? 'ROLL 2 DICE' : 'ทอยลูกเต๋า 2 ลูก · ROLL 2 DICE'}</span>

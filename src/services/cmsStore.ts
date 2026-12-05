@@ -27,6 +27,7 @@ import {
   DiceTrendItem,
   GalleryAlbum,
   GalleryItem,
+  GalleryMediaAsset,
   HeroBannerItem,
   HomepageSectionConfig,
   LOCKED_COPYRIGHT,
@@ -154,9 +155,40 @@ export function resolveGalleryMediaKind(item: GalleryItem): 'image' | 'video' {
   return 'image';
 }
 
+export function resolveGalleryMediaAssets(item: GalleryItem): GalleryMediaAsset[] {
+  if (Array.isArray(item.mediaItems) && item.mediaItems.length > 0) {
+    const cleaned = item.mediaItems
+      .filter((m) => m && typeof m.url === 'string' && m.url.trim().length > 0)
+      .map((m) => {
+        const lower = m.url.trim().toLowerCase().split('?')[0].split('#')[0];
+        const isVid =
+          m.mediaKind === 'video' ||
+          lower.startsWith('data:video/') ||
+          lower.endsWith('.mp4') ||
+          lower.endsWith('.webm') ||
+          lower.endsWith('.mov') ||
+          lower.endsWith('.m4v');
+        return {
+          url: m.url,
+          mediaKind: (isVid ? 'video' : 'image') as 'image' | 'video',
+        };
+      });
+    if (cleaned.length > 0) return cleaned;
+  }
+  if (item.image && item.image.trim()) {
+    return [{ url: item.image, mediaKind: resolveGalleryMediaKind(item) }];
+  }
+  return [];
+}
+
 let adminAuthToken: string | null = null;
 const pendingSyncKeys = new Set<LogicalCmsKey>();
 let syncTimer: number | null = null;
+let cachedCmsTranslations: CmsTranslationsMap | null = null;
+
+function invalidateTranslationsCache() {
+  cachedCmsTranslations = null;
+}
 
 function readLocalMeta(): Record<string, number> {
   try {
@@ -274,6 +306,9 @@ function readObject<T>(key: string, fallback: T): T {
 
 function writeValue<T>(logicalKey: LogicalCmsKey, value: T): T {
   const storageKey = KEYS[logicalKey];
+  if (logicalKey === 'cmsTranslations') {
+    invalidateTranslationsCache();
+  }
   try {
     window.localStorage.setItem(storageKey, JSON.stringify(value));
     const meta = readLocalMeta();
@@ -288,6 +323,9 @@ function writeValue<T>(logicalKey: LogicalCmsKey, value: T): T {
 }
 
 function removeKey<T>(key: string, fallback: T): T {
+  if (key === KEYS.cmsTranslations) {
+    invalidateTranslationsCache();
+  }
   try {
     window.localStorage.removeItem(key);
   } catch {
@@ -356,6 +394,9 @@ export const cmsStore = {
             } else {
               window.localStorage.setItem(storageKey, JSON.stringify(serverData[logicalKey]));
             }
+            if (logicalKey === 'cmsTranslations') {
+              invalidateTranslationsCache();
+            }
             localMeta[logicalKey] = serverTs || Date.now();
             didUpdate = true;
           }
@@ -364,11 +405,24 @@ export const cmsStore = {
         if (serverData.engagementMetrics && typeof serverData.engagementMetrics === 'object') {
           const srvEng = serverData.engagementMetrics as Partial<EngagementMetricsStore>;
           const localEng = readEngagementOverlay();
-          writeEngagementOverlay({
-            todayUpdates: { ...localEng.todayUpdates, ...(srvEng.todayUpdates ?? {}) },
-            news: { ...localEng.news, ...(srvEng.news ?? {}) },
+          const srvToday = srvEng.todayUpdates ?? {};
+          const srvNews = srvEng.news ?? {};
+          const hasTodayDiff = Object.entries(srvToday).some(([id, entry]) => {
+            const cur = localEng.todayUpdates[id];
+            return !cur || cur.likesCount !== entry.likesCount || cur.viewsCount !== entry.viewsCount;
           });
-          didUpdate = true;
+          const hasNewsDiff = Object.entries(srvNews).some(([id, entry]) => {
+            const cur = localEng.news[id];
+            return !cur || cur.likesCount !== entry.likesCount || cur.viewsCount !== entry.viewsCount;
+          });
+
+          if (hasTodayDiff || hasNewsDiff) {
+            writeEngagementOverlay({
+              todayUpdates: { ...localEng.todayUpdates, ...srvToday },
+              news: { ...localEng.news, ...srvNews },
+            });
+            didUpdate = true;
+          }
         }
 
         if (didUpdate) {
@@ -413,6 +467,9 @@ export const cmsStore = {
         } else if (hasServer && (!hasLocal || (serverTs > 0 && serverTs !== localTs))) {
           // Pull newer/different server state rather than clobbering cloud with stale browser cache
           window.localStorage.setItem(storageKey, JSON.stringify(serverData[logicalKey]));
+          if (logicalKey === 'cmsTranslations') {
+            invalidateTranslationsCache();
+          }
           localMeta[logicalKey] = serverTs || Date.now();
           didHydrateFromServer = true;
         }
@@ -836,8 +893,11 @@ export const cmsStore = {
   savePrizeGuideConfig: (config: PrizeGuideConfig) => writeValue('prizeGuide', config),
   resetPrizeGuideConfig: () => removeKey(KEYS.prizeGuide, defaultPrizeGuideConfig),
 
-  getCmsTranslations: (): CmsTranslationsMap =>
-    readObject<CmsTranslationsMap>(KEYS.cmsTranslations, {}),
+  getCmsTranslations: (): CmsTranslationsMap => {
+    if (cachedCmsTranslations !== null) return cachedCmsTranslations;
+    cachedCmsTranslations = readObject<CmsTranslationsMap>(KEYS.cmsTranslations, {});
+    return cachedCmsTranslations;
+  },
   saveCmsTranslations: (map: CmsTranslationsMap) =>
     writeValue('cmsTranslations', map),
   resetCmsTranslations: () => removeKey(KEYS.cmsTranslations, {}),
@@ -950,6 +1010,7 @@ export const cmsStore = {
 
   // Reset entire CMS back to built-in defaults
   resetAll() {
+    invalidateTranslationsCache();
     Object.values(KEYS).forEach((k) => {
       try {
         window.localStorage.removeItem(k);

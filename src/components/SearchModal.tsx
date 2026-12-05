@@ -36,11 +36,12 @@ export function SearchModal({
 
   useEffect(() => {
     if (isOpen) {
-      setTimeout(() => inputRef.current?.focus(), 60);
-    } else {
-      setQuery('');
-      setActiveTab('all');
+      const timer = window.setTimeout(() => inputRef.current?.focus(), 60);
+      return () => window.clearTimeout(timer);
     }
+    setQuery('');
+    setActiveTab('all');
+    return undefined;
   }, [isOpen]);
 
   useEffect(() => {
@@ -84,6 +85,7 @@ export function SearchModal({
       <AnimatePresence>
         {isOpen && (
           <motion.div
+            key="search-modal-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -148,7 +150,7 @@ export function SearchModal({
                       key={term}
                       type="button"
                       onClick={() => setQuery(term)}
-                      className="text-xs px-3 py-1 rounded-full bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md border border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="text-xs px-3 py-1 rounded-full bg-[#EFEAFF] dark:bg-[#251D40] border border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       {term}
                     </button>
@@ -162,10 +164,10 @@ export function SearchModal({
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border backdrop-blur-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       activeTab === tab.id
-                        ? 'bg-[#6D4AFF]/90 border-[#8E73FF]/50 text-white'
-                        : 'bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90'
+                        ? 'bg-[#6D4AFF] border-[#8E73FF]/50 text-white'
+                        : 'bg-[#EFEAFF] dark:bg-[#251D40] border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] dark:hover:bg-[#2E2450]'
                     }`}
                   >
                     {tab.label} <span className="tabular-nums opacity-80">({tab.count})</span>

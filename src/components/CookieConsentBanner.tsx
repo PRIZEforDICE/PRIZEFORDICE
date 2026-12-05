@@ -73,6 +73,7 @@ export function CookieConsentBanner({ onNavigate }: CookieConsentBannerProps) {
     <AnimatePresence>
       {isVisible && (
         <motion.div
+          key="cookie-consent-banner"
           role="region"
           aria-label={isEn ? 'Cookie consent notice' : 'การแจ้งเตือนการใช้งานคุกกี้'}
           initial={{ opacity: 0, y: 20 }}
@@ -121,7 +122,7 @@ export function CookieConsentBanner({ onNavigate }: CookieConsentBannerProps) {
                 <button
                   type="button"
                   onClick={() => handleAccept('essential')}
-                  className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 backdrop-blur-md hover:bg-[#E4DBFF]/90 dark:hover:bg-[#2E2450]/90 text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] hover:bg-[#E4DBFF] dark:hover:bg-[#2E2450] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-[#6D4AFF] dark:text-[#B9A7FF]" />
                   <span>{isEn ? 'Essential Only' : 'เฉพาะคุกกี้ที่จำเป็น'}</span>
@@ -129,7 +130,7 @@ export function CookieConsentBanner({ onNavigate }: CookieConsentBannerProps) {
                 <button
                   type="button"
                   onClick={() => handleAccept('all')}
-                  className="inline-flex items-center justify-center h-9 px-5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B3DF5] backdrop-blur-md border border-[#8E73FF]/50 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                  className="inline-flex items-center justify-center h-9 px-5 rounded-full bg-[#6D4AFF] hover:bg-[#5B3DF5] border border-[#8E73FF]/50 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
                 >
                   {isEn ? 'Accept All' : 'อนุญาตคุกกี้ทั้งหมด'}
                 </button>

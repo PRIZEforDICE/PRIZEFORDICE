@@ -2950,13 +2950,28 @@ async function startServer() {
         writeJsonAtomic(fanGalleryBackupFile, nextFanItems),
       ]);
 
-      // Safely unlink uploaded media file if stored locally
-      if (typeof match.image === 'string' && match.image.startsWith('/uploads/fan-gallery/')) {
-        const fileName = path.basename(match.image);
-        for (const dir of [fanUploadsDir, dataFanUploadsDir]) {
-          const candidate = path.resolve(dir, fileName);
-          if (candidate.startsWith(dir + path.sep)) {
-            await fs.unlink(candidate).catch(() => {});
+      const extractFanMediaUrls = (item: Record<string, unknown>): string[] => {
+        const urls = new Set<string>();
+        if (typeof item.image === 'string') urls.add(item.image);
+        if (Array.isArray(item.mediaItems)) {
+          for (const entry of item.mediaItems) {
+            if (entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).url === 'string') {
+              urls.add(String((entry as Record<string, unknown>).url));
+            }
+          }
+        }
+        return Array.from(urls);
+      };
+
+      // Safely unlink uploaded media files if stored locally
+      for (const relImg of extractFanMediaUrls(match)) {
+        if (relImg.startsWith('/uploads/fan-gallery/')) {
+          const fileName = path.basename(relImg);
+          for (const dir of [fanUploadsDir, dataFanUploadsDir]) {
+            const candidate = path.resolve(dir, fileName);
+            if (candidate.startsWith(dir + path.sep)) {
+              await fs.unlink(candidate).catch(() => {});
+            }
           }
         }
       }
@@ -2987,12 +3002,23 @@ async function startServer() {
         const removedItems = combinedFan.filter((item) => item.uploadedById === memberId);
 
         for (const item of removedItems) {
-          if (typeof item.image === 'string' && item.image.startsWith('/uploads/fan-gallery/')) {
-            const fileName = path.basename(item.image);
-            for (const dir of [fanUploadsDir, dataFanUploadsDir]) {
-              const candidate = path.resolve(dir, fileName);
-              if (candidate.startsWith(dir + path.sep)) {
-                await fs.unlink(candidate).catch(() => {});
+          const urls = new Set<string>();
+          if (typeof item.image === 'string') urls.add(item.image);
+          if (Array.isArray(item.mediaItems)) {
+            for (const entry of item.mediaItems) {
+              if (entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).url === 'string') {
+                urls.add(String((entry as Record<string, unknown>).url));
+              }
+            }
+          }
+          for (const relImg of urls) {
+            if (relImg.startsWith('/uploads/fan-gallery/')) {
+              const fileName = path.basename(relImg);
+              for (const dir of [fanUploadsDir, dataFanUploadsDir]) {
+                const candidate = path.resolve(dir, fileName);
+                if (candidate.startsWith(dir + path.sep)) {
+                  await fs.unlink(candidate).catch(() => {});
+                }
               }
             }
           }
@@ -3146,8 +3172,8 @@ async function startServer() {
         const clientIp = req.ip || 'unknown';
         const memberId = req.memberUser!.id;
         if (
-          !checkFanUploadRateLimit(`upload-ip:${clientIp}`, 15, 15 * 60 * 1000) ||
-          !checkFanUploadRateLimit(`upload-user:${memberId}`, 10, 15 * 60 * 1000)
+          !checkFanUploadRateLimit(`upload-ip:${clientIp}`, 60, 15 * 60 * 1000) ||
+          !checkFanUploadRateLimit(`upload-user:${memberId}`, 45, 15 * 60 * 1000)
         ) {
           res.status(429).json({
             error: 'RATE_LIMITED',
@@ -3201,17 +3227,9 @@ async function startServer() {
           return;
         }
 
-        // Anti-spam cooldown & SHA-256 duplicate detection
+        // SHA-256 duplicate detection across community uploads
         const modState = await readModerationFile(moderationFile);
         const now = Date.now();
-        const lastAt = modState.lastUploadByMember[memberId] ?? 0;
-        if (now - lastAt < 8000) {
-          res.status(429).json({
-            error: 'UPLOAD_COOLDOWN',
-            message: 'กรุณารออย่างน้อย 8 วินาทีก่อนอัปโหลดไฟล์ถัดไป เพื่อป้องกันสแปม',
-          });
-          return;
-        }
 
         const sha256 = crypto.createHash('sha256').update(req.body).digest('hex');
         const duplicate = modState.recentHashes.some((entry) => entry.hash === sha256);
@@ -3250,7 +3268,6 @@ async function startServer() {
           { hash: sha256, memberId, uploadedAt: now },
           ...modState.recentHashes,
         ].slice(0, 300);
-        modState.lastUploadByMember[memberId] = now;
         await writeJsonAtomic(moderationFile, modState);
 
         res.json({
@@ -3300,12 +3317,60 @@ async function startServer() {
             .slice(0, 8)
         : [];
 
-      const isSafeUploadedUrl =
-        rawImageUrl.startsWith('/uploads/fan-gallery/') && !rawImageUrl.includes('..');
-      if (!isSafeUploadedUrl) {
+      const rawMediaItems = Array.isArray(body.mediaItems) ? body.mediaItems : [];
+      const candidateUrls: string[] = [];
+      for (const entry of rawMediaItems) {
+        if (typeof entry === 'string') {
+          candidateUrls.push(entry.trim());
+        } else if (entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).url === 'string') {
+          candidateUrls.push(String((entry as Record<string, unknown>).url).trim());
+        }
+      }
+      if (candidateUrls.length === 0 && rawImageUrl) {
+        candidateUrls.push(rawImageUrl);
+      }
+
+      const seenUrls = new Set<string>();
+      const normalizedMediaItems: Array<{ url: string; mediaKind: 'image' | 'video' }> = [];
+      for (const url of candidateUrls) {
+        if (!url || seenUrls.has(url)) continue;
+        if (!url.startsWith('/uploads/fan-gallery/') || url.includes('..')) {
+          res.status(400).json({
+            error: 'INVALID_MEDIA_URL',
+            message: 'กรุณาอัปโหลดไฟล์รูปภาพหรือวิดีโอก่อนบันทึก',
+          });
+          return;
+        }
+        seenUrls.add(url);
+        const lower = url.toLowerCase();
+        const isVid = lower.endsWith('.mp4') || lower.endsWith('.webm');
+        normalizedMediaItems.push({
+          url,
+          mediaKind: isVid ? 'video' : 'image',
+        });
+      }
+
+      if (normalizedMediaItems.length === 0) {
         res.status(400).json({
           error: 'INVALID_MEDIA_URL',
-          message: 'กรุณาอัปโหลดไฟล์รูปภาพหรือวิดีโอก่อนบันทึก',
+          message: 'กรุณาอัปโหลดไฟล์รูปภาพหรือวิดีโออย่างน้อย 1 รายการ',
+        });
+        return;
+      }
+
+      const imageCount = normalizedMediaItems.filter((m) => m.mediaKind === 'image').length;
+      const videoCount = normalizedMediaItems.filter((m) => m.mediaKind === 'video').length;
+      if (imageCount > 10) {
+        res.status(400).json({
+          error: 'TOO_MANY_IMAGES',
+          message: 'สามารถลงรูปภาพได้ไม่เกิน 10 รูปต่อโพสต์',
+        });
+        return;
+      }
+      if (videoCount > 5) {
+        res.status(400).json({
+          error: 'TOO_MANY_VIDEOS',
+          message: 'สามารถลงวิดีโอได้ไม่เกิน 5 คลิปต่อโพสต์',
         });
         return;
       }
@@ -3325,9 +3390,17 @@ async function startServer() {
         return;
       }
 
-      // Duplicate title spam check within last 30 mins
+      // Per-post cooldown & duplicate title spam check within last 30 mins
       const modState = await readModerationFile(moderationFile);
       const now = Date.now();
+      const lastPostAt = modState.lastUploadByMember[member.id] ?? 0;
+      if (now - lastPostAt < 8000) {
+        res.status(429).json({
+          error: 'UPLOAD_COOLDOWN',
+          message: 'กรุณารออย่างน้อย 8 วินาทีก่อนสร้างโพสต์ถัดไป เพื่อป้องกันสแปม',
+        });
+        return;
+      }
       const recentTitles = (modState.recentTitlesByMember[member.id] ?? []).filter(
         (t) => now - t.at < 30 * 60 * 1000
       );
@@ -3350,12 +3423,20 @@ async function startServer() {
         return;
       }
 
-      const lowerUrl = rawImageUrl.toLowerCase();
-      const isVideo = lowerUrl.endsWith('.mp4') || lowerUrl.endsWith('.webm');
       const mediaKind: 'image' | 'video' =
-        body.mediaKind === 'video' || isVideo ? 'video' : 'image';
+        imageCount === 0 && videoCount > 0 ? 'video' : 'image';
       const albumId = mediaKind === 'video' ? 'alb-video' : 'alb-image';
       const albumTitle = mediaKind === 'video' ? 'Video' : 'Image';
+      const coverUrl = normalizedMediaItems[0].url;
+      const countSummary =
+        normalizedMediaItems.length > 1
+          ? ` · ${[
+              imageCount > 0 ? `${imageCount} รูป` : '',
+              videoCount > 0 ? `${videoCount} คลิป` : '',
+            ]
+              .filter(Boolean)
+              .join(' / ')}`
+          : '';
 
       const newItem = {
         id: `fan-gal-${now}-${crypto.randomBytes(3).toString('hex')}`,
@@ -3372,10 +3453,11 @@ async function startServer() {
         category: albumTitle,
         relatedArtist,
         tags: rawTags.length > 0 ? rawTags : ['#DICE_SONRAY'],
-        image: rawImageUrl,
+        image: coverUrl,
+        mediaItems: normalizedMediaItems,
         aspectClass: 'wide' as const,
         sourceCredit,
-        exifMeta: `Verified PRIZE · ${member.displayName}`,
+        exifMeta: `Verified PRIZE · ${member.displayName}${countSummary}`,
         isFanUpload: true,
         uploadedById: member.id,
         uploadedByName: member.displayName,
@@ -3407,6 +3489,7 @@ async function startServer() {
         writeJsonAtomic(fanGalleryBackupFile, nextFanItems),
       ]);
 
+      modState.lastUploadByMember[member.id] = now;
       modState.recentTitlesByMember[member.id] = [{ title, at: now }, ...recentTitles].slice(0, 15);
       await writeJsonAtomic(moderationFile, modState);
 
@@ -3455,8 +3538,15 @@ async function startServer() {
           const keptIds = new Set(nextFan.map((item) => String(item.id || '')));
           for (const prev of previousFanList) {
             const prevId = String(prev.id || '');
-            if (prevId && !keptIds.has(prevId) && typeof prev.image === 'string') {
-              removedUploadPaths.push(prev.image);
+            if (prevId && !keptIds.has(prevId)) {
+              if (typeof prev.image === 'string') removedUploadPaths.push(prev.image);
+              if (Array.isArray(prev.mediaItems)) {
+                for (const entry of prev.mediaItems) {
+                  if (entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).url === 'string') {
+                    removedUploadPaths.push(String((entry as Record<string, unknown>).url));
+                  }
+                }
+              }
             }
           }
           nextState[key] = nextFan;

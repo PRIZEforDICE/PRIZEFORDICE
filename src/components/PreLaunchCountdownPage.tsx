@@ -595,8 +595,8 @@ export function PreLaunchCountdownPage({
       {/* Ambient midnight cosmic glow */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none fixed inset-0 z-0 transition-all duration-700 ${
-          isBurstVisible ? 'scale-110 brightness-125' : ''
+        className={`pointer-events-none fixed inset-0 z-0 transition-[transform,opacity] duration-700 ${
+          isBurstVisible ? 'scale-110 opacity-100' : 'opacity-90'
         }`}
         style={{
           backgroundImage: `${activeMoodTheme.primaryGlow}, ${activeMoodTheme.secondaryGlow}, ${activeMoodTheme.tertiaryGlow}`,
@@ -612,7 +612,7 @@ export function PreLaunchCountdownPage({
       >
         <div className="w-full max-w-[1200px] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-6">
           <div
-            className={`flex flex-col leading-[0.86] tracking-[-0.02em] text-left transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`flex flex-col leading-[0.86] tracking-[-0.02em] text-left transition-[transform,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               isUiExiting
                 ? '-translate-x-[55vw] opacity-0 scale-95'
                 : 'translate-x-0 opacity-100'
@@ -626,7 +626,7 @@ export function PreLaunchCountdownPage({
             </span>
           </div>
           <div
-            className={`flex flex-col leading-[0.84] tracking-[-0.02em] text-right self-end sm:self-center transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`flex flex-col leading-[0.84] tracking-[-0.02em] text-right self-end sm:self-center transition-[transform,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               isUiExiting
                 ? 'translate-x-[55vw] opacity-0 scale-95'
                 : 'translate-x-0 opacity-100'
@@ -939,7 +939,7 @@ export function PreLaunchCountdownPage({
                             onCountdownCompleteRef.current?.();
                             onNavigateHomeRef.current?.();
                           }}
-                          className="min-h-[48px] w-full max-w-[300px] sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-white text-[#0A0914] hover:bg-[#EFEAFF] active:scale-[0.98] px-6 sm:px-8 py-3 text-xs sm:text-sm font-semibold shadow-[0_14px_40px_rgba(255,255,255,0.3)] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                          className="min-h-[48px] w-full max-w-[300px] sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-white text-[#0A0914] hover:bg-[#EFEAFF] active:scale-[0.98] px-6 sm:px-8 py-3 text-xs sm:text-sm font-semibold shadow-[0_14px_40px_rgba(255,255,255,0.3)] transition-[transform,background-color,box-shadow] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                         >
                           <span className="whitespace-nowrap">
                             {tPhrase('เข้าสู่เว็บไซต์ PRIZE FOR DICE', lang)}
@@ -958,7 +958,7 @@ export function PreLaunchCountdownPage({
 
       {/* Minimal Top Bar (slides upward off-screen on finale) */}
       <header
-        className={`relative z-40 w-full px-3 sm:px-8 pt-3.5 sm:pt-7 [@media(max-height:560px)]:pt-2.5 transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`relative z-40 w-full px-3 sm:px-8 pt-3.5 sm:pt-7 [@media(max-height:560px)]:pt-2.5 transition-[transform,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isUiExiting
             ? '-translate-y-28 opacity-0 pointer-events-none scale-95'
             : 'translate-y-0 opacity-100'
@@ -1053,7 +1053,7 @@ export function PreLaunchCountdownPage({
 
       {/* Center Digital Clock & 4 Theme Icons (slides downward off-screen on finale) */}
       <main
-        className={`relative z-20 flex-1 flex flex-col items-center justify-end px-3 sm:px-4 pb-4 sm:pb-8 pt-16 sm:pt-24 [@media(max-height:680px)]:pt-8 [@media(max-height:560px)]:pt-2 [@media(max-height:560px)]:pb-2 transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`relative z-20 flex-1 flex flex-col items-center justify-end px-3 sm:px-4 pb-4 sm:pb-8 pt-16 sm:pt-24 [@media(max-height:680px)]:pt-8 [@media(max-height:560px)]:pt-2 [@media(max-height:560px)]:pb-2 transition-[transform,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isUiExiting
             ? 'translate-y-44 opacity-0 pointer-events-none scale-90'
             : 'translate-y-0 opacity-100 scale-100'
@@ -1079,7 +1079,7 @@ export function PreLaunchCountdownPage({
                   onClick={() => setMood(item.id)}
                   aria-pressed={isSelected}
                   aria-label={item.label}
-                  className={`group relative w-11 h-11 sm:w-12 sm:h-12 [@media(max-height:560px)]:w-10 [@media(max-height:560px)]:h-10 rounded-xl overflow-hidden border bg-[#0C0D16] p-0.5 transition-all duration-200 cursor-pointer ${
+                  className={`group relative w-11 h-11 sm:w-12 sm:h-12 [@media(max-height:560px)]:w-10 [@media(max-height:560px)]:h-10 rounded-xl overflow-hidden border bg-[#0C0D16] p-0.5 transition-[transform,opacity,filter,border-color] duration-200 cursor-pointer ${
                     isSelected
                       ? `ring-1 ${item.ringClass} opacity-100 scale-105 saturate-100`
                       : 'border-white/15 opacity-75 saturate-[0.7] brightness-95 hover:opacity-100 hover:saturate-100 hover:scale-105'
@@ -1103,7 +1103,7 @@ export function PreLaunchCountdownPage({
 
       {/* Clean Minimal Footer (slides downward on finale) */}
       <footer
-        className={`relative z-20 w-full px-4 pb-3.5 sm:pb-5 pt-1 text-center flex flex-wrap items-center justify-center gap-x-3 gap-y-1 transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`relative z-20 w-full px-4 pb-3.5 sm:pb-5 pt-1 text-center flex flex-wrap items-center justify-center gap-x-3 gap-y-1 transition-[transform,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isUiExiting
             ? 'translate-y-28 opacity-0 pointer-events-none'
             : 'translate-y-0 opacity-100'

@@ -19,7 +19,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getLanguageOption, useLanguage } from '../context/LanguageContext';
 import { normalizeScheduleMode, ScheduleEvent } from '../types/cms';
 import { resolveAppAssetUrl } from '../utils/assetUrl';
@@ -371,9 +371,23 @@ export function ScheduleSection({
     return tMatches[0] ?? null;
   });
 
+  const reminderTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (reminderTimerRef.current !== null) {
+        window.clearTimeout(reminderTimerRef.current);
+      }
+    };
+  }, []);
+
   const showReminderBanner = (msg: string) => {
     setReminderToast(msg);
-    window.setTimeout(() => {
+    if (reminderTimerRef.current !== null) {
+      window.clearTimeout(reminderTimerRef.current);
+    }
+    reminderTimerRef.current = window.setTimeout(() => {
+      reminderTimerRef.current = null;
       setReminderToast((prev) => (prev === msg ? null : prev));
     }, 5500);
   };
@@ -470,7 +484,7 @@ export function ScheduleSection({
                 key={opt.minutes}
                 type="button"
                 onClick={() => setReminderLeadMinutes(opt.minutes)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-all cursor-pointer ${
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white shadow-xs'
                     : 'bg-white/75 dark:bg-[#161224]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:border-[#6D4AFF]'
@@ -487,7 +501,7 @@ export function ScheduleSection({
           <button
             type="button"
             onClick={() => handleDownloadPhoneCalendar(ev)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-[0_10px_22px_-10px_rgba(109,74,255,0.65)] transition-all cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-[0_10px_22px_-10px_rgba(109,74,255,0.65)] transition-colors cursor-pointer"
           >
             <CalendarPlus className="w-3.5 h-3.5" />
             <span>
@@ -500,7 +514,7 @@ export function ScheduleSection({
             target="_blank"
             rel="noreferrer"
             onClick={() => handleGoogleCalendarClick(ev)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/85 dark:bg-[#221A3C]/85 border border-[#DFD6FF] dark:border-[#3E326B] hover:border-[#6D4AFF] text-[#4930A8] dark:text-[#EFEAFF] text-xs font-semibold transition-all"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/85 dark:bg-[#221A3C]/85 border border-[#DFD6FF] dark:border-[#3E326B] hover:border-[#6D4AFF] text-[#4930A8] dark:text-[#EFEAFF] text-xs font-semibold transition-colors"
           >
             <ExternalLink className="w-3.5 h-3.5 text-[#6D4AFF]" />
             <span>Google Calendar</span>
@@ -510,7 +524,7 @@ export function ScheduleSection({
             type="button"
             onClick={() => handleTogglePersonalReminder(ev)}
             aria-pressed={isPinned}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-semibold transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-semibold transition-colors cursor-pointer ${
               isPinned
                 ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
                 : 'bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
@@ -633,7 +647,7 @@ export function ScheduleSection({
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.08 }}
+        viewport={{ once: true, amount: 0.05 }}
         transition={{ duration: 0.3 }}
         className="max-w-7xl mx-auto px-4 sm:px-6 space-y-5"
       >
@@ -671,7 +685,7 @@ export function ScheduleSection({
               <button
                 type="button"
                 onClick={() => setOnlyMyAppointments((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border transition-all cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                   onlyMyAppointments
                     ? 'bg-emerald-600/95 border-emerald-500 text-white shadow-[0_10px_24px_-10px_rgba(16,185,129,0.55)]'
                     : 'bg-[#EFEAFF] dark:bg-[#231C3E] border-[#DFD6FF]/85 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
@@ -692,7 +706,7 @@ export function ScheduleSection({
                     key={mode}
                     type="button"
                     onClick={() => setTypeFilter(mode)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       typeFilter === mode
                         ? 'bg-[#6D4AFF]/95 text-white shadow-xs'
                         : 'text-[#4930A8] dark:text-[#D5C9FF] hover:bg-white/60 dark:hover:bg-[#2A2245]'
@@ -708,7 +722,7 @@ export function ScheduleSection({
                 <button
                   type="button"
                   onClick={() => setViewMode('calendar')}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     viewMode === 'calendar'
                       ? 'bg-[#6D4AFF]/95 text-white shadow-xs'
                       : 'text-[#4930A8] dark:text-[#D5C9FF] hover:bg-white/60 dark:hover:bg-[#2A2245]'
@@ -720,7 +734,7 @@ export function ScheduleSection({
                 <button
                   type="button"
                   onClick={() => setViewMode('list')}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     viewMode === 'list'
                       ? 'bg-[#6D4AFF]/95 text-white shadow-xs'
                       : 'text-[#4930A8] dark:text-[#D5C9FF] hover:bg-white/60 dark:hover:bg-[#2A2245]'
@@ -736,7 +750,7 @@ export function ScheduleSection({
               <button
                 type="button"
                 onClick={onOpenFullPage}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#6D4AFF] hover:bg-[#5B35F0] text-white text-xs sm:text-sm font-semibold shadow-[0_12px_28px_-10px_rgba(109,74,255,0.55)] transition-all cursor-pointer self-start lg:self-end whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#6D4AFF] hover:bg-[#5B35F0] text-white text-xs sm:text-sm font-semibold shadow-[0_12px_28px_-10px_rgba(109,74,255,0.55)] transition-colors cursor-pointer self-start lg:self-end whitespace-nowrap"
               >
                 <CalendarIcon className="w-4 h-4" />
                 <span>
@@ -798,7 +812,7 @@ export function ScheduleSection({
                   <button
                     type="button"
                     onClick={onOpenFullPage}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF]/80 dark:bg-[#261E42]/80 border border-[#DFD6FF]/85 dark:border-[#392E63] hover:bg-[#6D4AFF] text-[#4930A8] dark:text-[#D5C9FF] hover:text-white text-xs font-semibold transition-all cursor-pointer shrink-0 self-start sm:self-center whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF]/80 dark:bg-[#261E42]/80 border border-[#DFD6FF]/85 dark:border-[#392E63] hover:bg-[#6D4AFF] text-[#4930A8] dark:text-[#D5C9FF] hover:text-white text-xs font-semibold transition-colors cursor-pointer shrink-0 self-start sm:self-center whitespace-nowrap"
                   >
                     <span>{isEn ? 'Browse Full Calendar' : 'เปิดปฏิทินตารางงานทั้งหมด'}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -815,7 +829,7 @@ export function ScheduleSection({
                       key={ev.id}
                       type="button"
                       onClick={() => onSelectEvent(ev)}
-                      className="group text-left p-4 rounded-3xl border border-[#DFD6FF]/75 dark:border-[#342A5B] bg-[#F8F5FF]/75 dark:bg-[#1B172C]/75 hover:border-[#6D4AFF] transition-all flex items-center gap-4 cursor-pointer"
+                      className="group text-left p-4 rounded-3xl border border-[#DFD6FF]/75 dark:border-[#342A5B] bg-[#F8F5FF]/75 dark:bg-[#1B172C]/75 hover:border-[#6D4AFF] transition-colors flex items-center gap-4 cursor-pointer"
                     >
                       <div
                         className={`w-13 h-13 rounded-2xl flex flex-col items-center justify-center shrink-0 ${unitStyle.selectedTileClass}`}
@@ -849,10 +863,11 @@ export function ScheduleSection({
             <AnimatePresence>
               {reminderToast && (
                 <motion.div
+                  key="schedule-reminder-toast"
                   initial={{ opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
-                  className="rounded-2xl border border-emerald-300/80 dark:border-emerald-800 bg-emerald-50/85 dark:bg-emerald-950/50 backdrop-blur-md px-4 py-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-3"
+                  className="rounded-2xl border border-emerald-300/80 dark:border-emerald-800 bg-emerald-50/92 dark:bg-emerald-950/65 px-4 py-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-3"
                 >
                   <span className="inline-flex items-center gap-2">
                     <Sparkles className="w-4 h-4 shrink-0" />
@@ -876,7 +891,7 @@ export function ScheduleSection({
                   key={token}
                   type="button"
                   onClick={() => setArtistFilter(token)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     artistFilter === token
                       ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white shadow-xs'
                       : 'bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
@@ -993,7 +1008,7 @@ export function ScheduleSection({
                             key={day}
                             type="button"
                             onClick={() => handleSelectCalendarDay(day, dayEvents)}
-                            className={`relative aspect-square min-h-[44px] sm:min-h-[50px] rounded-2xl p-1.5 flex flex-col items-center justify-between transition-all cursor-pointer border ${
+                            className={`relative aspect-square min-h-[44px] sm:min-h-[50px] rounded-2xl p-1.5 flex flex-col items-center justify-between transition-[background-color,border-color,color,box-shadow] cursor-pointer border ${
                               isSelected
                                 ? hasEvents
                                   ? primaryStyle.selectedTileClass
@@ -1219,7 +1234,7 @@ export function ScheduleSection({
                               const el = document.getElementById(`schedule-day-event-${ev.id}`);
                               el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                             }}
-                            className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
+                            className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
                               activeRightEvent?.id === ev.id
                                 ? 'bg-[#6D4AFF] text-white shadow-xs'
                                 : 'bg-[#EFEAFF]/75 dark:bg-[#1C1730] border border-[#DFD6FF]/80 dark:border-[#2E2945] text-[#4930A8] dark:text-[#F4F3F8] hover:border-[#6D4AFF]'
@@ -1340,7 +1355,7 @@ export function ScheduleSection({
                                       href={ev.officialLink}
                                       target="_blank"
                                       rel="noreferrer"
-                                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-xs transition-all"
+                                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-xs transition-colors"
                                     >
                                       <ExternalLink className="w-3.5 h-3.5" />
                                       <span>{isEn ? 'Official Link' : 'ลิงก์ประกาศทางการ'}</span>
@@ -1390,7 +1405,7 @@ export function ScheduleSection({
                           <button
                             type="button"
                             onClick={() => setOnlyMyAppointments(false)}
-                            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#EFEAFF]/85 dark:bg-[#261E42]/85 border border-[#DFD6FF]/85 dark:border-[#392E63] hover:bg-[#E4DBFF] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] transition-all cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#EFEAFF]/85 dark:bg-[#261E42]/85 border border-[#DFD6FF]/85 dark:border-[#392E63] hover:bg-[#E4DBFF] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] transition-colors cursor-pointer"
                           >
                             <CalendarIcon className="w-3.5 h-3.5 text-[#6D4AFF]" />
                             <span>{isEn ? 'Show All Official Schedules' : 'แสดงตารางงานทั้งหมด'}</span>
@@ -1545,6 +1560,7 @@ export function ScheduleSection({
         <AnimatePresence>
           {selectedEvent && (
             <motion.div
+              key="schedule-detail-modal"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -1648,7 +1664,7 @@ export function ScheduleSection({
                         href={selectedEvent.officialLink}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs font-semibold transition-all"
+                        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs font-semibold transition-colors"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         <span>{isEn ? 'Official Announcement' : 'ลิงก์ประกาศทางการ'}</span>
@@ -1679,6 +1695,7 @@ export function ScheduleSection({
         <AnimatePresence>
           {overviewPosterUrl && (
             <motion.div
+              key="schedule-overview-poster"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}

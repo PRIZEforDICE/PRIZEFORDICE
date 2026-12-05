@@ -90,7 +90,7 @@ export function WorksSection({
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.12 }}
+        viewport={{ once: true, amount: 0.05 }}
         transition={{ duration: 0.35 }}
         className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8"
       >
@@ -128,7 +128,7 @@ export function WorksSection({
                 target="_blank"
                 rel="noreferrer"
                 aria-label="DICETUBE"
-                className="group inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[#DFD6FF]/90 dark:border-[#392E63] bg-white/95 dark:bg-[#1E1736]/95 hover:border-[#6D4AFF] shadow-xs transition-all cursor-pointer"
+                className="group inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[#DFD6FF]/90 dark:border-[#392E63] bg-white/95 dark:bg-[#1E1736]/95 hover:border-[#6D4AFF] shadow-xs transition-colors cursor-pointer"
               >
                 <span className="w-5 h-5 rounded-full bg-rose-500/15 text-rose-500 inline-flex items-center justify-center shrink-0">
                   <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
@@ -150,7 +150,7 @@ export function WorksSection({
               <button
                 type="button"
                 onClick={() => onNavigateWorks('/works')}
-                className="px-5 py-2.5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] transition-all cursor-pointer"
+                className="px-5 py-2.5 rounded-full border border-[#DFD6FF]/85 dark:border-[#392E63] bg-[#EFEAFF] dark:bg-[#251D40] text-xs font-semibold text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] transition-colors cursor-pointer"
               >
                 {isEn ? 'All Song & Album →' : 'ดู All Song & Album →'}
               </button>
@@ -184,7 +184,7 @@ export function WorksSection({
                     key={block.slug}
                     type="button"
                     onClick={() => onNavigateWorks(block.href)}
-                    className="group relative overflow-hidden text-left rounded-3xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] hover:border-[#6D4AFF] flex flex-col justify-between transition-all hover:-translate-y-0.5 shadow-xs hover:shadow-[0_18px_36px_-14px_rgba(109,74,255,0.2)] cursor-pointer"
+                    className="group relative overflow-hidden text-left rounded-3xl border border-[#E6E3EF] dark:border-[#282438] bg-white dark:bg-[#15131E] hover:border-[#6D4AFF] flex flex-col justify-between transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 shadow-xs hover:shadow-[0_18px_36px_-14px_rgba(109,74,255,0.2)] cursor-pointer"
                   >
                     <span
                       aria-hidden="true"
@@ -239,22 +239,28 @@ export function WorksSection({
             </div>
 
             {/* Cinematic DICETUBE Video Portal Spotlight */}
-            <motion.a
+            <a
               href={DICETUBE_URL}
               target="_blank"
               rel="noreferrer"
-              whileHover={{ y: -3 }}
-              transition={{ duration: 0.25 }}
-              className="group relative block overflow-hidden rounded-3xl border border-[#3E2C75]/75 bg-gradient-to-br from-[#0F0B1D] via-[#1C1239] to-[#2D144E] p-7 sm:p-9 text-white shadow-[0_24px_56px_-18px_rgba(73,48,168,0.55)]"
+              className="group relative block overflow-hidden rounded-3xl border border-[#3E2C75]/75 bg-gradient-to-br from-[#0F0B1D] via-[#1C1239] to-[#2D144E] p-7 sm:p-9 text-white shadow-[0_24px_56px_-18px_rgba(73,48,168,0.55)] hover:-translate-y-0.5 transition-transform duration-200"
             >
-              {/* Ambient Cinema Light Blooms */}
+              {/* Ambient Cinema Light Blooms (pure radial gradients — zero blur-3xl) */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-24 -left-16 w-72 h-72 rounded-full bg-[#6D4AFF]/30 blur-3xl group-hover:bg-[#6D4AFF]/45 transition-colors duration-500"
+                className="pointer-events-none absolute -top-24 -left-16 w-80 h-80 rounded-full opacity-70 group-hover:opacity-100 transition-opacity duration-300"
+                style={{
+                  background:
+                    'radial-gradient(circle, rgba(109,74,255,0.38) 0%, transparent 70%)',
+                }}
               />
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -bottom-24 right-8 w-80 h-80 rounded-full bg-rose-500/20 blur-3xl group-hover:bg-fuchsia-500/30 transition-colors duration-500"
+                className="pointer-events-none absolute -bottom-24 right-8 w-96 h-96 rounded-full opacity-65 group-hover:opacity-100 transition-opacity duration-300"
+                style={{
+                  background:
+                    'radial-gradient(circle, rgba(244,63,94,0.28) 0%, rgba(217,70,239,0.14) 45%, transparent 72%)',
+                }}
               />
               <span
                 aria-hidden="true"
@@ -315,7 +321,7 @@ export function WorksSection({
                   </span>
                 </div>
               </div>
-            </motion.a>
+            </a>
           </div>
         ) : (
           <>
@@ -326,7 +332,7 @@ export function WorksSection({
                   key={block.slug}
                   type="button"
                   onClick={() => onNavigateWorks(block.href)}
-                  className={`px-4 py-1.5 rounded-full text-xs font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-4 py-1.5 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     activeSlug === block.slug
                       ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white shadow-xs'
                       : 'bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF]'
@@ -340,7 +346,7 @@ export function WorksSection({
                 target="_blank"
                 rel="noreferrer"
                 aria-label="DICETUBE"
-                className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border bg-white/85 dark:bg-[#1F1736]/85 border-[#DFD6FF]/90 dark:border-[#392E63] hover:border-[#6D4AFF] transition-all whitespace-nowrap shrink-0"
+                className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border bg-white/85 dark:bg-[#1F1736]/85 border-[#DFD6FF]/90 dark:border-[#392E63] hover:border-[#6D4AFF] transition-colors whitespace-nowrap shrink-0"
               >
                 <Play className="w-3 h-3 fill-rose-500 text-rose-500 shrink-0" />
                 <span className="relative block w-[74px] h-[20px] overflow-hidden shrink-0">
@@ -446,17 +452,19 @@ export function WorksSection({
 
             {/* Compact DICETUBE Spotlight Banner below homepage / subpage grid */}
             {!activeSlug && (
-              <motion.a
+              <a
                 href={DICETUBE_URL}
                 target="_blank"
                 rel="noreferrer"
-                whileHover={{ y: -2 }}
-                transition={{ duration: 0.22 }}
-                className="group relative block overflow-hidden rounded-3xl border border-[#3E2C75]/65 bg-gradient-to-r from-[#110C22] via-[#1E143D] to-[#2B144C] p-5 sm:p-7 text-white shadow-[0_18px_44px_-16px_rgba(73,48,168,0.45)]"
+                className="group relative block overflow-hidden rounded-3xl border border-[#3E2C75]/65 bg-gradient-to-r from-[#110C22] via-[#1E143D] to-[#2B144C] p-5 sm:p-7 text-white shadow-[0_18px_44px_-16px_rgba(73,48,168,0.45)] hover:-translate-y-0.5 transition-transform duration-200"
               >
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -right-12 -top-16 w-64 h-64 rounded-full bg-rose-500/20 blur-3xl group-hover:bg-fuchsia-500/30 transition-colors"
+                  className="pointer-events-none absolute -right-12 -top-16 w-72 h-72 rounded-full opacity-70 group-hover:opacity-100 transition-opacity duration-300"
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(244,63,94,0.28) 0%, rgba(217,70,239,0.12) 45%, transparent 72%)',
+                  }}
                 />
                 <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
                   <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
@@ -488,7 +496,7 @@ export function WorksSection({
                     <ExternalLink className="w-3.5 h-3.5 text-[#6D4AFF]" />
                   </span>
                 </div>
-              </motion.a>
+              </a>
             )}
           </>
         )}
@@ -499,6 +507,7 @@ export function WorksSection({
         <AnimatePresence>
           {selectedWork && (
             <motion.div
+              key="work-detail-modal"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -558,7 +567,7 @@ export function WorksSection({
                             key={`${url}-${idx}`}
                             type="button"
                             onClick={() => setActiveModalMedia(url)}
-                            className={`w-20 h-14 rounded-lg overflow-hidden border shrink-0 cursor-pointer transition-all ${
+                            className={`w-20 h-14 rounded-lg overflow-hidden border shrink-0 cursor-pointer transition-[border-color,opacity] ${
                               isSelectedImg
                                 ? 'border-[#6D4AFF] ring-2 ring-[#6D4AFF]/40'
                                 : 'border-[#E6E3EF] dark:border-[#282438] opacity-80 hover:opacity-100'
@@ -633,7 +642,7 @@ export function WorksSection({
                   href={selectedWork.externalUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-xs transition-all"
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#5B35F0] text-white text-xs font-semibold shadow-xs transition-colors"
                 >
                   <span>
                     {isEn ? `Open on ${selectedWork.platformLabel}` : `เปิดบน ${selectedWork.platformLabel}`}

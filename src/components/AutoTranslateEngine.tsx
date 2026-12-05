@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Language, useLanguage } from '../context/LanguageContext';
 import { lookupUiTranslation } from '../data/uiTranslations';
-import { lookupCmsCustomTranslation } from '../services/cmsStore';
+import { cmsStore } from '../services/cmsStore';
 
 const SKIP_TAGS = new Set([
   'SCRIPT',
@@ -350,14 +350,27 @@ export function AutoTranslateEngine() {
     let idleCallbackId: number | null = null;
     let isDisposed = false;
 
+    const getCustomMap = () => {
+      const allCustom = cmsStore.getCmsTranslations();
+      const langMap = allCustom?.[lang];
+      return langMap && typeof langMap === 'object' ? langMap : null;
+    };
+
+    const lookupCustom = (customMap: Record<string, string> | null, text: string): string | null => {
+      if (!customMap) return null;
+      const hit = customMap[text];
+      return typeof hit === 'string' && hit.trim() ? hit.trim() : null;
+    };
+
     const applyMapToNodes = (
       nodesToCheck: Array<{ node: Text; source: string; trimmed: string }>,
       fieldsToCheck: Array<{ field: HTMLInputElement | HTMLTextAreaElement; source: string; trimmed: string }>,
       lookupMap: Record<string, string>
     ) => {
+      const customMap = getCustomMap();
       for (const entry of nodesToCheck) {
         if (!entry.node.isConnected) continue;
-        const custom = lookupCmsCustomTranslation(entry.trimmed, lang);
+        const custom = lookupCustom(customMap, entry.trimmed);
         const instant = lookupUiTranslation(entry.trimmed, lang);
         const tr = custom || instant || lookupMap[entry.trimmed];
         if (tr && (Boolean(custom) || !isPoisonedIdentity(entry.trimmed, tr, lang))) {
@@ -371,7 +384,7 @@ export function AutoTranslateEngine() {
 
       for (const entry of fieldsToCheck) {
         if (!entry.field.isConnected) continue;
-        const custom = lookupCmsCustomTranslation(entry.trimmed, lang);
+        const custom = lookupCustom(customMap, entry.trimmed);
         const instant = lookupUiTranslation(entry.trimmed, lang);
         const tr = custom || instant || lookupMap[entry.trimmed];
         if (tr && (Boolean(custom) || !isPoisonedIdentity(entry.trimmed, tr, lang))) {
@@ -386,6 +399,7 @@ export function AutoTranslateEngine() {
     const processDomTree = async () => {
       if (isDisposed || currentRunId !== runIdRef.current) return;
       const cache = memCacheRef.current.get(lang) || {};
+      const customMap = getCustomMap();
       const nodesToCheck: Array<{ node: Text; source: string; trimmed: string }> = [];
       const fieldsToCheck: Array<{
         field: HTMLInputElement | HTMLTextAreaElement;
@@ -455,7 +469,7 @@ export function AutoTranslateEngine() {
 
       const missingSet = new Set<string>();
       for (const entry of nodesToCheck) {
-        const custom = lookupCmsCustomTranslation(entry.trimmed, lang);
+        const custom = lookupCustom(customMap, entry.trimmed);
         const instant = lookupUiTranslation(entry.trimmed, lang);
         const cachedValue = custom || instant || cache[entry.trimmed];
         if (cachedValue && (Boolean(custom) || !isPoisonedIdentity(entry.trimmed, cachedValue, lang))) {
@@ -473,7 +487,7 @@ export function AutoTranslateEngine() {
       }
 
       for (const entry of fieldsToCheck) {
-        const custom = lookupCmsCustomTranslation(entry.trimmed, lang);
+        const custom = lookupCustom(customMap, entry.trimmed);
         const instant = lookupUiTranslation(entry.trimmed, lang);
         const cachedValue = custom || instant || cache[entry.trimmed];
         if (cachedValue && (Boolean(custom) || !isPoisonedIdentity(entry.trimmed, cachedValue, lang))) {

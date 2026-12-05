@@ -235,13 +235,20 @@ function AppContent() {
 
   // Trigger re-read whenever Admin CMS updates, hydrate server state on mount, and re-sync when switching tabs/windows
   useEffect(() => {
+    let lastTabSyncAt = Date.now();
+    const triggerCoalescedTabSync = () => {
+      const now = Date.now();
+      if (now - lastTabSyncAt < 1500) return;
+      lastTabSyncAt = now;
+      void cmsStore.hydrateFromServer({ force: true });
+    };
     const onCmsUpdated = () => setCmsVersion((prev) => prev + 1);
     const onWindowFocus = () => {
-      void cmsStore.hydrateFromServer({ force: true });
+      triggerCoalescedTabSync();
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        void cmsStore.hydrateFromServer({ force: true });
+        triggerCoalescedTabSync();
       }
     };
     window.addEventListener('pfd-cms-updated', onCmsUpdated);
@@ -621,7 +628,7 @@ function AppContent() {
           initialUploadMode={pathname === '/gallery/upload'}
           uploaderKeyFromRoute={uploaderKeyFromRoute}
           isDark={isDark}
-          onToggleTheme={() => setIsDark((prev) => !prev)}
+          onToggleTheme={handleToggleTheme}
           onNavigate={(path) => navigateTo(path)}
         />
       );
@@ -798,7 +805,7 @@ function AppContent() {
             megaColumns={navigation.megaMenuColumns}
             spotlights={navigation.megaMenuSpotlights}
             isDark={isDark}
-            onToggleTheme={() => setIsDark((prev) => !prev)}
+            onToggleTheme={handleToggleTheme}
             onOpenSearch={() => navigateTo('/search')}
             onNavigatePage={navigateTo}
           />

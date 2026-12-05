@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useMemberAuth } from '../context/MemberAuthContext';
 import { DiceMark, DicePrismStrip } from './DiceMark';
@@ -82,6 +82,13 @@ export function MemberLoginPage({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   // Forgot password separated steps
   const [forgotEmail, setForgotEmail] = useState('');
@@ -227,7 +234,11 @@ export function MemberLoginPage({
     try {
       await navigator.clipboard.writeText(lastRecoveryKey);
       setCopiedKey(true);
-      window.setTimeout(() => setCopiedKey(false), 2000);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedKey(false);
+      }, 2000);
     } catch {
       // Clipboard blocked
     }
@@ -235,13 +246,13 @@ export function MemberLoginPage({
 
   return (
     <section className="relative pt-28 pb-20 min-h-[82vh] flex items-center">
-      {/* Subtle Prismatic Translucent Glow Backdrop */}
+      {/* Subtle Prismatic Translucent Glow Backdrop (pure radial gradient — zero blur-3xl) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 w-[620px] h-[340px] rounded-full opacity-45 dark:opacity-25 blur-3xl"
+        className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 w-[680px] h-[380px] rounded-full opacity-55 dark:opacity-35"
         style={{
           background:
-            'radial-gradient(circle, rgba(109,74,255,0.22) 0%, rgba(217,70,239,0.12) 48%, transparent 74%)',
+            'radial-gradient(circle, rgba(109,74,255,0.24) 0%, rgba(217,70,239,0.12) 48%, transparent 74%)',
         }}
       />
 
@@ -250,7 +261,7 @@ export function MemberLoginPage({
           <button
             type="button"
             onClick={() => onNavigate('/')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF]/80 dark:bg-[#2A214B]/75 hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF] border border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 backdrop-blur-md text-xs font-semibold transition-all cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF] border border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 text-xs font-semibold transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>{isEn ? 'Back to Home' : 'กลับหน้าหลัก'}</span>
@@ -347,7 +358,7 @@ export function MemberLoginPage({
                 <button
                   type="button"
                   onClick={navigateAfterAuth}
-                  className="w-full py-2.5 rounded-full bg-[#6D4AFF]/88 hover:bg-[#6D4AFF] text-white font-semibold transition-all cursor-pointer"
+                  className="w-full py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#6D4AFF] text-white font-semibold transition-colors cursor-pointer"
                 >
                   {isEn ? 'Continue to Account' : 'เข้าใช้งานบัญชีต่อทันที →'}
                 </button>
@@ -365,7 +376,7 @@ export function MemberLoginPage({
                 <button
                   type="button"
                   onClick={() => onNavigate('/dashboard')}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#6D4AFF]/88 hover:bg-[#6D4AFF] text-white text-xs font-semibold shadow-sm transition-all cursor-pointer"
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#6D4AFF]/90 hover:bg-[#6D4AFF] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
                 >
                   <LayoutDashboard className="w-4 h-4" />
                   <span>{isEn ? 'Go to Dashboard' : 'ไปที่แดชบอร์ดของฉัน'}</span>
@@ -373,7 +384,7 @@ export function MemberLoginPage({
                 <button
                   type="button"
                   onClick={() => onNavigate('/gallery')}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#EFEAFF]/80 dark:bg-[#2A214B]/75 hover:bg-[#E2D8FF] text-[#4930A8] dark:text-[#EFEAFF] border border-[#6D4AFF]/25 text-xs font-semibold transition-all cursor-pointer"
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#EFEAFF]/80 dark:bg-[#2A214B]/75 hover:bg-[#E2D8FF] text-[#4930A8] dark:text-[#EFEAFF] border border-[#6D4AFF]/25 text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>{isEn ? 'Browse Gallery' : 'เปิดแกลเลอรี'}</span>
@@ -391,7 +402,7 @@ export function MemberLoginPage({
                 className="space-y-5 text-xs"
               >
                 {/* Sign In / Sign Up Tabs ONLY — NO Forgot Password tab paired beside them */}
-                <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-full bg-[#EFEAFF]/70 dark:bg-[#1E1835]/80 border border-[#6D4AFF]/20 dark:border-[#9E87FF]/25 backdrop-blur-md">
+                <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-full bg-[#EFEAFF] dark:bg-[#1E1835] border border-[#6D4AFF]/20 dark:border-[#9E87FF]/25">
                   <button
                     type="button"
                     onClick={() => {
@@ -399,7 +410,7 @@ export function MemberLoginPage({
                       setErrorMsg(null);
                       setInfoMsg(null);
                     }}
-                    className={`inline-flex items-center justify-center gap-1.5 py-2.5 rounded-full font-semibold transition-all cursor-pointer ${
+                    className={`inline-flex items-center justify-center gap-1.5 py-2.5 rounded-full font-semibold transition-colors cursor-pointer ${
                       mode === 'signin'
                         ? 'bg-[#6D4AFF]/90 text-white shadow-sm'
                         : 'text-[#4930A8] dark:text-[#D5C9FF] hover:bg-white/60 dark:hover:bg-[#2A214B]/60'
@@ -415,7 +426,7 @@ export function MemberLoginPage({
                       setErrorMsg(null);
                       setInfoMsg(null);
                     }}
-                    className={`inline-flex items-center justify-center gap-1.5 py-2.5 rounded-full font-semibold transition-all cursor-pointer ${
+                    className={`inline-flex items-center justify-center gap-1.5 py-2.5 rounded-full font-semibold transition-colors cursor-pointer ${
                       mode === 'signup'
                         ? 'bg-[#6D4AFF]/90 text-white shadow-sm'
                         : 'text-[#4930A8] dark:text-[#D5C9FF] hover:bg-white/60 dark:hover:bg-[#2A214B]/60'
@@ -432,7 +443,7 @@ export function MemberLoginPage({
                     type="button"
                     disabled={isLoading}
                     onClick={() => void handleGoogle()}
-                    className="h-11 px-4 rounded-full bg-[#EFEAFF]/75 dark:bg-[#241C42]/75 hover:bg-[#E2D8FF] dark:hover:bg-[#312659] border border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 text-[#22212A] dark:text-[#F4F3F8] font-semibold inline-flex items-center justify-center gap-2 backdrop-blur-md transition-all cursor-pointer disabled:opacity-60"
+                    className="h-11 px-4 rounded-full bg-[#EFEAFF] dark:bg-[#241C42] hover:bg-[#E2D8FF] dark:hover:bg-[#312659] border border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 text-[#22212A] dark:text-[#F4F3F8] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
                   >
                     <GoogleGlyph />
                     <span>{isEn ? 'Continue with Google' : 'เข้าสู่ระบบด้วย Google'}</span>
@@ -441,7 +452,7 @@ export function MemberLoginPage({
                     type="button"
                     disabled={isLoading}
                     onClick={() => void handleX()}
-                    className="h-11 px-4 rounded-full bg-[#1C172B]/88 hover:bg-[#14111F] border border-[#6D4AFF]/35 text-white font-semibold inline-flex items-center justify-center gap-2 backdrop-blur-md transition-all cursor-pointer disabled:opacity-60"
+                    className="h-11 px-4 rounded-full bg-[#1C172B] hover:bg-[#14111F] border border-[#6D4AFF]/35 text-white font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
                   >
                     <XBrandGlyph />
                     <span>{isEn ? 'Continue with X' : 'เข้าสู่ระบบด้วย X'}</span>
@@ -528,7 +539,7 @@ export function MemberLoginPage({
                   <button
                     type="submit"
                     disabled={isLoading}
-                    className="w-full h-11 inline-flex items-center justify-center gap-2 rounded-full bg-[#6D4AFF]/88 hover:bg-[#6D4AFF] disabled:opacity-60 text-white font-semibold border border-white/25 backdrop-blur-md shadow-[0_12px_28px_-10px_rgba(109,74,255,0.55)] transition-all cursor-pointer"
+                    className="w-full h-11 inline-flex items-center justify-center gap-2 rounded-full bg-[#6D4AFF] hover:bg-[#5B3DF5] disabled:opacity-60 text-white font-semibold border border-white/25 shadow-[0_12px_28px_-10px_rgba(109,74,255,0.55)] transition-colors cursor-pointer"
                   >
                     {isLoading ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -585,7 +596,7 @@ export function MemberLoginPage({
                   setErrorMsg(null);
                   setInfoMsg(null);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#EFEAFF]/80 dark:bg-[#2A214B]/75 hover:bg-[#E2D8FF] text-[#4930A8] dark:text-[#D5C9FF] border border-[#6D4AFF]/25 font-semibold transition-all cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] text-[#4930A8] dark:text-[#D5C9FF] border border-[#6D4AFF]/25 font-semibold transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>{isEn ? 'Back to Sign In' : 'กลับไปหน้าเข้าสู่ระบบ'}</span>
@@ -637,7 +648,7 @@ export function MemberLoginPage({
                   <button
                     type="submit"
                     disabled={isLoading || !forgotEmail.trim()}
-                    className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF]/88 hover:bg-[#6D4AFF] disabled:opacity-55 text-white font-semibold cursor-pointer shrink-0 transition-all"
+                    className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-full bg-[#6D4AFF] hover:bg-[#5B3DF5] disabled:opacity-55 text-white font-semibold cursor-pointer shrink-0 transition-colors"
                   >
                     {isLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
                     <span>
@@ -813,7 +824,7 @@ export function MemberLoginPage({
                     <button
                       type="submit"
                       disabled={isLoading || !isSection2Ready}
-                      className="w-full h-11 inline-flex items-center justify-center gap-2 rounded-full bg-[#6D4AFF]/88 hover:bg-[#6D4AFF] disabled:opacity-50 text-white font-semibold transition-all cursor-pointer"
+                      className="w-full h-11 inline-flex items-center justify-center gap-2 rounded-full bg-[#6D4AFF] hover:bg-[#5B3DF5] disabled:opacity-50 text-white font-semibold transition-colors cursor-pointer"
                     >
                       {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
                       <span>{isEn ? 'Confirm New Password' : 'ยืนยันตั้งรหัสผ่านใหม่'}</span>
