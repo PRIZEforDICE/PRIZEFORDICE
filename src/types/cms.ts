@@ -284,6 +284,8 @@ export interface TodayUpdateItem {
   image: string;
   imageAlt: string;
   linkUrl: string;
+  videoUrl?: string;
+  mediaType?: 'image' | 'video';
 }
 
 export interface AnnouncementItem {

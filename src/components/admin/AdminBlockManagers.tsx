@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Film,
   GripVertical,
   Image as ImageIcon,
   LayoutList,
@@ -61,7 +62,7 @@ import {
   WorkItem,
   WorkSectionSlug,
 } from '../../types/cms';
-import { SmartMedia } from '../SmartMedia';
+import { isAnyVideoUrl, SmartMedia } from '../SmartMedia';
 import { AdminMediaUploader } from './AdminMediaUploader';
 import {
   AdminMultiLangBar,
@@ -575,6 +576,7 @@ export function AdminTodayUpdateManager() {
     summary: '',
     tag: '',
     image: '',
+    videoUrl: '',
     linkUrl: '',
   });
 
@@ -597,6 +599,9 @@ export function AdminTodayUpdateManager() {
       .split(',')
       .map((t) => t.trim())
       .filter(Boolean);
+    const rawImage = newUpdate.image.trim();
+    const rawVideo = newUpdate.videoUrl.trim();
+    const hasVideo = Boolean(rawVideo) || isAnyVideoUrl(rawImage);
     const nextItem: TodayUpdateItem = {
       id: `tu-${Date.now()}`,
       tags: tags.length > 0 ? tags : ['TODAY UPDATE'],
@@ -612,13 +617,17 @@ export function AdminTodayUpdateManager() {
       readTime: '2 min read',
       likesCount: 0,
       viewsCount: 1,
-      image: newUpdate.image.trim() || '/src/assets/images/news_lead_showcase_1795877650029.jpg',
+      image:
+        rawImage ||
+        (rawVideo ? '' : '/src/assets/images/news_lead_showcase_1795877650029.jpg'),
       imageAlt: newUpdate.title.trim(),
       linkUrl: newUpdate.linkUrl.trim() || '/news',
+      videoUrl: rawVideo || undefined,
+      mediaType: hasVideo ? 'video' : 'image',
     };
     const nextList = [nextItem, ...updates];
     const resetForm = () => {
-      setNewUpdate({ title: '', summary: '', tag: '', image: '', linkUrl: '' });
+      setNewUpdate({ title: '', summary: '', tag: '', image: '', videoUrl: '', linkUrl: '' });
       setShowAdd(false);
       setPendingConfirm(null);
     };
@@ -666,11 +675,20 @@ export function AdminTodayUpdateManager() {
             onSubmit={handleAddSubmit}
             className="space-y-3 rounded-xl bg-[#FAF9FC] dark:bg-[#110F18] p-4 border border-[#E6E3EF] dark:border-[#282438]"
           >
-            <AdminMediaUploader
-              label="อัปโหลดภาพหรือวิดีโอ"
-              value={newUpdate.image}
-              onChange={(url) => setNewUpdate({ ...newUpdate, image: url })}
-            />
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <AdminMediaUploader
+                label="รูปภาพปก / ภาพประกอบ (หรืออัปโหลดวิดีโอ)"
+                value={newUpdate.image}
+                onChange={(url) => setNewUpdate({ ...newUpdate, image: url })}
+              />
+              <AdminMediaUploader
+                label="คลิปวิดีโอ (อัปโหลด .mp4/.webm/.mov หรือวาง URL / YouTube)"
+                accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/m4v,video/ogg"
+                helperText="อัปโหลดคลิปวิดีโอสูงสุด 50MB (.mp4, .webm, .mov, .m4v) หรือกดปุ่ม URL เพื่อวางลิงก์ YouTube / คลิปวิดีโอ"
+                value={newUpdate.videoUrl}
+                onChange={(url) => setNewUpdate({ ...newUpdate, videoUrl: url })}
+              />
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
                 <label className={labelCls}>หัวข้อ</label>
@@ -724,12 +742,22 @@ export function AdminTodayUpdateManager() {
         <Reorder.Group axis="y" values={updates} onReorder={setUpdates} className="space-y-2.5">
           {updates.map((u, idx) => {
             const isExpanded = expandedId === u.id;
+            const hasVideoClip = Boolean(u.videoUrl?.trim()) || isAnyVideoUrl(u.image);
             return (
               <DraggableRow key={u.id} item={u}>
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-3">
-                    <div className="w-16 h-12 rounded-lg overflow-hidden bg-[#171326] shrink-0">
-                      <SmartMedia src={u.image} alt={u.imageAlt} className="w-full h-full object-cover" />
+                    <div className="relative w-16 h-12 rounded-lg overflow-hidden bg-[#171326] shrink-0">
+                      <SmartMedia
+                        src={u.videoUrl || u.image}
+                        alt={u.imageAlt}
+                        className="w-full h-full object-cover"
+                      />
+                      {hasVideoClip && (
+                        <span className="absolute bottom-0.5 right-0.5 inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-black/75 text-white text-[9px] font-semibold">
+                          <Film className="w-2.5 h-2.5 text-sky-300" />
+                        </span>
+                      )}
                     </div>
                     <div className="flex-1 min-w-[180px]">
                       <p className="text-xs font-medium line-clamp-1">
@@ -738,6 +766,7 @@ export function AdminTodayUpdateManager() {
                       </p>
                       <p className="text-[11px] font-light text-[#777584] dark:text-[#A19DB2]">
                         {u.publishedDate} · {u.tags.join(', ')}
+                        {hasVideoClip ? ' · คลิปวิดีโอ' : ''}
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -761,16 +790,51 @@ export function AdminTodayUpdateManager() {
 
                   {isExpanded && (
                     <div className="pt-3 border-t border-[#ECE9F4] dark:border-[#262236] space-y-3">
-                      <AdminMediaUploader
-                        label="เปลี่ยนภาพหรือวิดีโอ"
-                        compact
-                        value={u.image}
-                        onChange={(url) =>
-                          setUpdates((prev) =>
-                            prev.map((x) => (x.id === u.id ? { ...x, image: url } : x))
-                          )
-                        }
-                      />
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                        <AdminMediaUploader
+                          label="ภาพปก / ภาพประกอบ"
+                          compact
+                          value={u.image}
+                          onChange={(url) =>
+                            setUpdates((prev) =>
+                              prev.map((x) =>
+                                x.id === u.id
+                                  ? {
+                                      ...x,
+                                      image: url,
+                                      mediaType:
+                                        Boolean(x.videoUrl?.trim()) || isAnyVideoUrl(url)
+                                          ? 'video'
+                                          : 'image',
+                                    }
+                                  : x
+                              )
+                            )
+                          }
+                        />
+                        <AdminMediaUploader
+                          label="คลิปวิดีโอ (MP4 / WebM / MOV หรือ YouTube URL)"
+                          compact
+                          accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/m4v,video/ogg"
+                          value={u.videoUrl || ''}
+                          onChange={(url) =>
+                            setUpdates((prev) =>
+                              prev.map((x) =>
+                                x.id === u.id
+                                  ? {
+                                      ...x,
+                                      videoUrl: url.trim() || undefined,
+                                      mediaType:
+                                        Boolean(url.trim()) || isAnyVideoUrl(x.image)
+                                          ? 'video'
+                                          : 'image',
+                                    }
+                                  : x
+                              )
+                            )
+                          }
+                        />
+                      </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                         <input
                           className={inputCls}

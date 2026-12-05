@@ -1,7 +1,7 @@
 import { Check, Film, FolderOpen, Link2, Loader2, Upload, X } from 'lucide-react';
 import { ChangeEvent, DragEvent, useId, useRef, useState } from 'react';
 import { useAdminAuth } from '../../context/AdminAuthContext';
-import { isVideoMediaUrl, SmartMedia } from '../SmartMedia';
+import { isAnyVideoUrl, SmartMedia } from '../SmartMedia';
 
 interface AdminMediaUploaderProps {
   label?: string;
@@ -32,9 +32,9 @@ export function AdminMediaUploader({
   label,
   value = '',
   onChange,
-  accept = 'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime',
+  accept = 'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/x-m4v,video/m4v,video/ogg',
   compact = false,
-  helperText = 'รองรับรูปภาพและวิดีโอไม่มีเสียง (.mp4, .webm) สูงสุด 25MB',
+  helperText = 'รองรับรูปภาพและวิดีโอ (.mp4, .webm, .mov, .m4v) สูงสุด 50MB หรือกด URL เพื่อวางลิงก์ YouTube',
 }: AdminMediaUploaderProps) {
   const { accessToken } = useAdminAuth();
   const inputId = useId();
@@ -78,8 +78,8 @@ export function AdminMediaUploader({
 
   const uploadFile = async (file: File) => {
     setError(null);
-    if (file.size > 25 * 1024 * 1024) {
-      setError('ไฟล์ใหญ่เกิน 25MB กรุณาย่อขนาดไฟล์ก่อนอัปโหลด');
+    if (file.size > 50 * 1024 * 1024) {
+      setError('ไฟล์ใหญ่เกิน 50MB กรุณาย่อขนาดไฟล์ก่อนอัปโหลด');
       return;
     }
 
@@ -129,7 +129,7 @@ export function AdminMediaUploader({
     if (file) void uploadFile(file);
   };
 
-  const isVideo = isVideoMediaUrl(value);
+  const isVideo = isAnyVideoUrl(value);
 
   return (
     <div className="space-y-2">

@@ -414,6 +414,22 @@ const ALLOWED_UPLOAD_MIME_EXT: Record<string, string> = {
   'video/mp4': 'mp4',
   'video/webm': 'webm',
   'video/quicktime': 'mov',
+  'video/x-m4v': 'm4v',
+  'video/m4v': 'm4v',
+  'video/ogg': 'ogv',
+};
+
+const EXT_FALLBACK_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  m4v: 'video/mp4',
+  ogv: 'video/ogg',
 };
 
 function sanitizeBaseName(rawName: string): string {
@@ -3642,7 +3658,12 @@ async function startServer() {
           seen.add(url);
           const stat = await fs.stat(path.join(dir, ent.name)).catch(() => null);
           const lower = ent.name.toLowerCase();
-          const isVideo = lower.endsWith('.mp4') || lower.endsWith('.webm') || lower.endsWith('.mov');
+          const isVideo =
+            lower.endsWith('.mp4') ||
+            lower.endsWith('.webm') ||
+            lower.endsWith('.mov') ||
+            lower.endsWith('.m4v') ||
+            lower.endsWith('.ogv');
           files.push({
             url,
             label: ent.name.replace(/^\d+-/, ''),
@@ -3658,22 +3679,42 @@ async function startServer() {
     }
   });
 
-  // Protected direct file upload endpoint for images and silent videos (MP4/WebM/MOV)
+  // Protected direct file upload endpoint for images and video clips (MP4/WebM/MOV/M4V/OGV)
   app.post(
     '/api/admin/upload',
     requireAdminRole,
     express.raw({
-      type: ['image/*', 'video/mp4', 'video/webm', 'video/quicktime'],
-      limit: '25mb',
+      type: [
+        'image/*',
+        'video/mp4',
+        'video/webm',
+        'video/quicktime',
+        'video/x-m4v',
+        'video/m4v',
+        'video/ogg',
+        'application/octet-stream',
+      ],
+      limit: '50mb',
     }),
     async (req: AuthenticatedRequest, res: Response) => {
       try {
-        const rawMime = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        const headerName =
+          typeof req.headers['x-file-name'] === 'string'
+            ? decodeURIComponent(req.headers['x-file-name'])
+            : 'upload';
+        let rawMime = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        if (!ALLOWED_UPLOAD_MIME_EXT[rawMime]) {
+          const extMatch = headerName.toLowerCase().match(/\.([a-z0-9]+)$/);
+          const fallbackMime = extMatch?.[1] ? EXT_FALLBACK_MIME[extMatch[1]] : undefined;
+          if (fallbackMime) {
+            rawMime = fallbackMime;
+          }
+        }
         const ext = ALLOWED_UPLOAD_MIME_EXT[rawMime];
         if (!ext) {
           res.status(400).json({
             error: 'UNSUPPORTED_MEDIA_TYPE',
-            message: 'รองรับเฉพาะไฟล์รูปภาพ (PNG, JPG, WEBP, GIF) และวิดีโอ (MP4, WEBM, MOV)',
+            message: 'รองรับเฉพาะไฟล์รูปภาพ (PNG, JPG, WEBP, GIF) และวิดีโอ (MP4, WEBM, MOV, M4V)',
           });
           return;
         }
@@ -3686,10 +3727,6 @@ async function startServer() {
           return;
         }
 
-        const headerName =
-          typeof req.headers['x-file-name'] === 'string'
-            ? decodeURIComponent(req.headers['x-file-name'])
-            : 'upload';
         const safeBase = sanitizeBaseName(headerName);
         const uniqueSuffix = crypto.randomBytes(4).toString('hex');
         const filename = `${Date.now()}-${safeBase}-${uniqueSuffix}.${ext}`;

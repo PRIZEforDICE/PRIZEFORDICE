@@ -5,10 +5,13 @@ import {
   BadgeCheck,
   Bookmark,
   Eye,
+  Film,
   Heart,
   Maximize2,
   Pause,
   Play,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -18,7 +21,14 @@ import { TodayUpdateItem } from '../types/cms';
 import { DiceMark } from './DiceMark';
 import { ModalPortal, useBodyScrollLock } from './ModalPortal';
 import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
-import { isSafeHttpOrRelativeUrl, isVideoMediaUrl } from './SmartMedia';
+import {
+  extractYouTubeVideoId,
+  getYouTubeEmbedUrl,
+  getYouTubeThumbnailUrl,
+  isAnyVideoUrl,
+  isSafeHttpOrRelativeUrl,
+  isVideoMediaUrl,
+} from './SmartMedia';
 import { resolveAppAssetUrl } from '../utils/assetUrl';
 
 interface TodayUpdateSectionProps {
@@ -37,6 +47,8 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
   const [isAutoPlaying, setIsAutoPlaying] = useState(true);
   const [isPausedByHover, setIsPausedByHover] = useState(false);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
+  const [isYouTubePlaying, setIsYouTubePlaying] = useState(false);
   const pageContent = usePageContent('today-update', {
     eyebrow: 'TODAY UPDATE',
     heading: '',
@@ -50,7 +62,7 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
     if (typeof Image === 'undefined') return;
     items.forEach((item) => {
       const url = resolveAppAssetUrl(item.image);
-      if (url && !isVideoMediaUrl(url)) {
+      if (url && !isAnyVideoUrl(url)) {
         const preloader = new Image();
         preloader.decoding = 'async';
         preloader.src = url;
@@ -58,14 +70,31 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
     });
   }, [items]);
 
-  // Auto-advance TODAY UPDATE carousel cleanly; pauses when hovered or lightbox open
+  const safeIndex = items.length > 0 ? activeIndex % items.length : 0;
+  const currentSlideId = items[safeIndex]?.id;
+
   useEffect(() => {
-    if (!isAutoPlaying || isPausedByHover || isLightboxOpen || items.length <= 1) return;
+    setIsMuted(true);
+    setIsYouTubePlaying(false);
+  }, [currentSlideId]);
+
+  // Auto-advance TODAY UPDATE carousel cleanly; pauses when hovered, unmuted, playing inline video, or lightbox open
+  useEffect(() => {
+    if (
+      !isAutoPlaying ||
+      isPausedByHover ||
+      isLightboxOpen ||
+      isYouTubePlaying ||
+      !isMuted ||
+      items.length <= 1
+    ) {
+      return;
+    }
     const timer = window.setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % items.length);
     }, 5500);
     return () => window.clearInterval(timer);
-  }, [isAutoPlaying, isPausedByHover, isLightboxOpen, items.length]);
+  }, [isAutoPlaying, isPausedByHover, isLightboxOpen, isYouTubePlaying, isMuted, items.length]);
 
   useEffect(() => {
     if (!isLightboxOpen) return;
@@ -84,13 +113,32 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
 
   if (pageContent.isHidden || items.length === 0) return null;
 
-  const safeIndex = activeIndex % items.length;
   const current = items[safeIndex];
   const isLiked = Boolean(likedIds[current.id]);
   const isSaved = Boolean(savedIds[current.id]);
-  const isVideo = isVideoMediaUrl(current.image);
 
-  const mediaSrc = resolveAppAssetUrl(current.image);
+  const explicitVideo = (current.videoUrl || '').trim();
+  const rawImage = (current.image || '').trim();
+  const primaryVideo = explicitVideo || (isAnyVideoUrl(rawImage) ? rawImage : '');
+  const youtubeId = extractYouTubeVideoId(primaryVideo);
+  const isYouTube = Boolean(youtubeId);
+  const isDirectVideo = Boolean(
+    primaryVideo && !isYouTube && (isVideoMediaUrl(primaryVideo) || current.mediaType === 'video')
+  );
+  const isVideo = isYouTube || isDirectVideo;
+
+  const posterSrc = rawImage && !isAnyVideoUrl(rawImage) ? resolveAppAssetUrl(rawImage) : '';
+  const mediaSrc = isVideo ? resolveAppAssetUrl(primaryVideo) : resolveAppAssetUrl(rawImage);
+  const stageImageSrc = isYouTube
+    ? posterSrc || getYouTubeThumbnailUrl(primaryVideo) || ''
+    : mediaSrc;
+  const stageYouTubeEmbedUrl = isYouTube
+    ? getYouTubeEmbedUrl(primaryVideo, { autoplay: true, muted: false })
+    : null;
+  const lightboxYouTubeEmbedUrl = isYouTube
+    ? getYouTubeEmbedUrl(primaryVideo, { autoplay: true, muted: false })
+    : null;
+
   const logoSrc = resolveAppAssetUrl(
     websiteLogo || current.authorAvatar || '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png'
   );
@@ -186,7 +234,15 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
               onClick={handleOpenLightbox}
               role="button"
               tabIndex={0}
-              aria-label={isEn ? 'Click to enlarge image' : 'คลิกเพื่อขยายรูปภาพ'}
+              aria-label={
+                isVideo
+                  ? isEn
+                    ? 'Click to watch full video'
+                    : 'คลิกเพื่อขยายดูวิดีโอ'
+                  : isEn
+                    ? 'Click to enlarge image'
+                    : 'คลิกเพื่อขยายรูปภาพ'
+              }
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
@@ -206,27 +262,47 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
               />
 
               <AnimatePresence initial={false} mode="sync">
-                {mediaSrc ? (
-                  isVideo ? (
+                {isYouTube && isYouTubePlaying && !isLightboxOpen && stageYouTubeEmbedUrl ? (
+                  <motion.div
+                    key={`yt-stage-${current.id}`}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.24, ease: 'easeOut' }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute inset-0 z-20 bg-black"
+                  >
+                    <iframe
+                      src={stageYouTubeEmbedUrl}
+                      title={current.imageAlt || current.title}
+                      allow="autoplay; encrypted-media; picture-in-picture"
+                      allowFullScreen
+                      className="w-full h-full border-0"
+                    />
+                  </motion.div>
+                ) : mediaSrc ? (
+                  isDirectVideo ? (
                     <motion.video
                       key={current.id}
                       src={mediaSrc}
-                      aria-label={current.imageAlt}
-                      muted
-                      autoPlay
+                      poster={posterSrc || undefined}
+                      aria-label={current.imageAlt || current.title}
+                      muted={isMuted}
+                      autoPlay={!isLightboxOpen}
                       loop
                       playsInline
+                      preload="auto"
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={{ duration: 0.28, ease: 'easeOut' }}
                       className="absolute inset-0 w-full h-full object-contain will-change-[opacity] [transform:translateZ(0)]"
                     />
-                  ) : (
+                  ) : stageImageSrc ? (
                     <motion.img
                       key={current.id}
-                      src={mediaSrc}
-                      alt={current.imageAlt}
+                      src={stageImageSrc}
+                      alt={current.imageAlt || current.title}
                       referrerPolicy="no-referrer"
                       decoding="async"
                       initial={{ opacity: 0 }}
@@ -235,7 +311,7 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
                       transition={{ duration: 0.28, ease: 'easeOut' }}
                       className="absolute inset-0 w-full h-full object-contain group-hover:scale-[1.015] transition-transform duration-300 will-change-[opacity] [transform:translateZ(0)]"
                     />
-                  )
+                  ) : null
                 ) : null}
               </AnimatePresence>
 
@@ -244,9 +320,76 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
                 className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/30 via-transparent to-transparent opacity-60 z-10"
               />
 
+              {isVideo && (
+                <span className="pointer-events-none absolute top-3.5 left-3.5 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/72 text-white text-[11px] font-semibold border border-white/15">
+                  <Film className="w-3.5 h-3.5 text-[#B9A7FF]" />
+                  <span>{isEn ? 'VIDEO CLIP' : 'คลิปวิดีโอ'}</span>
+                </span>
+              )}
+
+              {isYouTube && !isYouTubePlaying && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    recordTodayViewOnce(current);
+                    setIsYouTubePlaying(true);
+                  }}
+                  aria-label={isEn ? 'Play video clip' : 'เล่นคลิปวิดีโอ'}
+                  className="absolute inset-0 m-auto z-20 w-16 h-16 rounded-full bg-[#6D4AFF]/92 hover:bg-[#5B35F0] text-white shadow-[0_14px_32px_rgba(109,74,255,0.55)] inline-flex items-center justify-center transition-transform hover:scale-105 cursor-pointer"
+                >
+                  <Play className="w-7 h-7 fill-current ml-0.5" />
+                </button>
+              )}
+
+              {isYouTube && isYouTubePlaying && !isLightboxOpen && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsYouTubePlaying(false);
+                  }}
+                  aria-label={isEn ? 'Stop video' : 'หยุดวิดีโอ'}
+                  className="absolute top-3.5 right-3.5 z-30 w-8 h-8 rounded-full bg-black/75 hover:bg-black/90 text-white inline-flex items-center justify-center border border-white/20 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+
+              {isDirectVideo && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsMuted((prev) => !prev);
+                  }}
+                  aria-label={
+                    isMuted
+                      ? isEn
+                        ? 'Unmute video'
+                        : 'เปิดเสียงวิดีโอ'
+                      : isEn
+                        ? 'Mute video'
+                        : 'ปิดเสียงวิดีโอ'
+                  }
+                  className="absolute bottom-3.5 left-3.5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/72 hover:bg-[#6D4AFF] text-white text-[11px] font-semibold border border-white/15 transition-colors cursor-pointer"
+                >
+                  {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                  <span>{isMuted ? (isEn ? 'Muted' : 'ปิดเสียง') : isEn ? 'Sound On' : 'เปิดเสียง'}</span>
+                </button>
+              )}
+
               <span className="pointer-events-none absolute bottom-3.5 right-3.5 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/72 text-white text-[11px] font-medium opacity-0 group-hover:opacity-100 transition-opacity">
                 <Maximize2 className="w-3 h-3" />
-                <span>{isEn ? 'Expand' : 'กดขยายดูภาพ'}</span>
+                <span>
+                  {isVideo
+                    ? isEn
+                      ? 'Watch Full Video'
+                      : 'กดขยายดูวิดีโอ'
+                    : isEn
+                      ? 'Expand'
+                      : 'กดขยายดูภาพ'}
+                </span>
               </span>
             </div>
           </div>
@@ -440,7 +583,7 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
               <button
                 type="button"
                 onClick={() => setIsLightboxOpen(false)}
-                aria-label={isEn ? 'Close image' : 'ปิดรูปภาพ'}
+                aria-label={isVideo ? (isEn ? 'Close video' : 'ปิดวิดีโอ') : isEn ? 'Close image' : 'ปิดรูปภาพ'}
                 className="fixed top-4 right-4 z-10 w-10 h-10 rounded-full bg-black/50 hover:bg-black/80 text-white inline-flex items-center justify-center transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -454,12 +597,24 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
                 onClick={(e) => e.stopPropagation()}
                 className="relative max-w-[92vw] max-h-[90vh] flex items-center justify-center"
               >
-                {mediaSrc ? (
-                  isVideo ? (
+                {isYouTube && lightboxYouTubeEmbedUrl ? (
+                  <div className="w-[90vw] max-w-5xl aspect-video rounded-xl overflow-hidden bg-black shadow-2xl border border-white/15">
+                    <iframe
+                      key={`yt-lb-${current.id}`}
+                      src={lightboxYouTubeEmbedUrl}
+                      title={current.imageAlt || current.title}
+                      allow="autoplay; encrypted-media; picture-in-picture"
+                      allowFullScreen
+                      className="w-full h-full border-0"
+                    />
+                  </div>
+                ) : mediaSrc ? (
+                  isDirectVideo ? (
                     <video
+                      key={`lb-${current.id}-${mediaSrc}`}
                       src={mediaSrc}
-                      aria-label={current.imageAlt}
-                      muted
+                      poster={posterSrc || undefined}
+                      aria-label={current.imageAlt || current.title}
                       autoPlay
                       loop
                       playsInline
@@ -469,7 +624,7 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
                   ) : (
                     <img
                       src={mediaSrc}
-                      alt={current.imageAlt}
+                      alt={current.imageAlt || current.title}
                       referrerPolicy="no-referrer"
                       className="max-h-[88vh] max-w-[90vw] w-auto h-auto rounded-lg object-contain"
                     />
