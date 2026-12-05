@@ -1192,7 +1192,8 @@ function resolveOAuthBaseUrl(req: Request): string {
     !/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(hostCandidate) &&
     !hostCandidate.endsWith('.internal')
   ) {
-    return `${proto}://${hostCandidate}`;
+    const safeProto = hostCandidate.endsWith('.run.app') ? 'https' : proto;
+    return `${safeProto}://${hostCandidate}`;
   }
   return resolveAppBaseUrl(req);
 }
@@ -2222,9 +2223,12 @@ async function startServer() {
   // Member Auth: X (Twitter) OAuth 2.0 Configuration Status
   app.get('/api/auth/x/status', (req: Request, res: Response) => {
     const clientId = (process.env.X_CLIENT_ID || '').trim().replace(/^['"]+|['"]+$/g, '');
+    const clientSecret = (process.env.X_CLIENT_SECRET || '').trim().replace(/^['"]+|['"]+$/g, '');
     const baseUrl = resolveOAuthBaseUrl(req);
     res.json({
       configured: Boolean(clientId),
+      hasClientSecret: Boolean(clientSecret),
+      clientIdPrefix: clientId ? `${clientId.slice(0, 8)}...` : '',
       callbackUrl: `${baseUrl}/api/auth/x/callback`,
     });
   });
@@ -2233,16 +2237,6 @@ async function startServer() {
   app.get('/api/auth/x/url', (req: Request, res: Response) => {
     const clientId = (process.env.X_CLIENT_ID || '').trim().replace(/^['"]+|['"]+$/g, '');
     const baseUrl = resolveOAuthBaseUrl(req);
-    const redirectUri = `${baseUrl}/api/auth/x/callback`;
-    if (!clientId) {
-      res.status(503).json({
-        error: 'X_OAUTH_NOT_CONFIGURED',
-        callbackUrl: redirectUri,
-        message: 'ยังไม่ได้ตั้งค่า X_CLIENT_ID และ X_CLIENT_SECRET ใน Secrets ของระบบ',
-      });
-      return;
-    }
-
     const requestedOrigin = typeof req.query.origin === 'string' ? req.query.origin.trim() : '';
     let openerOrigin = baseUrl;
     if (requestedOrigin) {
@@ -2257,6 +2251,16 @@ async function startServer() {
       } catch {
         // Fallback to baseUrl
       }
+    }
+
+    const redirectUri = `${openerOrigin}/api/auth/x/callback`;
+    if (!clientId) {
+      res.status(503).json({
+        error: 'X_OAUTH_NOT_CONFIGURED',
+        callbackUrl: redirectUri,
+        message: 'ยังไม่ได้ตั้งค่า X_CLIENT_ID และ X_CLIENT_SECRET ใน Secrets ของระบบ',
+      });
+      return;
     }
 
     const state = crypto.randomBytes(24).toString('base64url');
@@ -2277,7 +2281,7 @@ async function startServer() {
       response_type: 'code',
       client_id: clientId,
       redirect_uri: redirectUri,
-      scope: 'users.read tweet.read offline.access',
+      scope: 'users.read tweet.read',
       state,
       code_challenge: codeChallenge,
       code_challenge_method: 'S256',

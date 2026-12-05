@@ -222,8 +222,8 @@ function buildMergedDiePipGeometries(
     }
   }
 
-  const socketsGeo = mergeGeometries(socketParts, false);
-  const inlaysGeo = mergeGeometries(inlayParts, false);
+  const socketsGeo = mergeGeometries(socketParts, false) ?? baseSocketGeo.clone();
+  const inlaysGeo = mergeGeometries(inlayParts, false) ?? baseInlayGeo.clone();
 
   baseSocketGeo.dispose();
   baseInlayGeo.dispose();
@@ -246,6 +246,11 @@ const _targetCoreColor = new THREE.Color();
 const _targetRingColor = new THREE.Color();
 const _tmpColorA = new THREE.Color();
 const _tmpColorB = new THREE.Color();
+const _mixColor = new THREE.Color();
+const _ghostTarget = new THREE.Vector3();
+const _crystalDir = new THREE.Vector3();
+const _rayUp = new THREE.Vector3(0, 1, 0);
+const _beamQuat = new THREE.Quaternion();
 const _dummy = new THREE.Object3D();
 
 function createGlowParticleTexture(): THREE.CanvasTexture | null {
@@ -278,12 +283,14 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
   const prevFinaleStageRef = useRef<DiceFinaleStage>(finaleStage);
   const finaleTimerRef = useRef(0);
   const explodeInitRef = useRef(false);
+  const requestStaticDrawRef = useRef<(() => void) | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
 
   useEffect(() => {
     if (moodRef.current !== mood) {
       moodRef.current = mood;
       moodTransitionRef.current = 1.6;
+      requestStaticDrawRef.current?.();
     }
   }, [mood]);
 
@@ -295,6 +302,7 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
       if (finaleStage !== 'explode') {
         explodeInitRef.current = false;
       }
+      requestStaticDrawRef.current?.();
     }
   }, [finaleStage]);
 
@@ -705,6 +713,92 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
     afterglowPoints.visible = false;
     scene.add(afterglowPoints);
 
+    // 8. 3D Iridescent Crystal Prism Shards (converge / implode / supernova explode)
+    const crystalCount = isNarrowMobile ? 24 : 36;
+    const crystalGeo = new THREE.OctahedronGeometry(0.21, 0);
+    const crystalMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      flatShading: true,
+      roughness: 0.08,
+      metalness: 0.16,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+      iridescence: 1.0,
+      iridescenceIOR: 1.45,
+      iridescenceThicknessRange: [180, 620],
+      emissive: initialMood.finaleRingColor,
+      emissiveIntensity: 0.42,
+      transparent: true,
+      opacity: 0,
+      envMapIntensity: 1.85,
+      depthWrite: false,
+    });
+    const crystalInstanced = new THREE.InstancedMesh(crystalGeo, crystalMat, crystalCount);
+    crystalInstanced.frustumCulled = false;
+    crystalInstanced.visible = false;
+    scene.add(crystalInstanced);
+
+    const crystalSpecs = Array.from({ length: crystalCount }, (_, i) => {
+      const angle = (i / crystalCount) * Math.PI * 2;
+      const phi = ((i * 7) % 11) / 11 * Math.PI - Math.PI * 0.5;
+      return {
+        angle,
+        orbitRadius: 2.2 + (i % 5) * 0.65,
+        orbitSpeed: (1.5 + (i % 4) * 0.45) * (i % 2 === 0 ? 1 : -1),
+        phi,
+        pos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        rot: new THREE.Euler(i * 0.5, i * 0.8, i * 0.3),
+        spin: new THREE.Vector3(
+          (i % 2 === 0 ? 1 : -1) * (2.6 + (i % 4)),
+          (i % 3 === 0 ? -1 : 1) * (3.1 + (i % 5)),
+          1.8 + (i % 3)
+        ),
+        scale: 0.72 + (i % 5) * 0.24,
+      };
+    });
+
+    const prismPalette = [0xffffff, 0xc7e8ff, 0xdfc4ff, 0xffd0e6, initialMood.particleHexB];
+    _dummy.position.set(0, 0, 0);
+    _dummy.rotation.set(0, 0, 0);
+    _dummy.scale.setScalar(1);
+    _dummy.updateMatrix();
+    for (let i = 0; i < crystalCount; i++) {
+      crystalInstanced.setMatrixAt(i, _dummy.matrix);
+      _tmpColorA.setHex(prismPalette[i % prismPalette.length]);
+      crystalInstanced.setColorAt(i, _tmpColorA);
+    }
+    crystalInstanced.instanceMatrix.needsUpdate = true;
+    if (crystalInstanced.instanceColor) crystalInstanced.instanceColor.needsUpdate = true;
+
+    // 9. 3D Volumetric Prism Light Spikes / Refraction Beams
+    const spikeCount = isNarrowMobile ? 14 : 22;
+    const spikeGeo = new THREE.ConeGeometry(0.082, 3.6, 4, 1, true);
+    const spikeMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const spikeInstanced = new THREE.InstancedMesh(spikeGeo, spikeMat, spikeCount);
+    spikeInstanced.frustumCulled = false;
+    spikeInstanced.visible = false;
+    scene.add(spikeInstanced);
+
+    const spikeDirs = Array.from({ length: spikeCount }, (_, i) => {
+      const theta = (i / spikeCount) * Math.PI * 2 + (i % 3) * 0.14;
+      const zTilt = Math.sin(i * 1.9) * 0.48;
+      const v = new THREE.Vector3(Math.cos(theta), Math.sin(theta), zTilt).normalize();
+      spikeInstanced.setMatrixAt(i, _dummy.matrix);
+      _tmpColorA.setHex(prismPalette[(i + 1) % prismPalette.length]);
+      spikeInstanced.setColorAt(i, _tmpColorA);
+      return v;
+    });
+    spikeInstanced.instanceMatrix.needsUpdate = true;
+    if (spikeInstanced.instanceColor) spikeInstanced.instanceColor.needsUpdate = true;
+
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
@@ -831,6 +925,7 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
         singularitySphereMat.color.lerp(_targetCoreColor, lerpAlpha);
         afterglowMat.color.lerp(_targetCoreColor, lerpAlpha);
         energyRingMatA.color.lerp(_targetRingColor, lerpAlpha);
+        crystalMat.emissive.lerp(_targetRingColor, lerpAlpha);
       }
 
       const ptrX = smoothPointerX * 0.58;
@@ -841,6 +936,10 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
         burstPoints.visible = false;
         afterglowPoints.visible = false;
         afterglowMat.opacity = 0;
+        crystalInstanced.visible = false;
+        crystalMat.opacity = 0;
+        spikeInstanced.visible = false;
+        spikeMat.opacity = 0;
         singularityGroup.visible = false;
         energyRingMatA.opacity = 0;
         energyRingMatB.opacity = 0;
@@ -1043,21 +1142,91 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
         );
         heroGroup.scale.setScalar(heroScale);
 
-        // Ghost spirals tighter into core
+        // Ghost spirals tighter into core (zero per-frame allocation)
         const gAngle = tFin * 4.4;
         const ghostOrbit = isImplode ? 0.06 : Math.max(0.12, 0.95 - tFin * 0.45);
-        const ghostTarget = new THREE.Vector3(
+        _ghostTarget.set(
           coreTarget.x + Math.cos(gAngle) * ghostOrbit,
           coreTarget.y + Math.sin(gAngle) * ghostOrbit,
           coreTarget.z + 0.15
         );
-        ghostCurPos.lerp(ghostTarget, Math.min(1, dt * pullStrength));
+        ghostCurPos.lerp(_ghostTarget, Math.min(1, dt * pullStrength));
         ghostGroup.position.copy(ghostCurPos);
         ghostGroup.rotation.x += ghostRotSpeed.x * spinBoost * dt;
         ghostGroup.rotation.y += ghostRotSpeed.y * spinBoost * dt;
         ghostGroup.scale.setScalar(
           THREE.MathUtils.damp(ghostGroup.scale.x, (isImplode ? 0.85 : 1.12) * heroScaleFactor, 5, dt)
         );
+
+        // Animate 3D Iridescent Crystal Shards spiraling & stretching toward core
+        crystalInstanced.visible = true;
+        crystalMat.opacity = THREE.MathUtils.damp(
+          crystalMat.opacity,
+          isImplode ? 0.96 : 0.78,
+          7,
+          dt
+        );
+        crystalMat.emissiveIntensity = isImplode ? 1.45 : 0.7;
+        for (let i = 0; i < crystalCount; i++) {
+          const cSpec = crystalSpecs[i];
+          const a = cSpec.angle + tFin * cSpec.orbitSpeed * (isImplode ? 2.4 : 1.0);
+          const rad = isImplode
+            ? Math.max(0.45, cSpec.orbitRadius * (0.48 - Math.min(0.36, tFin * 0.65)))
+            : Math.max(0.95, cSpec.orbitRadius - tFin * 0.55);
+          cSpec.pos.set(
+            coreTarget.x + Math.cos(a) * rad * Math.max(0.75, sceneSpreadX),
+            coreTarget.y + Math.sin(a) * rad * 0.75 * Math.max(0.75, sceneSpreadY),
+            coreTarget.z + Math.sin(a * 1.4 + cSpec.phi) * 1.1
+          );
+          cSpec.rot.x += cSpec.spin.x * dt;
+          cSpec.rot.y += cSpec.spin.y * dt;
+          cSpec.rot.z += cSpec.spin.z * dt;
+          _dummy.position.copy(cSpec.pos);
+          _dummy.rotation.copy(cSpec.rot);
+          const stretchY = isImplode ? 3.2 : 2.35;
+          _dummy.scale.set(
+            cSpec.scale * heroScaleFactor,
+            cSpec.scale * stretchY * heroScaleFactor,
+            cSpec.scale * 0.82 * heroScaleFactor
+          );
+          _dummy.updateMatrix();
+          crystalInstanced.setMatrixAt(i, _dummy.matrix);
+        }
+        crystalInstanced.instanceMatrix.needsUpdate = true;
+
+        // Animate 3D Volumetric Prism Spikes around the singularity
+        spikeInstanced.visible = true;
+        spikeMat.opacity = THREE.MathUtils.damp(
+          spikeMat.opacity,
+          isImplode ? 0.68 : 0.34,
+          7,
+          dt
+        );
+        for (let i = 0; i < spikeCount; i++) {
+          const dir = spikeDirs[i];
+          const rotSpeed = (i % 2 === 0 ? 1 : -1) * (isImplode ? 2.6 : 0.75) * tFin;
+          _crystalDir
+            .set(
+              dir.x * Math.cos(rotSpeed) - dir.y * Math.sin(rotSpeed),
+              dir.x * Math.sin(rotSpeed) + dir.y * Math.cos(rotSpeed),
+              dir.z
+            )
+            .normalize();
+          _beamQuat.setFromUnitVectors(_rayUp, _crystalDir);
+          const dist = isImplode
+            ? 1.15 + Math.sin(tFin * 24 + i) * 0.16
+            : Math.max(1.3, 2.3 - tFin * 0.35);
+          _dummy.position.copy(coreTarget).addScaledVector(_crystalDir, dist);
+          _dummy.quaternion.copy(_beamQuat);
+          _dummy.scale.set(
+            isImplode ? 1.2 : 0.8,
+            isImplode ? 1.45 + Math.sin(tFin * 18 + i) * 0.25 : 0.72 + Math.min(0.45, tFin * 0.25),
+            isImplode ? 1.2 : 0.8
+          );
+          _dummy.updateMatrix();
+          spikeInstanced.setMatrixAt(i, _dummy.matrix);
+        }
+        spikeInstanced.instanceMatrix.needsUpdate = true;
 
         // All 23 secondary dice accelerate along tightening 3D spiral vortices
         for (let i = 0; i < secondaryCount; i++) {
@@ -1126,7 +1295,6 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
           const colAttr = burstGeo.getAttribute('color') as THREE.BufferAttribute;
           _tmpColorA.setHex(moodSpec.particleHexA);
           _tmpColorB.setHex(moodSpec.particleHexB);
-          const mixColor = new THREE.Color();
 
           for (let i = 0; i < burstCount; i++) {
             burstPositions[i * 3] = coreTarget.x + (Math.random() - 0.5) * 0.22;
@@ -1140,16 +1308,35 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
             burstVelocities[i * 3 + 1] = r * Math.sin(a) * waveSpeed * Math.max(0.9, sceneSpreadY);
             burstVelocities[i * 3 + 2] = u * waveSpeed * 0.65;
 
-            mixColor.copy(_tmpColorA).lerp(_tmpColorB, Math.random());
-            burstColors[i * 3] = mixColor.r;
-            burstColors[i * 3 + 1] = mixColor.g;
-            burstColors[i * 3 + 2] = mixColor.b;
+            _mixColor.copy(_tmpColorA).lerp(_tmpColorB, Math.random());
+            burstColors[i * 3] = _mixColor.r;
+            burstColors[i * 3 + 1] = _mixColor.g;
+            burstColors[i * 3 + 2] = _mixColor.b;
           }
           posAttr.needsUpdate = true;
           colAttr.needsUpdate = true;
           burstMat.opacity = 1.0;
           burstPoints.visible = true;
           afterglowPoints.visible = true;
+
+          // Launch faceted crystal shards radially outward on supernova impact
+          for (let i = 0; i < crystalCount; i++) {
+            const cSpec = crystalSpecs[i];
+            const theta = (i / crystalCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
+            const phi = (Math.random() - 0.5) * Math.PI * 0.72;
+            const spd = 8.5 + Math.random() * 13.5;
+            cSpec.pos.copy(coreTarget);
+            cSpec.vel.set(
+              Math.cos(theta) * Math.cos(phi) * spd * Math.max(0.85, sceneSpreadX),
+              Math.sin(theta) * Math.cos(phi) * spd * Math.max(0.9, sceneSpreadY),
+              Math.sin(phi) * spd * 0.55 + 2.2
+            );
+          }
+          crystalMat.opacity = 0.96;
+          crystalMat.emissiveIntensity = 1.6;
+          crystalInstanced.visible = true;
+          spikeMat.opacity = 0.82;
+          spikeInstanced.visible = true;
         }
 
         // Camera FOV warp snapback + damped explosion recoil tremor
@@ -1235,7 +1422,7 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
           }
         }
 
-        // Orbiting celebratory stardust halo behind the revealed logo
+        // Orbiting celebratory stardust halo behind the revealed logo (stays vivid across 10s hold)
         if (afterglowPoints.visible) {
           const agAttr = afterglowGeo.getAttribute('position') as THREE.BufferAttribute;
           for (let i = 0; i < afterglowCount; i++) {
@@ -1248,10 +1435,54 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
           agAttr.needsUpdate = true;
           afterglowMat.opacity = THREE.MathUtils.damp(
             afterglowMat.opacity,
-            tExp > 0.35 ? 0.68 : 0,
+            tExp > 0.35 ? 0.72 + Math.sin(tExp * 2.2) * 0.08 : 0,
             2.5,
             dt
           );
+        }
+
+        // Flying faceted crystal prism shards & volumetric streaks fading gracefully into stardust
+        if (crystalInstanced.visible) {
+          const cDrag = Math.exp(-0.92 * dt);
+          const crystalAlpha = Math.max(0, 0.96 - Math.max(0, tExp - 0.85) * 0.36);
+          crystalMat.opacity = crystalAlpha;
+          crystalMat.emissiveIntensity = THREE.MathUtils.damp(crystalMat.emissiveIntensity, 0.55, 3, dt);
+          for (let i = 0; i < crystalCount; i++) {
+            const cSpec = crystalSpecs[i];
+            cSpec.vel.multiplyScalar(cDrag);
+            cSpec.pos.addScaledVector(cSpec.vel, dt);
+            cSpec.rot.x += cSpec.spin.x * 1.8 * dt;
+            cSpec.rot.y += cSpec.spin.y * 1.8 * dt;
+            cSpec.rot.z += cSpec.spin.z * 1.4 * dt;
+            _dummy.position.copy(cSpec.pos);
+            _dummy.rotation.copy(cSpec.rot);
+            const fadeScale = Math.max(0.01, cSpec.scale * heroScaleFactor * (1 - Math.min(0.65, tExp * 0.14)));
+            _dummy.scale.set(fadeScale, fadeScale * 2.25, fadeScale * 0.8);
+            _dummy.updateMatrix();
+            crystalInstanced.setMatrixAt(i, _dummy.matrix);
+          }
+          crystalInstanced.instanceMatrix.needsUpdate = true;
+          if (crystalAlpha <= 0.01) {
+            crystalInstanced.visible = false;
+          }
+        }
+
+        if (spikeInstanced.visible) {
+          const spikeAlpha = Math.max(0, 0.82 - tExp * 0.62);
+          spikeMat.opacity = spikeAlpha;
+          for (let i = 0; i < spikeCount; i++) {
+            const dir = spikeDirs[i];
+            _beamQuat.setFromUnitVectors(_rayUp, dir);
+            _dummy.position.copy(coreTarget).addScaledVector(dir, 1.4 + tExp * 11.5);
+            _dummy.quaternion.copy(_beamQuat);
+            _dummy.scale.set(0.65, 1.6 + tExp * 2.4, 0.65);
+            _dummy.updateMatrix();
+            spikeInstanced.setMatrixAt(i, _dummy.matrix);
+          }
+          spikeInstanced.instanceMatrix.needsUpdate = true;
+          if (spikeAlpha <= 0.01) {
+            spikeInstanced.visible = false;
+          }
         }
       }
 
@@ -1291,12 +1522,20 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
+    requestStaticDrawRef.current = () => {
+      if (prefersReducedMotion && !disposed && !isTabHidden) {
+        lastTime = performance.now();
+        tick();
+      }
+    };
+
     if (!isTabHidden) {
       tick();
     }
 
     return () => {
       disposed = true;
+      requestStaticDrawRef.current = null;
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -1320,6 +1559,8 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
       particleGeo.dispose();
       burstGeo.dispose();
       afterglowGeo.dispose();
+      crystalGeo.dispose();
+      spikeGeo.dispose();
       glowTex?.dispose();
       heroBodyMat.dispose();
       instBodyMat.dispose();
@@ -1332,7 +1573,11 @@ export const PreLaunchDiceCanvas = memo(function PreLaunchDiceCanvas({
       particleMat.dispose();
       burstMat.dispose();
       afterglowMat.dispose();
+      crystalMat.dispose();
+      spikeMat.dispose();
       instancedLayers.forEach((im) => im.dispose());
+      crystalInstanced.dispose();
+      spikeInstanced.dispose();
       envTarget.dispose();
       renderer.dispose();
 

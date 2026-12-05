@@ -12,7 +12,6 @@ import {
   LayoutList,
   Lock,
   Plus,
-  RefreshCw,
   Search,
   Sparkles,
   Star,
@@ -20,8 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { Reorder, useDragControls } from 'motion/react';
-import { FormEvent, ReactNode, useEffect, useState } from 'react';
-import { useAdminAuth } from '../../context/AdminAuthContext';
+import { FormEvent, ReactNode, useState } from 'react';
 import { getLanguageOption, Language } from '../../context/LanguageContext';
 import {
   OFFICIAL_DICE_STREAMING_LINKS,

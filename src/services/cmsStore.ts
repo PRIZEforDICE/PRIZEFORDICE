@@ -871,9 +871,10 @@ export const cmsStore = {
           stopRealtime();
           return;
         }
-        const data = (await res.json()) as { updatedAt?: number };
-        if (typeof data.updatedAt === 'number') {
-          lastKnownUpdatedAt = data.updatedAt;
+        const data = (await res.json()) as { _updatedAt?: number; updatedAt?: number };
+        const ts = typeof data._updatedAt === 'number' ? data._updatedAt : data.updatedAt;
+        if (typeof ts === 'number') {
+          lastKnownUpdatedAt = ts;
         }
       } catch {
         stopRealtime();
@@ -915,12 +916,13 @@ export const cmsStore = {
             return;
           }
           if (!res.ok) return;
-          const data = (await res.json()) as { updatedAt?: number };
-          if (typeof data.updatedAt === 'number' && data.updatedAt > lastKnownUpdatedAt) {
+          const data = (await res.json()) as { _updatedAt?: number; updatedAt?: number };
+          const ts = typeof data._updatedAt === 'number' ? data._updatedAt : data.updatedAt;
+          if (typeof ts === 'number' && ts > lastKnownUpdatedAt) {
             if (lastKnownUpdatedAt > 0) {
               triggerHydrate();
             }
-            lastKnownUpdatedAt = data.updatedAt;
+            lastKnownUpdatedAt = ts;
           }
         } catch {
           // Ignore transient network errors

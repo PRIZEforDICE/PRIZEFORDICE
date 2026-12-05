@@ -347,6 +347,7 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
         popup.document.write(
           '<!doctype html><html><body style="font-family:sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#14121b;color:#f4f3f8"><p>กำลังเชื่อมต่อไปยัง X...</p></body></html>'
         );
+        popup.document.close();
       } catch {
         // Ignore cross-origin document access errors
       }

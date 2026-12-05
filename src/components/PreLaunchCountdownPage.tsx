@@ -8,15 +8,14 @@ import {
   EyeOff,
   Globe,
   Lock,
-  RotateCcw,
   ShieldCheck,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { getLanguageOption, LANGUAGE_OPTIONS, useLanguage } from '../context/LanguageContext';
 import { lookupUiTranslation } from '../data/uiTranslations';
 import { cmsStore } from '../services/cmsStore';
+import { countdownFinaleAudio } from '../utils/countdownFinaleAudio';
 import { CountdownMood, DiceFinaleStage, PreLaunchDiceCanvas } from './PreLaunchDiceCanvas';
 
 interface PreLaunchCountdownPageProps {
@@ -272,7 +271,7 @@ const CountdownClockPanel = memo(function CountdownClockPanel({
 
   return (
     <div
-      className="w-full max-w-[560px] rounded-2xl border border-white/12 bg-[rgba(11,12,20,0.74)] backdrop-blur-md px-3 py-3.5 min-[380px]:px-4 min-[380px]:py-4 sm:px-8 sm:py-6 [@media(max-height:560px)]:py-2.5 [@media(max-height:560px)]:px-4 shadow-[0_24px_64px_rgba(0,0,0,0.55)] [contain:layout_style]"
+      className="w-full max-w-[560px] rounded-2xl border border-white/12 bg-[rgba(11,12,20,0.84)] px-3 py-3.5 min-[380px]:px-4 min-[380px]:py-4 sm:px-8 sm:py-6 [@media(max-height:560px)]:py-2.5 [@media(max-height:560px)]:px-4 shadow-[0_24px_64px_rgba(0,0,0,0.55)] [contain:layout_style]"
       role="timer"
       aria-live="off"
     >
@@ -393,10 +392,11 @@ export function PreLaunchCountdownPage({
   const langMenuRef = useRef<HTMLDivElement>(null);
 
   const [finalePhase, setFinalePhase] = useState<FinalePhase>('idle');
-  const [isPreviewFinale, setIsPreviewFinale] = useState(false);
   const finaleTimersRef = useRef<number[]>([]);
   const onCountdownCompleteRef = useRef(onCountdownComplete);
   onCountdownCompleteRef.current = onCountdownComplete;
+  const onNavigateHomeRef = useRef(onNavigateHome);
+  onNavigateHomeRef.current = onNavigateHome;
 
   const clearFinaleTimers = useCallback(() => {
     finaleTimersRef.current.forEach((id) => window.clearTimeout(id));
@@ -404,57 +404,63 @@ export function PreLaunchCountdownPage({
   }, []);
 
   useEffect(() => {
-    return () => clearFinaleTimers();
-  }, [clearFinaleTimers]);
-
-  const startGrandFinale = useCallback(
-    (previewMode = false) => {
+    const unlockAudio = () => {
+      countdownFinaleAudio.unlock();
+    };
+    window.addEventListener('pointerdown', unlockAudio, { passive: true });
+    window.addEventListener('touchstart', unlockAudio, { passive: true });
+    window.addEventListener('keydown', unlockAudio, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('touchstart', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
       clearFinaleTimers();
-      setIsPreviewFinale(previewMode);
-      setAdminModalOpen(false);
-      setLangMenuOpen(false);
-
-      if (prefersReducedMotion) {
-        setFinalePhase('revealed');
-        const tQuick = window.setTimeout(() => {
-          const isStandalonePreviewRoute =
-            window.location.pathname.endsWith('/countdown') ||
-            window.location.pathname.endsWith('/coming-soon');
-          if (!previewMode && !isStandalonePreviewRoute) {
-            onCountdownCompleteRef.current?.();
-          }
-        }, 3200);
-        finaleTimersRef.current = [tQuick];
-        return;
-      }
-
-      setFinalePhase('exit-ui');
-      const t1 = window.setTimeout(() => setFinalePhase('converge'), 160);
-      const t2 = window.setTimeout(() => setFinalePhase('implode'), 2200);
-      const t3 = window.setTimeout(() => setFinalePhase('explode'), 2720);
-      const t4 = window.setTimeout(() => setFinalePhase('revealed'), 3580);
-      const t5 = window.setTimeout(() => {
-        const isStandalonePreviewRoute =
-          window.location.pathname.endsWith('/countdown') ||
-          window.location.pathname.endsWith('/coming-soon');
-        if (!previewMode && !isStandalonePreviewRoute) {
-          onCountdownCompleteRef.current?.();
-        }
-      }, 6400);
-
-      finaleTimersRef.current = [t1, t2, t3, t4, t5];
-    },
-    [clearFinaleTimers, prefersReducedMotion]
-  );
-
-  const resetFinale = useCallback(() => {
-    clearFinaleTimers();
-    setIsPreviewFinale(false);
-    setFinalePhase('idle');
+      countdownFinaleAudio.stopAll();
+    };
   }, [clearFinaleTimers]);
+
+  const startGrandFinale = useCallback(() => {
+    clearFinaleTimers();
+    setAdminModalOpen(false);
+    setLangMenuOpen(false);
+    countdownFinaleAudio.unlock();
+
+    if (prefersReducedMotion) {
+      setFinalePhase('revealed');
+      countdownFinaleAudio.playPhase('explode');
+      const tQuick = window.setTimeout(() => {
+        onCountdownCompleteRef.current?.();
+        onNavigateHomeRef.current?.();
+      }, 10000);
+      finaleTimersRef.current = [tQuick];
+      return;
+    }
+
+    setFinalePhase('exit-ui');
+    const t1 = window.setTimeout(() => {
+      setFinalePhase('converge');
+      countdownFinaleAudio.playPhase('converge');
+    }, 160);
+    const t2 = window.setTimeout(() => {
+      setFinalePhase('implode');
+      countdownFinaleAudio.playPhase('implode');
+    }, 2200);
+    const t3 = window.setTimeout(() => {
+      setFinalePhase('explode');
+      countdownFinaleAudio.playPhase('explode');
+    }, 2720);
+    const t4 = window.setTimeout(() => setFinalePhase('revealed'), 3580);
+    // Hold the revealed PRIZE FOR DICE logo on screen for 10 seconds before entering the main site
+    const t5 = window.setTimeout(() => {
+      onCountdownCompleteRef.current?.();
+      onNavigateHomeRef.current?.();
+    }, 13580);
+
+    finaleTimersRef.current = [t1, t2, t3, t4, t5];
+  }, [clearFinaleTimers, prefersReducedMotion]);
 
   const handleClockComplete = useCallback(() => {
-    startGrandFinale(false);
+    startGrandFinale();
   }, [startGrandFinale]);
 
   const diceFinaleStage: DiceFinaleStage =
@@ -608,7 +614,7 @@ export function PreLaunchCountdownPage({
           <div
             className={`flex flex-col leading-[0.86] tracking-[-0.02em] text-left transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               isUiExiting
-                ? '-translate-x-[55vw] opacity-0 blur-[6px] scale-95'
+                ? '-translate-x-[55vw] opacity-0 scale-95'
                 : 'translate-x-0 opacity-100'
             }`}
           >
@@ -622,7 +628,7 @@ export function PreLaunchCountdownPage({
           <div
             className={`flex flex-col leading-[0.84] tracking-[-0.02em] text-right self-end sm:self-center transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               isUiExiting
-                ? 'translate-x-[55vw] opacity-0 blur-[6px] scale-95'
+                ? 'translate-x-[55vw] opacity-0 scale-95'
                 : 'translate-x-0 opacity-100'
             }`}
           >
@@ -640,6 +646,7 @@ export function PreLaunchCountdownPage({
       <AnimatePresence>
         {(isImploding || isBurstVisible) && (
           <motion.div
+            key="finale-overlay"
             aria-live="polite"
             className="fixed inset-0 z-30 flex items-center justify-center pointer-events-none overflow-hidden px-4"
             style={{
@@ -679,10 +686,9 @@ export function PreLaunchCountdownPage({
                   animate={{ scale: [0.45, 1.45, 0.8], opacity: [0.35, 1, 1] }}
                   exit={{ scale: 2.6, opacity: 0 }}
                   transition={{ duration: 0.52, ease: 'easeInOut' }}
-                  className="absolute w-52 h-52 sm:w-80 sm:h-80 rounded-full"
+                  className="absolute w-56 h-56 sm:w-88 sm:h-88 rounded-full will-change-transform"
                   style={{
-                    background: `radial-gradient(circle, ${activeMoodTheme.burstCoreRgba} 0%, ${activeMoodTheme.burstMidRgba} 32%, ${activeMoodTheme.burstOuterRgba} 58%, rgba(8,8,17,0) 76%)`,
-                    filter: 'blur(6px)',
+                    background: `radial-gradient(circle, ${activeMoodTheme.burstCoreRgba} 0%, ${activeMoodTheme.burstMidRgba} 28%, ${activeMoodTheme.burstOuterRgba} 52%, rgba(8,8,17,0) 76%)`,
                   }}
                 />
               </>
@@ -763,7 +769,7 @@ export function PreLaunchCountdownPage({
                     />
                   ))}
 
-                {/* Cross-Prism Anamorphic Lens Flares (Horizontal + Vertical) */}
+                {/* Cross-Prism Anamorphic Lens Flares (Horizontal + Vertical, GPU-composited) */}
                 {!prefersReducedMotion && (
                   <>
                     <motion.div
@@ -771,10 +777,9 @@ export function PreLaunchCountdownPage({
                       initial={{ scaleX: 0.08, scaleY: 2.4, opacity: 1 }}
                       animate={{ scaleX: 2.3, scaleY: 0.3, opacity: 0 }}
                       transition={{ duration: 1.4, ease: [0.16, 1, 0.3, 1] }}
-                      className="absolute w-[96vw] h-12 sm:h-20"
+                      className="absolute w-[96vw] h-14 sm:h-24 will-change-transform"
                       style={{
-                        background: `radial-gradient(ellipse at center, ${activeMoodTheme.burstCoreRgba} 0%, ${activeMoodTheme.burstMidRgba} 32%, rgba(8,8,17,0) 74%)`,
-                        filter: 'blur(4px)',
+                        background: `radial-gradient(ellipse at center, ${activeMoodTheme.burstCoreRgba} 0%, ${activeMoodTheme.burstMidRgba} 30%, rgba(8,8,17,0) 72%)`,
                       }}
                     />
                     <motion.div
@@ -782,25 +787,23 @@ export function PreLaunchCountdownPage({
                       initial={{ scaleY: 0.08, scaleX: 2.0, opacity: 0.95 }}
                       animate={{ scaleY: 1.8, scaleX: 0.25, opacity: 0 }}
                       transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1] }}
-                      className="absolute w-10 sm:w-16 h-[78dvh]"
+                      className="absolute w-12 sm:w-20 h-[78dvh] will-change-transform"
                       style={{
-                        background: `radial-gradient(ellipse at center, ${activeMoodTheme.burstCoreRgba} 0%, ${activeMoodTheme.burstMidRgba} 32%, rgba(8,8,17,0) 74%)`,
-                        filter: 'blur(4px)',
+                        background: `radial-gradient(ellipse at center, ${activeMoodTheme.burstCoreRgba} 0%, ${activeMoodTheme.burstMidRgba} 30%, rgba(8,8,17,0) 72%)`,
                       }}
                     />
                   </>
                 )}
 
-                {/* Persistent Radiant Starburst Halo Behind Revealed Logo */}
+                {/* Persistent Radiant Starburst Halo Behind Revealed Logo (GPU-only radial glow) */}
                 <motion.div
                   key="logo-aura"
                   initial={{ opacity: 0, scale: 0.4 }}
                   animate={{ opacity: 0.92, scale: 1 }}
                   transition={{ duration: 1.25, ease: [0.16, 1, 0.3, 1] }}
-                  className="absolute w-[min(88vw,340px)] h-[min(88vw,340px)] sm:w-[600px] sm:h-[600px] rounded-full"
+                  className="absolute w-[min(92vw,380px)] h-[min(92vw,380px)] sm:w-[680px] sm:h-[680px] rounded-full will-change-transform"
                   style={{
-                    background: `radial-gradient(circle, ${activeMoodTheme.burstOuterRgba} 0%, ${activeMoodTheme.burstMidRgba.replace('0.85', '0.16').replace('0.88', '0.16').replace('0.9', '0.16')} 45%, rgba(8,8,17,0) 72%)`,
-                    filter: 'blur(20px)',
+                    background: `radial-gradient(circle, ${activeMoodTheme.burstOuterRgba} 0%, ${activeMoodTheme.burstMidRgba.replace('0.85', '0.16').replace('0.88', '0.16').replace('0.9', '0.16')} 44%, rgba(8,8,17,0) 72%)`,
                   }}
                 />
 
@@ -812,21 +815,19 @@ export function PreLaunchCountdownPage({
                       prefersReducedMotion
                         ? { opacity: 0 }
                         : {
-                            scale: 0.08,
+                            scale: 0.12,
                             opacity: 0,
-                            rotateX: 24,
-                            filter: 'blur(20px) brightness(2.8)',
+                            rotateX: 22,
                           }
                     }
                     animate={
                       prefersReducedMotion
                         ? { opacity: 1 }
                         : {
-                            scale: [0.08, 1.12, 1],
+                            scale: [0.12, 1.1, 1],
                             opacity: 1,
-                            rotateX: [24, -4, 0],
+                            rotateX: [22, -4, 0],
                             y: finalePhase === 'revealed' ? [0, -6, 0] : 0,
-                            filter: 'blur(0px) brightness(1)',
                           }
                     }
                     transition={
@@ -835,7 +836,6 @@ export function PreLaunchCountdownPage({
                             scale: { duration: 1.05, times: [0, 0.62, 1], ease: [0.16, 1, 0.3, 1] },
                             rotateX: { duration: 1.05, times: [0, 0.62, 1], ease: [0.16, 1, 0.3, 1] },
                             opacity: { duration: 0.7 },
-                            filter: { duration: 0.9 },
                             y: { duration: 4.2, repeat: Infinity, ease: 'easeInOut' },
                           }
                         : {
@@ -843,7 +843,7 @@ export function PreLaunchCountdownPage({
                             ease: [0.16, 1, 0.3, 1],
                           }
                     }
-                    className="relative flex items-center justify-center w-full"
+                    className="relative flex items-center justify-center w-full will-change-transform"
                   >
                     {/* Orbiting Diamond Sparkle Glints */}
                     {!prefersReducedMotion &&
@@ -936,11 +936,8 @@ export function PreLaunchCountdownPage({
                         <button
                           type="button"
                           onClick={() => {
-                            if (isPreviewFinale) {
-                              resetFinale();
-                            }
                             onCountdownCompleteRef.current?.();
-                            onNavigateHome?.();
+                            onNavigateHomeRef.current?.();
                           }}
                           className="min-h-[48px] w-full max-w-[300px] sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-white text-[#0A0914] hover:bg-[#EFEAFF] active:scale-[0.98] px-6 sm:px-8 py-3 text-xs sm:text-sm font-semibold shadow-[0_14px_40px_rgba(255,255,255,0.3)] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                         >
@@ -949,19 +946,6 @@ export function PreLaunchCountdownPage({
                           </span>
                           <ArrowRight className="w-4 h-4 shrink-0" />
                         </button>
-
-                        {isPreviewFinale && (
-                          <button
-                            type="button"
-                            onClick={resetFinale}
-                            className="min-h-[48px] inline-flex items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/[0.08] hover:bg-white/[0.16] active:scale-[0.98] px-5 py-3 text-xs font-medium text-white/90 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                            <span className="whitespace-nowrap">
-                              {lang === 'th' ? 'กลับหน้าเคาน์ดาวน์' : 'Back to Countdown'}
-                            </span>
-                          </button>
-                        )}
                       </div>
                     </motion.div>
                   )}
@@ -1142,10 +1126,10 @@ export function PreLaunchCountdownPage({
         </a>
       </footer>
 
-      {/* Admin-Only Login & Quick Finale Modal */}
+      {/* Admin-Only Login & Countdown Settings Modal */}
       {adminModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(4,4,10,0.84)] backdrop-blur-sm px-4 py-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(4,4,10,0.88)] px-4 py-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setAdminModalOpen(false);
           }}
@@ -1233,18 +1217,6 @@ export function PreLaunchCountdownPage({
                           ? '✓ บันทึกเวลาเรียบร้อยแล้ว'
                           : '✓ Countdown Updated'
                         : tPhrase('บันทึกเวลานับถอยหลัง', lang)}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => startGrandFinale(true)}
-                    className="w-full min-h-[42px] py-2 px-3 rounded-lg border border-white/15 bg-white/[0.05] hover:bg-white/[0.12] text-white/90 text-xs font-medium transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-[#C5B6FF]" />
-                    <span>
-                      {lang === 'th'
-                        ? 'ทดสอบเอฟเฟกต์ลูกเต๋าระเบิดเป็นโลโก้'
-                        : 'Preview Launch Finale'}
-                    </span>
                   </button>
                 </div>
 
