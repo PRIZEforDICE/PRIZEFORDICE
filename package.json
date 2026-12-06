@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "RAYON_NUM_THREADS=1 UV_THREADPOOL_SIZE=1 vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=server.bundle.mjs",
+    "build": "RAYON_NUM_THREADS=1 UV_THREADPOOL_SIZE=1 vite build --bypass-lock && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=server.bundle.mjs",
     "start": "node server.js",
     "preview": "vite preview",
     "clean": "rm -rf dist server.bundle.mjs",

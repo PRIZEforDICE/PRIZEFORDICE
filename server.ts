@@ -5465,7 +5465,7 @@ async function startServer() {
       if (!existsSync(viteCli)) return;
       isAutoBuildingDist = true;
       console.log('dist/index.html missing — building frontend in background...');
-      const child = spawn(process.execPath, [viteCli, 'build'], {
+      const child = spawn(process.execPath, [viteCli, 'build', '--bypass-lock'], {
         cwd: path.dirname(distPath),
         env: {
           ...process.env,
