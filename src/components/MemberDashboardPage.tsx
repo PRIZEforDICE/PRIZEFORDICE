@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  Camera,
   Check,
   Clock,
   Copy,
@@ -22,14 +23,15 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useMemberAuth } from '../context/MemberAuthContext';
 import { cmsStore, resolveGalleryMediaAssets, resolveGalleryMediaKind } from '../services/cmsStore';
 import { GalleryItem } from '../types/cms';
 import { DiceMark } from './DiceMark';
+import { PrizeVerifiedBadge } from './PrizeVerifiedBadge';
 import { SmartMedia } from './SmartMedia';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { resolveAppAssetUrl, resolveOptimizedImageUrl } from '../utils/assetUrl';
 
 function GoogleGlyph() {
   return (
@@ -79,6 +81,8 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
     clearLastRecoveryKey,
     linkGoogleAccount,
     updateDisplayName,
+    updateAvatar,
+    removeAvatar,
     regenerateRecoveryKey,
     deleteAccount,
     signOut,
@@ -86,6 +90,9 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
 
   const [renameInput, setRenameInput] = useState('');
   const [renameSuccess, setRenameSuccess] = useState<string | null>(null);
+  const [avatarSuccess, setAvatarSuccess] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [linkSuccess, setLinkSuccess] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
@@ -205,6 +212,63 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
         ? 'Display name updated! Next rename will be available in 7 days.'
         : 'บันทึกชื่อแสดงผลใหม่เรียบร้อยแล้ว (เปลี่ยนชื่อได้อีกครั้งใน 7 วัน)'
     );
+  };
+
+  const handleAvatarFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setErrorMsg(null);
+    setAvatarSuccess(null);
+
+    const allowed = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      setErrorMsg(
+        isEn
+          ? 'Please select a PNG, JPG, or WEBP image.'
+          : 'กรุณาเลือกไฟล์รูปภาพ PNG, JPG หรือ WEBP เท่านั้น'
+      );
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMsg(
+        isEn ? 'Profile picture must be 5 MB or smaller.' : 'ขนาดรูปโปรไฟล์ต้องไม่เกิน 5 MB'
+      );
+      return;
+    }
+
+    setAvatarBusy(true);
+    try {
+      const res = await updateAvatar(file);
+      if (!res.ok) {
+        setErrorMsg(res.error || 'ไม่สามารถเปลี่ยนรูปโปรไฟล์ได้');
+        return;
+      }
+      setAvatarSuccess(
+        isEn ? 'Profile picture updated!' : 'อัปเดตรูปโปรไฟล์เรียบร้อยแล้ว'
+      );
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setErrorMsg(null);
+    setAvatarSuccess(null);
+    setAvatarBusy(true);
+    try {
+      const res = await removeAvatar();
+      if (!res.ok) {
+        setErrorMsg(res.error || 'ไม่สามารถลบรูปโปรไฟล์ได้');
+        return;
+      }
+      setAvatarSuccess(
+        isEn ? 'Profile picture removed.' : 'ลบรูปโปรไฟล์เรียบร้อยแล้ว'
+      );
+    } finally {
+      setAvatarBusy(false);
+    }
   };
 
   const handleDeleteMyPost = async (item: GalleryItem) => {
@@ -375,8 +439,11 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
               <DiceMark className="w-4 h-4" pips={6} colorful />
               <span>PRIZE MEMBER WORKSPACE</span>
             </p>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
-              {isEn ? `Welcome back, ${memberUser.displayName}` : `แดชบอร์ดของ ${memberUser.displayName}`}
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8] flex items-center gap-2 flex-wrap">
+              <span>
+                {isEn ? `Welcome back, ${memberUser.displayName}` : `แดชบอร์ดของ ${memberUser.displayName}`}
+              </span>
+              <PrizeVerifiedBadge size="md" />
             </h1>
             <p className="text-xs sm:text-sm text-[#777584] dark:text-[#A19DB2]">
               {isEn
@@ -523,31 +590,103 @@ export function MemberDashboardPage({ onNavigate }: MemberDashboardPageProps) {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column: Account & Security Controls */}
           <div className="lg:col-span-5 space-y-5">
-            {/* Profile Summary */}
-            <div className="rounded-3xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-6 flex items-center gap-4 shadow-xs">
-              {memberUser.avatarUrl ? (
-                <img
-                  src={resolveAppAssetUrl(memberUser.avatarUrl)}
-                  alt={memberUser.displayName}
-                  referrerPolicy="no-referrer"
-                  className="w-16 h-16 rounded-full object-cover border-2 border-[#DFD6FF] dark:border-[#392E63] shrink-0"
-                />
-              ) : (
-                <div className="w-16 h-16 rounded-full bg-[#6D4AFF] text-white font-bold text-xl flex items-center justify-center shrink-0">
-                  {memberUser.displayName.charAt(0).toUpperCase()}
+            {/* Profile Summary & Avatar Changer */}
+            <div className="rounded-3xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-6 space-y-4 shadow-xs">
+              <div className="flex items-center gap-4">
+                <div className="relative shrink-0">
+                  <button
+                    type="button"
+                    disabled={avatarBusy || isLoading}
+                    onClick={() => avatarInputRef.current?.click()}
+                    aria-label={isEn ? 'Change profile picture' : 'เปลี่ยนรูปโปรไฟล์'}
+                    className="group relative w-18 h-18 sm:w-20 sm:h-20 rounded-full overflow-hidden border-2 border-[#DFD6FF] dark:border-[#392E63] bg-[#6D4AFF] text-white font-bold text-xl flex items-center justify-center cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF]"
+                  >
+                    {memberUser.avatarUrl ? (
+                      <img
+                        src={resolveOptimizedImageUrl(memberUser.avatarUrl, 160)}
+                        alt={memberUser.displayName}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const img = e.currentTarget;
+                          const direct = resolveAppAssetUrl(memberUser.avatarUrl || '');
+                          if (img.dataset.fallbackApplied !== '1' && direct && img.src !== direct) {
+                            img.dataset.fallbackApplied = '1';
+                            img.src = direct;
+                          }
+                        }}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span>{memberUser.displayName.charAt(0).toUpperCase()}</span>
+                    )}
+                    <span className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+                      {avatarBusy ? (
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                      ) : (
+                        <Camera className="w-5 h-5" />
+                      )}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={avatarBusy || isLoading}
+                    onClick={() => avatarInputRef.current?.click()}
+                    aria-label={isEn ? 'Upload avatar' : 'อัปโหลดรูปโปรไฟล์'}
+                    className="absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-[#6D4AFF] hover:bg-[#5B3DF5] text-white border-2 border-white dark:border-[#15131E] inline-flex items-center justify-center shadow-xs cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(e) => void handleAvatarFileChange(e)}
+                    className="hidden"
+                  />
                 </div>
-              )}
-              <div className="min-w-0 space-y-0.5">
-                <h2 className="text-lg font-bold text-[#22212A] dark:text-[#F4F3F8] truncate">
-                  {memberUser.displayName}
-                </h2>
-                <p className="text-xs text-[#777584] dark:text-[#A19DB2] truncate">
-                  {memberUser.email}
-                </p>
-                <p className="text-xs font-medium text-[#6D4AFF] dark:text-[#B9A7FF] pt-0.5">
-                  {isEn ? 'Verified PRIZE Member' : 'สมาชิก พี่ไพรซ์ (ยืนยันตัวตนแล้ว)'}
-                </p>
+
+                <div className="min-w-0 flex-1 space-y-1">
+                  <h2 className="text-lg font-bold text-[#22212A] dark:text-[#F4F3F8] flex items-center gap-1.5 min-w-0">
+                    <span className="truncate">{memberUser.displayName}</span>
+                    <PrizeVerifiedBadge size="sm" />
+                  </h2>
+                  <p className="text-xs text-[#777584] dark:text-[#A19DB2] truncate">
+                    {memberUser.email}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={avatarBusy || isLoading}
+                      onClick={() => avatarInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EFEAFF] dark:bg-[#251D40] hover:bg-[#E4DBFF] dark:hover:bg-[#312654] text-[11px] font-semibold text-[#4930A8] dark:text-[#DFD5FF] cursor-pointer disabled:opacity-60 transition-colors"
+                    >
+                      {avatarBusy ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Camera className="w-3 h-3" />
+                      )}
+                      <span>{isEn ? 'Change Photo' : 'เปลี่ยนรูปโปรไฟล์'}</span>
+                    </button>
+                    {memberUser.avatarUrl && (
+                      <button
+                        type="button"
+                        disabled={avatarBusy || isLoading}
+                        onClick={() => void handleRemoveAvatar()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-[#E6E3EF] dark:border-[#322C4A] hover:border-rose-300 hover:text-rose-600 dark:hover:text-rose-400 text-[11px] font-medium text-[#656278] dark:text-[#A19DB2] cursor-pointer disabled:opacity-60 transition-colors"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>{isEn ? 'Remove' : 'ลบรูป'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
+
+              {avatarSuccess && (
+                <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                  {avatarSuccess}
+                </p>
+              )}
             </div>
 
             {/* Rename Display Name Card */}

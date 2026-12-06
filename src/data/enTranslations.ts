@@ -52,6 +52,7 @@ const MEGA_COLUMN_EN: Record<string, { heading: string; links: Record<string, st
       'mm-all-prize-guide': "P'PRIZE Guide",
       'mm-all-works': 'Works',
       'mm-all-dicetube': 'DICETUBE',
+      'mm-all-documentary': 'DICE Documentary',
       'mm-all-dice': 'DICE',
       'mm-all-roadmap': 'ROADMAP',
       'mm-all-about': 'About',

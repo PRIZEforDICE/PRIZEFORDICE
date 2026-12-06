@@ -21,7 +21,8 @@ import { useEffect, useRef, useState } from 'react';
 import { LANGUAGE_OPTIONS, useLanguage } from '../context/LanguageContext';
 import { useMemberAuth } from '../context/MemberAuthContext';
 import { MegaMenuColumn, MegaMenuSpotlight, NavMenuItem } from '../types/cms';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { resolveAppAssetUrl, resolveOptimizedImageUrl } from '../utils/assetUrl';
+import { PrizeVerifiedBadge } from './PrizeVerifiedBadge';
 import { SmartMedia } from './SmartMedia';
 
 function MinimalUserIcon({ className = 'w-5 h-5' }: { className?: string }) {
@@ -176,20 +177,26 @@ export function FloatingHeader({
             {websiteLogo.includes('WEBSITEBK-Photoroom') || websiteLogo.includes('WEBSITEWT-Photoroom') ? (
               <div className="relative h-8 sm:h-9 lg:h-10 w-[116px] sm:w-[136px] lg:w-[152px] overflow-hidden flex items-center justify-start">
                 <img
-                  src={resolveAppAssetUrl('/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png')}
+                  src={resolveOptimizedImageUrl('/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png', 480)}
                   alt="PRIZE FOR DICE | WEBSITE"
+                  decoding="async"
+                  fetchPriority="high"
                   className="block dark:hidden h-full w-full object-contain object-left"
                 />
                 <img
-                  src={resolveAppAssetUrl('/assets/aistudio/WEBSITEWT-Photoroom_3e750556.png')}
+                  src={resolveOptimizedImageUrl('/assets/aistudio/WEBSITEWT-Photoroom_3e750556.png', 480)}
                   alt="PRIZE FOR DICE | WEBSITE"
+                  decoding="async"
+                  fetchPriority="high"
                   className="hidden dark:block h-full w-full object-contain object-left"
                 />
               </div>
             ) : (
               <img
-                src={resolveAppAssetUrl(websiteLogo)}
+                src={resolveOptimizedImageUrl(websiteLogo, 480)}
                 alt="PRIZE FOR DICE"
+                decoding="async"
+                fetchPriority="high"
                 className="h-8 sm:h-9 lg:h-10 w-auto max-w-[152px] object-contain dark:invert"
               />
             )}
@@ -351,18 +358,29 @@ export function FloatingHeader({
                       ? 'Menu: Sign In · Theme · Help'
                       : 'เข้าสู่ระบบ · ธีม · ช่วยเหลือ'
                 }
-                className={`relative inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border transition-colors shrink-0 cursor-pointer ${
+                className={`relative inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border transition-colors shrink-0 cursor-pointer overflow-hidden ${
                   isProfileMenuOpen
                     ? 'border-[#6D4AFF] bg-[#6D4AFF] text-white shadow-xs'
                     : 'border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF]'
                 }`}
               >
-                <MinimalUserIcon className="w-[19px] h-[19px]" />
-                {memberUser && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#15131E]"
+                {memberUser?.avatarUrl ? (
+                  <img
+                    src={resolveOptimizedImageUrl(memberUser.avatarUrl, 160)}
+                    alt={memberUser.displayName}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      const direct = resolveAppAssetUrl(memberUser.avatarUrl || '');
+                      if (img.dataset.fallbackApplied !== '1' && direct && img.src !== direct) {
+                        img.dataset.fallbackApplied = '1';
+                        img.src = direct;
+                      }
+                    }}
+                    className="w-full h-full object-cover"
                   />
+                ) : (
+                  <MinimalUserIcon className="w-[19px] h-[19px]" />
                 )}
               </button>
 
@@ -379,8 +397,9 @@ export function FloatingHeader({
                     {memberUser ? (
                       <>
                         <div className="px-3 py-2 border-b border-[#EFEBF7] dark:border-[#282438] mb-1">
-                          <p className="text-xs font-bold text-[#22212A] dark:text-[#F4F3F8] truncate">
-                            {memberUser.displayName}
+                          <p className="text-xs font-bold text-[#22212A] dark:text-[#F4F3F8] flex items-center gap-1 min-w-0">
+                            <span className="truncate">{memberUser.displayName}</span>
+                            <PrizeVerifiedBadge size="xs" />
                           </p>
                           <p className="text-[11px] text-[#777584] dark:text-[#A19DB2] truncate mt-0.5">
                             {memberUser.email}
@@ -669,6 +688,14 @@ export function FloatingHeader({
                     {isEn ? "P'PRIZE Guide" : 'คู่มือพี่ไพรซ์'}
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => handleLinkClick('https://documentary.prizefordice.com')}
+                  className="py-2.5 px-3 rounded-xl hover:bg-[#F6F4FC] dark:hover:bg-[#1E1933] text-sm font-medium text-[#22212A] dark:text-[#F4F3F8] hover:text-[#6D4AFF] dark:hover:text-[#D5C9FF] text-left transition-colors cursor-pointer inline-flex items-center justify-between gap-1"
+                >
+                  <span>{isEn ? 'DICE Documentary' : 'สารคดีน้องไดซ์'}</span>
+                  <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                </button>
                 <button
                   type="button"
                   onClick={() => handleLinkClick('/roadmap')}

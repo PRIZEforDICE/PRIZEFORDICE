@@ -113,9 +113,15 @@ export function WorksSection({
               </p>
             )}
 
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
-              {activeBlock ? activeBlock.label : pageContent.heading}
-            </h2>
+            {isFullPage ? (
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
+                {activeBlock ? activeBlock.label : pageContent.heading}
+              </h1>
+            ) : (
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
+                {activeBlock ? activeBlock.label : pageContent.heading}
+              </h2>
+            )}
             <p className="text-sm text-[#777584] dark:text-[#A19DB2]">
               {activeBlock ? activeBlock.description : pageContent.subtitle}
             </p>

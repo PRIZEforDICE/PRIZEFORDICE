@@ -29,7 +29,7 @@ import {
 import { DiceMark, DicePrismStrip } from './DiceMark';
 import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 import { SmartMedia } from './SmartMedia';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { resolveAppAssetUrl, resolveOptimizedImageUrl } from '../utils/assetUrl';
 
 export type DiceSubPage = 'hub' | 'members' | 'about' | 'information';
 
@@ -472,10 +472,19 @@ export function DicePages({
                       {member.photo ? (
                         <>
                           <img
-                            src={resolveAppAssetUrl(member.photo)}
+                            src={resolveOptimizedImageUrl(member.photo, 800)}
                             alt={`${member.stageName} — DICE`}
                             loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              const el = e.currentTarget;
+                              const direct = resolveAppAssetUrl(member.photo);
+                              if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                                el.dataset.fb = '1';
+                                el.src = direct;
+                              }
+                            }}
                             className="w-full h-full object-cover object-top group-hover:scale-[1.03] transition-transform duration-300"
                           />
                           <span className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/45 text-white inline-flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm">
@@ -888,10 +897,19 @@ export function DicePages({
                           >
                             <div className="aspect-[4/5] w-full overflow-hidden relative">
                               <img
-                                src={resolveAppAssetUrl(img.src)}
+                                src={resolveOptimizedImageUrl(img.src, 800)}
                                 alt={img.title}
                                 loading="lazy"
+                                decoding="async"
                                 referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  const el = e.currentTarget;
+                                  const direct = resolveAppAssetUrl(img.src);
+                                  if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                                    el.dataset.fb = '1';
+                                    el.src = direct;
+                                  }
+                                }}
                                 className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                               />
                               <span className="absolute top-2 right-2 w-6 h-6 rounded-md bg-black/60 text-white inline-flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">

@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { resolveAppAssetUrl, resolveOptimizedImageUrl } from '../utils/assetUrl';
 import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 
 interface RoadmapPageProps {
@@ -38,10 +38,19 @@ export function RoadmapPage(props: RoadmapPageProps) {
           className="overflow-hidden rounded-3xl border border-[#E6E3EF] dark:border-[#282438] bg-white/80 dark:bg-[#15131E]/80 shadow-[0_24px_60px_-20px_rgba(109,74,255,0.22)]"
         >
           <img
-            src={resolveAppAssetUrl('/assets/aistudio/ROADMAP_c21460b4.jpg')}
+            src={resolveOptimizedImageUrl('/assets/aistudio/ROADMAP_c21460b4.jpg', 1600)}
             alt="DICE 2027 Roadmap"
             loading="eager"
+            fetchPriority="high"
             decoding="async"
+            onError={(e) => {
+              const el = e.currentTarget;
+              const direct = resolveAppAssetUrl('/assets/aistudio/ROADMAP_c21460b4.jpg');
+              if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                el.dataset.fb = '1';
+                el.src = direct;
+              }
+            }}
             className="w-full h-auto block object-contain"
           />
         </motion.div>

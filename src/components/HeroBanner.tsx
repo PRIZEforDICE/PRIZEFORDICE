@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { PointerEvent, useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { HeroBannerItem } from '../types/cms';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { resolveAppAssetUrl, resolveOptimizedImageUrl } from '../utils/assetUrl';
 import { isSafeHttpOrRelativeUrl, isVideoMediaUrl } from './SmartMedia';
 
 interface HeroBannerProps {
@@ -83,6 +83,10 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
         onFocusCapture={() => setIsPaused(true)}
         onBlurCapture={() => setIsPaused(false)}
       >
+        <h1 className="sr-only">
+          PRIZE FOR DICE — DICE (SONRAY MUSIC) Fan Information Platform
+        </h1>
+
         {/* Ambient Layered Purple Halo Behind 16:9 Banner */}
         <div className="relative">
           <div
@@ -111,6 +115,8 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
                 const safeHref = isSafeHttpOrRelativeUrl(banner.linkUrl) ? banner.linkUrl : '/';
                 const isVideo = isVideoMediaUrl(banner.image);
                 const isCurrent = idx === safeIndex;
+                const directUrl = resolveAppAssetUrl(banner.image);
+                const fastBannerUrl = resolveOptimizedImageUrl(banner.image, 1600);
 
                 return (
                   <a
@@ -139,7 +145,7 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
                         ref={(el) => {
                           videoRefs.current[banner.id] = el;
                         }}
-                        src={resolveAppAssetUrl(banner.image)}
+                        src={directUrl}
                         aria-label={banner.imageAlt}
                         muted
                         autoPlay={isCurrent}
@@ -150,12 +156,20 @@ export function HeroBanner({ banners, onNavigateInternal }: HeroBannerProps) {
                       />
                     ) : (
                       <img
-                        src={resolveAppAssetUrl(banner.image)}
+                        src={fastBannerUrl}
                         alt={banner.imageAlt}
                         referrerPolicy="no-referrer"
-                        loading="eager"
+                        loading={idx === 0 || isCurrent ? 'eager' : 'lazy'}
+                        fetchPriority={isCurrent ? 'high' : 'low'}
                         decoding="async"
                         draggable={false}
+                        onError={(e) => {
+                          const img = e.currentTarget;
+                          if (img.dataset.fallbackApplied !== '1' && directUrl && img.src !== directUrl) {
+                            img.dataset.fallbackApplied = '1';
+                            img.src = directUrl;
+                          }
+                        }}
                         className="w-full h-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-[1.015]"
                       />
                     )}

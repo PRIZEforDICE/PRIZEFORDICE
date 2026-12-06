@@ -18,6 +18,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useMemberAuth } from '../context/MemberAuthContext';
 import { DiceMark, DicePrismStrip } from './DiceMark';
+import { PrizeVerifiedBadge } from './PrizeVerifiedBadge';
 
 function GoogleGlyph() {
   return (
@@ -288,11 +289,16 @@ export function MemberLoginPage({
               <span>PRIZE MEMBER PORTAL</span>
             </p>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
-              {memberUser
-                ? isEn
-                  ? `Welcome, ${memberUser.displayName}`
-                  : `ยินดีต้อนรับ, ${memberUser.displayName}`
-                : mode === 'forgot'
+              {memberUser ? (
+                <span className="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                  <span>
+                    {isEn
+                      ? `Welcome, ${memberUser.displayName}`
+                      : `ยินดีต้อนรับ, ${memberUser.displayName}`}
+                  </span>
+                  <PrizeVerifiedBadge size="md" />
+                </span>
+              ) : mode === 'forgot'
                   ? isEn
                     ? 'Reset Your Password'
                     : 'กู้คืนรหัสผ่านบัญชี พี่ไพรซ์'

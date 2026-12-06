@@ -167,6 +167,17 @@ export interface GalleryMediaAsset {
   mediaKind: 'image' | 'video';
 }
 
+export interface GalleryComment {
+  id: string;
+  galleryItemId: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar?: string;
+  isVerifiedMember?: boolean;
+  text: string;
+  createdAt: number;
+}
+
 export interface GalleryItem {
   id: string;
   albumId: string;
@@ -188,7 +199,11 @@ export interface GalleryItem {
   isFanUpload?: boolean;
   uploadedById?: string;
   uploadedByName?: string;
+  uploadedByAvatar?: string;
   uploadedAt?: number;
+  likesCount?: number;
+  sharesCount?: number;
+  commentsCount?: number;
 }
 
 export interface ArtistMember {

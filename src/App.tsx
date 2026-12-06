@@ -232,15 +232,24 @@ function AppContent() {
   const [selectedEvent, setSelectedEvent] = useState<ScheduleEvent | null>(null);
   const [selectedWork, setSelectedWork] = useState<WorkItem | null>(null);
   const [selectedPhoto, setSelectedPhoto] = useState<GalleryItem | null>(null);
+  const [pendingGalleryItemId, setPendingGalleryItemId] = useState<string | null>(() => {
+    try {
+      const p = normalizePath(window.location.pathname);
+      if (p !== '/gallery' && p !== '/dice/gallery') return null;
+      return new URLSearchParams(window.location.search).get('item');
+    } catch {
+      return null;
+    }
+  });
 
   // Trigger re-read whenever Admin CMS updates, hydrate server state on mount, and re-sync when switching tabs/windows
   useEffect(() => {
     let lastTabSyncAt = Date.now();
     const triggerCoalescedTabSync = () => {
       const now = Date.now();
-      if (now - lastTabSyncAt < 1500) return;
+      if (now - lastTabSyncAt < 8000) return;
       lastTabSyncAt = now;
-      void cmsStore.hydrateFromServer({ force: true });
+      void cmsStore.hydrateFromServer();
     };
     const onCmsUpdated = () => setCmsVersion((prev) => prev + 1);
     const onWindowFocus = () => {
@@ -254,7 +263,7 @@ function AppContent() {
     window.addEventListener('pfd-cms-updated', onCmsUpdated);
     window.addEventListener('focus', onWindowFocus);
     document.addEventListener('visibilitychange', onVisibilityChange);
-    void cmsStore.hydrateFromServer({ force: true });
+    void cmsStore.hydrateFromServer();
     const unsubscribeRealtime = cmsStore.subscribeRealtimeSync();
     return () => {
       unsubscribeRealtime();
@@ -274,7 +283,27 @@ function AppContent() {
     const desc =
       pathname === '/documentary'
         ? 'DOCUMENTARY OF DICE'
-        : 'PRIZE FOR DICE แพลตฟอร์มข่าวสาร ตารางงาน #DICESCHEDULE ผลงานเพลง อัลบั้ม คลังภาพ และข้อมูลสมาชิกทั้ง 10 คนของวง DICE (SONRAY MUSIC)';
+        : pathname === '/about'
+        ? 'เกี่ยวกับเว็บไซต์ PRIZE FOR DICE แพลตฟอร์มแฟนคลับอิสระสำหรับข่าวสาร ตารางงาน ผลงาน และข้อมูลสมาชิกวง DICE (SONRAY MUSIC)'
+        : pathname === '/contact'
+        ? 'ช่องทางติดต่อผู้ดูแลเว็บไซต์ PRIZE FOR DICE สำหรับแจ้งปัญหา สอบถามข้อมูล หรือส่งข้อเสนอแนะ'
+        : pathname === '/terms' || pathname === '/terms-of-service'
+        ? 'ข้อกำหนดการใช้งานเว็บไซต์ PRIZE FOR DICE (prizefordice.com) สำหรับผู้เข้าชมและสมาชิกแฟนคลับ'
+        : pathname === '/privacy' || pathname === '/privacy-policy'
+        ? 'นโยบายความเป็นส่วนตัวและการคุ้มครองข้อมูลส่วนบุคคลของเว็บไซต์ PRIZE FOR DICE (prizefordice.com)'
+        : 'PRIZE FOR DICE - เว็บไซต์ที่จัดทำขึ้นเพื่อประชาสัมพันธ์ข่าวสาร ตารางงาน และผลงานของวง DICE เพื่อให้แฟนคลับและผู้ที่สนใจรู้จัก DICE มากขึ้น';
+
+    const origin =
+      window.location.hostname.includes('prizefordice.com')
+        ? 'https://prizefordice.com'
+        : window.location.origin;
+    const canonicalPath =
+      pathname === '/terms-of-service'
+        ? '/terms'
+        : pathname === '/privacy-policy'
+        ? '/privacy'
+        : pathname;
+    const canonicalUrl = `${origin}${canonicalPath}`;
 
     const setMeta = (selector: string, val: string) => {
       const el = document.querySelector(selector);
@@ -282,6 +311,15 @@ function AppContent() {
     };
     setMeta('meta[name="description"]', desc);
     setMeta('meta[property="og:description"]', desc);
+    setMeta('meta[property="og:url"]', canonicalUrl);
+
+    let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonicalEl) {
+      canonicalEl = document.createElement('link');
+      canonicalEl.rel = 'canonical';
+      document.head.appendChild(canonicalEl);
+    }
+    canonicalEl.href = canonicalUrl;
   }, [pathname]);
 
   const {
@@ -346,13 +384,11 @@ function AppContent() {
     const title =
       pathname === '/documentary'
         ? 'DOCUMENTARY OF DICE'
-        : isShowingCountdownScreen
-        ? 'PRIZE FOR DICE — Coming Soon'
-        : 'PRIZE FOR DICE — ข่าวสาร ตารางงาน ผลงาน และข้อมูลวง DICE (SONRAY MUSIC)';
+        : 'PRIZE FOR DICE - เว็บไซต์ที่จัดทำขึ้นเพื่อประชาสัมพันธ์ข่าวสาร ตารางงาน และผลงานของวง DICE เพื่อให้แฟนคลับและผู้ที่สนใจรู้จัก DICE มากขึ้น';
     document.title = title;
     const ogTitle = document.querySelector('meta[property="og:title"]');
     if (ogTitle) ogTitle.setAttribute('content', title);
-  }, [pathname, isShowingCountdownScreen]);
+  }, [pathname]);
 
   // Sync initial clock on mount/target change; when countdown screen is visible,
   // PreLaunchCountdownPage owns completion timing so its explosion finale plays completely.
@@ -407,17 +443,69 @@ function AppContent() {
 
   useEffect(() => {
     const onPopState = () => {
-      setPathname(normalizePath(window.location.pathname));
+      const nextPath = normalizePath(window.location.pathname);
+      setPathname(nextPath);
+      if (nextPath === '/gallery' || nextPath === '/dice/gallery') {
+        const itemParam = new URLSearchParams(window.location.search).get('item');
+        if (itemParam) {
+          const matched = gallery.items.find((g) => g.id === itemParam);
+          if (matched) {
+            setSelectedPhoto(matched);
+            setPendingGalleryItemId(null);
+          } else {
+            setPendingGalleryItemId(itemParam);
+          }
+        } else {
+          setSelectedPhoto(null);
+          setPendingGalleryItemId(null);
+        }
+      } else {
+        setPendingGalleryItemId(null);
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [gallery.items]);
+
+  useEffect(() => {
+    if (!pendingGalleryItemId) return;
+    if (pathname !== '/gallery' && pathname !== '/dice/gallery') return;
+    const matched = gallery.items.find((g) => g.id === pendingGalleryItemId);
+    if (matched) {
+      setSelectedPhoto(matched);
+      setPendingGalleryItemId(null);
+    }
+  }, [pendingGalleryItemId, pathname, gallery.items]);
 
   useEffect(() => {
     if (pathname === '/dicetube') {
       window.location.replace(DICETUBE_EXTERNAL_URL);
     }
   }, [pathname]);
+
+  const handleSelectGalleryPhoto = useCallback(
+    (photo: GalleryItem | null) => {
+      setSelectedPhoto(photo);
+      setPendingGalleryItemId(null);
+      if (pathname === '/gallery' || pathname === '/dice/gallery') {
+        try {
+          const nextUrl = new URL(window.location.href);
+          if (photo) {
+            nextUrl.searchParams.set('item', photo.id);
+          } else {
+            nextUrl.searchParams.delete('item');
+          }
+          const relativeNext = `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`;
+          if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== relativeNext) {
+            window.history.replaceState({}, '', relativeNext);
+          }
+        } catch {
+          // Ignore URL sync failure
+        }
+      }
+    },
+    [pathname]
+  );
 
   const navigateTo = useCallback(
     (nextTarget: string, targetItemId?: string) => {
@@ -432,7 +520,8 @@ function AppContent() {
       }
 
       const target = trimmed.startsWith('#') ? `/${trimmed.slice(1)}` : trimmed;
-      const normalized = normalizePath(target);
+      const [targetPathOnly, targetSearchRaw] = target.split('?');
+      const normalized = normalizePath(targetPathOnly || '/');
       if (normalized === '/dicetube') {
         const a = document.createElement('a');
         a.href = DICETUBE_EXTERNAL_URL;
@@ -442,22 +531,39 @@ function AppContent() {
         return;
       }
 
+      const queryItemId = targetSearchRaw
+        ? new URLSearchParams(targetSearchRaw).get('item') || undefined
+        : undefined;
+      const effectiveItemId = targetItemId || queryItemId;
+
       const browserPath = toBrowserHistoryPath(normalized);
-      if (window.location.pathname !== browserPath) {
-        window.history.pushState({}, '', browserPath);
+      const nextUrlWithQuery =
+        (normalized === '/gallery' || normalized === '/dice/gallery') && effectiveItemId
+          ? `${browserPath}?item=${encodeURIComponent(effectiveItemId)}`
+          : targetSearchRaw
+            ? `${browserPath}?${targetSearchRaw}`
+            : browserPath;
+
+      if (`${window.location.pathname}${window.location.search}` !== nextUrlWithQuery) {
+        window.history.pushState({}, '', nextUrlWithQuery);
       }
       setPathname((prev) => (prev === normalized ? prev : normalized));
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
 
-      if (targetItemId) {
-        const matchedNews = news.find((n) => n.id === targetItemId);
+      if (effectiveItemId) {
+        const matchedNews = news.find((n) => n.id === effectiveItemId);
         if (matchedNews) setSelectedArticle(matchedNews);
-        const matchedEvent = schedules.find((s) => s.id === targetItemId);
+        const matchedEvent = schedules.find((s) => s.id === effectiveItemId);
         if (matchedEvent) setSelectedEvent(matchedEvent);
-        const matchedWork = works.find((w) => w.id === targetItemId);
+        const matchedWork = works.find((w) => w.id === effectiveItemId);
         if (matchedWork) setSelectedWork(matchedWork);
-        const matchedPhoto = gallery.items.find((g) => g.id === targetItemId);
-        if (matchedPhoto) setSelectedPhoto(matchedPhoto);
+        const matchedPhoto = gallery.items.find((g) => g.id === effectiveItemId);
+        if (matchedPhoto) {
+          setSelectedPhoto(matchedPhoto);
+          setPendingGalleryItemId(null);
+        } else if (normalized === '/gallery' || normalized === '/dice/gallery') {
+          setPendingGalleryItemId(effectiveItemId);
+        }
       }
     },
     [news, schedules, works, gallery.items]
@@ -623,7 +729,7 @@ function AppContent() {
           albums={gallery.albums}
           items={gallery.items}
           selectedPhoto={activePhoto}
-          onSelectPhoto={setSelectedPhoto}
+          onSelectPhoto={handleSelectGalleryPhoto}
           isFullPage
           initialUploadMode={pathname === '/gallery/upload'}
           uploaderKeyFromRoute={uploaderKeyFromRoute}
@@ -655,6 +761,40 @@ function AppContent() {
           artistLogo={siteSettings.artistLogo}
           onNavigate={(path) => navigateTo(path)}
         />
+      );
+    }
+
+    if (pathname !== '/') {
+      return (
+        <section className="pt-32 pb-24 px-4 sm:px-6 max-w-3xl mx-auto text-center space-y-5">
+          <p className="text-xs font-bold tracking-[0.22em] uppercase text-[#6D4AFF] dark:text-[#B9A7FF]">
+            HTTP 404 · PAGE NOT FOUND
+          </p>
+          <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
+            {lang === 'th' ? 'ไม่พบหน้าที่คุณต้องการ' : 'Page Not Found'}
+          </h1>
+          <p className="text-sm text-[#777584] dark:text-[#A19DB2]">
+            {lang === 'th'
+              ? `ไม่มีหน้า "${pathname}" บนเว็บไซต์ PRIZE FOR DICE กรุณาเลือกกลับไปยังหน้าหลักหรือค้นหาข้อมูล`
+              : `No page exists at "${pathname}". Return to the homepage or use search.`}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => navigateTo('/')}
+              className="px-6 py-2.5 rounded-full bg-[#6D4AFF] hover:bg-[#5734E6] text-white text-xs sm:text-sm font-semibold cursor-pointer transition-colors"
+            >
+              {lang === 'th' ? 'กลับหน้าหลัก' : 'Back to Home'}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('/search')}
+              className="px-6 py-2.5 rounded-full border border-[#DFD6FF] dark:border-[#342C54] bg-[#EFEAFF] dark:bg-[#221B3A] text-[#4930A8] dark:text-[#D5C9FF] text-xs sm:text-sm font-semibold cursor-pointer transition-colors"
+            >
+              {lang === 'th' ? 'ค้นหาข้อมูลในเว็บ' : 'Search Platform'}
+            </button>
+          </div>
+        </section>
       );
     }
 

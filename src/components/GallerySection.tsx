@@ -12,6 +12,7 @@ import {
   FolderHeart,
   Globe,
   Hash,
+  Heart,
   HelpCircle,
   Home,
   Image as ImageIcon,
@@ -20,16 +21,20 @@ import {
   LayoutGrid,
   Loader2,
   LogIn,
-  Maximize2,
   Menu,
+  MessageCircle,
   Moon,
+  Play,
   Plus,
   RefreshCw,
   Search,
+  Send,
+  Share2,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Trash2,
   Upload,
   UserCheck,
   UserPlus,
@@ -37,14 +42,16 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAdminAuth } from '../context/AdminAuthContext';
 import { Language, LANGUAGE_OPTIONS, useLanguage } from '../context/LanguageContext';
 import { useMemberAuth } from '../context/MemberAuthContext';
 import { artistMembers } from '../data/artists';
 import { cmsStore, resolveGalleryMediaAssets, resolveGalleryMediaKind } from '../services/cmsStore';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { resolveAppAssetUrl, resolveOptimizedImageUrl } from '../utils/assetUrl';
 import {
   GalleryAlbum,
+  GalleryComment,
   GalleryItem,
   MEMBER_HASHTAGS,
   OFFICIAL_DICE_TAGS,
@@ -52,7 +59,42 @@ import {
 import { DiceMark } from './DiceMark';
 import { ModalPortal, useBodyScrollLock } from './ModalPortal';
 import { PageCustomBlocks } from './PageCustomBlocks';
+import { PrizeVerifiedBadge } from './PrizeVerifiedBadge';
 import { SmartMedia } from './SmartMedia';
+
+const LIGHTBOX_SLIDE_VARIANTS = {
+  enter: (direction: number) => ({
+    x: direction > 0 ? 48 : -48,
+    opacity: 0,
+    scale: 0.985,
+  }),
+  center: {
+    x: 0,
+    opacity: 1,
+    scale: 1,
+  },
+  exit: (direction: number) => ({
+    x: direction > 0 ? -48 : 48,
+    opacity: 0,
+    scale: 0.985,
+  }),
+};
+
+function formatGalleryCommentTime(createdAt: number, isEn: boolean): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - createdAt) / 1000));
+  if (diffSec < 60) return isEn ? 'Just now' : 'เมื่อสักครู่';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return isEn ? `${diffMin}m ago` : `${diffMin} นาทีที่แล้ว`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return isEn ? `${diffHr}h ago` : `${diffHr} ชม.ที่แล้ว`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) return isEn ? `${diffDay}d ago` : `${diffDay} วันที่แล้ว`;
+  return new Date(createdAt).toLocaleDateString(isEn ? 'en-US' : 'th-TH', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
 
 interface GallerySectionProps {
   albums: GalleryAlbum[];
@@ -267,6 +309,38 @@ function deterministicShuffleWeight(id: string, seed: number): number {
   return h / 0xffffffff;
 }
 
+function getResponsiveColumnCount(width: number): number {
+  if (width >= 1536) return 5;
+  if (width >= 1280) return 4;
+  if (width >= 768) return 3;
+  return 2;
+}
+
+function useGalleryColumnCount(): number {
+  const [cols, setCols] = useState<number>(() =>
+    typeof window !== 'undefined' ? getResponsiveColumnCount(window.innerWidth) : 4
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let rafId = 0;
+    const handleResize = () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        const next = getResponsiveColumnCount(window.innerWidth);
+        setCols((prev) => (prev === next ? prev : next));
+      });
+    };
+    window.addEventListener('resize', handleResize, { passive: true });
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  return cols;
+}
+
 const MEMBER_TAG_CHIPS = artistMembers.map((member) => {
   const shortName = member.stageName.split(' ')[0].toUpperCase();
   const hashtag = member.hashtag || MEMBER_HASHTAGS[member.id] || `#${shortName}`;
@@ -472,6 +546,7 @@ export function GallerySection({
 }: GallerySectionProps) {
   const { lang, setLang, isEn } = useLanguage();
   const { memberUser, memberToken, openPortalModal, closePortalModal } = useMemberAuth();
+  const { status: adminStatus, accessToken: adminAccessToken } = useAdminAuth();
 
   const [activeAlbumId, setActiveAlbumId] = useState<string>('alb-all');
   const [galleryViewMode, setGalleryViewMode] = useState<'home' | 'search'>('home');
@@ -484,6 +559,9 @@ export function GallerySection({
   const [activeUploaderKey, setActiveUploaderKey] = useState<string | null>(uploaderKeyFromRoute || null);
   const [showMyArchiveGuest, setShowMyArchiveGuest] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [visibleItemLimit, setVisibleItemLimit] = useState(40);
+  const masonryCols = useGalleryColumnCount();
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [pendingUploadAfterSignIn, setPendingUploadAfterSignIn] = useState(false);
@@ -495,6 +573,25 @@ export function GallerySection({
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const lightboxScrollRef = useRef<HTMLDivElement>(null);
+  const commentsPanelRef = useRef<HTMLDivElement>(null);
+  const commentInputRef = useRef<HTMLTextAreaElement>(null);
+  const lightboxSwipeStartX = useRef<number | null>(null);
+  const lightboxSwipeTriggered = useRef(false);
+  const [swipeDragOffset, setSwipeDragOffset] = useState(0);
+  const [slideDirection, setSlideDirection] = useState<1 | -1>(1);
+
+  const [likedGalleryIds, setLikedGalleryIds] = useState<Record<string, boolean>>(() =>
+    cmsStore.getLikedIds('gallery')
+  );
+  const [shareCopiedId, setShareCopiedId] = useState<string | null>(null);
+  const shareCopiedTimerRef = useRef<number | null>(null);
+
+  const [comments, setComments] = useState<GalleryComment[]>([]);
+  const [isLoadingComments, setIsLoadingComments] = useState(false);
+  const [commentDraft, setCommentDraft] = useState('');
+  const [isSubmittingComment, setIsSubmittingComment] = useState(false);
+  const [commentError, setCommentError] = useState<string | null>(null);
+  const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
 
   useEffect(() => {
     setActiveUploaderKey(uploaderKeyFromRoute || null);
@@ -504,10 +601,8 @@ export function GallerySection({
   }, [uploaderKeyFromRoute]);
 
   useEffect(() => {
-    if (isFullPage && !initialUploadMode && !uploaderKeyFromRoute) {
-      setShuffleSeed((prev) => prev + Math.floor(Math.random() * 997) + 1);
-    }
-  }, [isFullPage, initialUploadMode, uploaderKeyFromRoute]);
+    setVisibleItemLimit(40);
+  }, [activeAlbumId, selectedArtistOrTag, searchQuery, activeUploaderKey, galleryViewMode, forYouMode]);
 
   useBodyScrollLock(Boolean(selectedPhoto) || (!initialUploadMode && isUploadOpen) || mobileSidebarOpen);
 
@@ -539,6 +634,9 @@ export function GallerySection({
       }
       if (focusSearchTimerRef.current !== null) {
         window.clearTimeout(focusSearchTimerRef.current);
+      }
+      if (shareCopiedTimerRef.current !== null) {
+        window.clearTimeout(shareCopiedTimerRef.current);
       }
     };
   }, []);
@@ -600,11 +698,20 @@ export function GallerySection({
     const videoCount = matching.filter((it) =>
       resolveGalleryMediaAssets(it).some((m) => m.mediaKind === 'video')
     ).length;
+    const avatarUrl =
+      (isCurrentUser ? memberUser?.avatarUrl : undefined) ||
+      matching.find((it) => Boolean(it.uploadedByAvatar))?.uploadedByAvatar;
+    const isPrizeMember = Boolean(
+      isCurrentUser ||
+        activeUploaderKey.startsWith('member:') ||
+        matching.some((it) => Boolean(it.isFanUpload || it.uploadedById || it.uploadedByName))
+    );
     return {
       key: activeUploaderKey,
       displayName: safeDisplayName,
       isCurrentUser,
-      avatarUrl: isCurrentUser ? memberUser?.avatarUrl : undefined,
+      isPrizeMember,
+      avatarUrl,
       totalCount: matching.length,
       imageCount,
       videoCount,
@@ -703,6 +810,37 @@ export function GallerySection({
     ? filteredItems.findIndex((item) => item.id === selectedPhoto.id)
     : -1;
 
+  const visibleGalleryItems = useMemo(
+    () => filteredItems.slice(0, visibleItemLimit),
+    [filteredItems, visibleItemLimit]
+  );
+
+  useEffect(() => {
+    const el = loadMoreSentinelRef.current;
+    if (!el || visibleItemLimit >= filteredItems.length || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleItemLimit((prev) => Math.min(filteredItems.length, prev + 30));
+        }
+      },
+      { rootMargin: '320px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visibleItemLimit, filteredItems.length]);
+
+  const masonryColumnsData = useMemo(() => {
+    const safeCols = Math.max(1, masonryCols);
+    const buckets: GalleryItem[][] = Array.from({ length: safeCols }, () => []);
+    visibleGalleryItems.forEach((item, idx) => {
+      buckets[idx % safeCols].push(item);
+    });
+    return buckets;
+  }, [visibleGalleryItems, masonryCols]);
+
   const recordInterestForItem = useCallback((item: GalleryItem, weight = 2) => {
     setInterestProfile((prev) => {
       const nextArtists = { ...prev.artists };
@@ -768,14 +906,48 @@ export function GallerySection({
     });
   }, []);
 
-  // Reset lightbox slide index and scroll back to top whenever selectedPhoto switches
+  // Reset lightbox slide index, drag offset, comment draft & fetch comments whenever selectedPhoto switches
   useEffect(() => {
     setActiveSlideIndex(0);
-    if (!selectedPhoto) return;
+    setSwipeDragOffset(0);
+    setCommentDraft('');
+    setCommentError(null);
+    if (!selectedPhoto) {
+      setComments([]);
+      return;
+    }
     recordInterestForItem(selectedPhoto, 2);
     if (lightboxScrollRef.current) {
       lightboxScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
     }
+
+    const controller = new AbortController();
+    setIsLoadingComments(true);
+    fetch(`/api/gallery/items/${encodeURIComponent(selectedPhoto.id)}/comments`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { comments?: GalleryComment[] } | null) => {
+        if (controller.signal.aborted) return;
+        const loaded = Array.isArray(data?.comments) ? data.comments : [];
+        setComments(loaded);
+        if ((selectedPhoto.commentsCount ?? 0) !== loaded.length) {
+          cmsStore.setGalleryCommentCount(selectedPhoto.id, loaded.length);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setComments([]);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoadingComments(false);
+        }
+      });
+
+    return () => controller.abort();
   }, [selectedPhoto?.id, recordInterestForItem]);
 
   const activeMediaAssets = useMemo(
@@ -788,27 +960,302 @@ export function GallerySection({
       : 0;
   const activeSlideAsset = activeMediaAssets[safeSlideIndex] ?? null;
 
+  // Preload adjacent slides and adjacent gallery posts so switching media feels instant & fluid
+  useEffect(() => {
+    if (!selectedPhoto) return;
+    const urlsToPreload = new Set<string>();
+    if (activeMediaAssets.length > 1) {
+      const prevAsset = activeMediaAssets[(safeSlideIndex - 1 + activeMediaAssets.length) % activeMediaAssets.length];
+      const nextAsset = activeMediaAssets[(safeSlideIndex + 1) % activeMediaAssets.length];
+      if (prevAsset?.mediaKind === 'image') urlsToPreload.add(resolveOptimizedImageUrl(prevAsset.url, 1280));
+      if (nextAsset?.mediaKind === 'image') urlsToPreload.add(resolveOptimizedImageUrl(nextAsset.url, 1280));
+    }
+    if (filteredItems.length > 1 && currentIndex >= 0) {
+      const prevPost = filteredItems[(currentIndex - 1 + filteredItems.length) % filteredItems.length];
+      const nextPost = filteredItems[(currentIndex + 1) % filteredItems.length];
+      for (const candidate of [prevPost, nextPost]) {
+        const firstAsset = candidate ? resolveGalleryMediaAssets(candidate)[0] : null;
+        if (firstAsset?.mediaKind === 'image' && firstAsset.url) {
+          urlsToPreload.add(resolveOptimizedImageUrl(firstAsset.url, 1280));
+        }
+      }
+    }
+    urlsToPreload.forEach((src) => {
+      const img = new window.Image();
+      img.decoding = 'async';
+      img.src = src;
+    });
+  }, [selectedPhoto, activeMediaAssets, safeSlideIndex, filteredItems, currentIndex]);
+
   const recommendedItems = useMemo(() => {
     if (!selectedPhoto) return [];
     return scoreRecommendedGalleryItems(selectedPhoto, items, interestProfile);
   }, [selectedPhoto, items, interestProfile]);
 
+  const handlePrevLightboxMedia = useCallback(() => {
+    if (!selectedPhoto) return;
+    setSlideDirection(-1);
+    if (activeMediaAssets.length > 1 && safeSlideIndex > 0) {
+      setActiveSlideIndex(safeSlideIndex - 1);
+      return;
+    }
+    if (filteredItems.length > 1 && currentIndex >= 0) {
+      const prevIdx = (currentIndex - 1 + filteredItems.length) % filteredItems.length;
+      onSelectPhoto(filteredItems[prevIdx]);
+      return;
+    }
+    if (activeMediaAssets.length > 1) {
+      setActiveSlideIndex((safeSlideIndex - 1 + activeMediaAssets.length) % activeMediaAssets.length);
+    }
+  }, [selectedPhoto, activeMediaAssets.length, safeSlideIndex, filteredItems, currentIndex, onSelectPhoto]);
+
+  const handleNextLightboxMedia = useCallback(() => {
+    if (!selectedPhoto) return;
+    setSlideDirection(1);
+    if (activeMediaAssets.length > 1 && safeSlideIndex < activeMediaAssets.length - 1) {
+      setActiveSlideIndex(safeSlideIndex + 1);
+      return;
+    }
+    if (filteredItems.length > 1 && currentIndex >= 0) {
+      const nextIdx = (currentIndex + 1) % filteredItems.length;
+      onSelectPhoto(filteredItems[nextIdx]);
+      return;
+    }
+    if (activeMediaAssets.length > 1) {
+      setActiveSlideIndex((safeSlideIndex + 1) % activeMediaAssets.length);
+    }
+  }, [selectedPhoto, activeMediaAssets.length, safeSlideIndex, filteredItems, currentIndex, onSelectPhoto]);
+
+  const handleToggleGalleryLike = useCallback((photo: GalleryItem) => {
+    const nextLiked = cmsStore.toggleLikedLocal('gallery', photo.id);
+    setLikedGalleryIds((prev) => ({ ...prev, [photo.id]: nextLiked }));
+    void cmsStore.recordEngagement({
+      scope: 'gallery',
+      id: photo.id,
+      action: nextLiked ? 'like' : 'unlike',
+      baselineLikes: photo.likesCount ?? 0,
+      baselineViews: 0,
+      baselineShares: photo.sharesCount ?? 0,
+      baselineComments: photo.commentsCount ?? comments.length,
+    });
+  }, [comments.length]);
+
+  const handleShareGalleryPost = useCallback(
+    async (photo: GalleryItem) => {
+      const origin = window.location.origin;
+      const shareUrl = `${origin}/gallery?item=${encodeURIComponent(photo.id)}`;
+      let copied = false;
+
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        try {
+          await navigator.share({
+            title: photo.title || 'PRIZE FOR DICE Gallery',
+            text: `${photo.title || 'DICE Moment'} — PRIZE FOR DICE`,
+            url: shareUrl,
+          });
+          copied = true;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            return;
+          }
+        }
+      }
+
+      if (!copied) {
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(shareUrl);
+            copied = true;
+          }
+        } catch {
+          copied = false;
+        }
+        if (!copied) {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = shareUrl;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            copied = document.execCommand('copy');
+            document.body.removeChild(ta);
+          } catch {
+            copied = false;
+          }
+        }
+      }
+
+      if (copied) {
+        setShareCopiedId(photo.id);
+        if (shareCopiedTimerRef.current !== null) {
+          window.clearTimeout(shareCopiedTimerRef.current);
+        }
+        shareCopiedTimerRef.current = window.setTimeout(() => {
+          shareCopiedTimerRef.current = null;
+          setShareCopiedId(null);
+        }, 2400);
+
+        void cmsStore.recordEngagement({
+          scope: 'gallery',
+          id: photo.id,
+          action: 'share',
+          baselineLikes: photo.likesCount ?? 0,
+          baselineViews: 0,
+          baselineShares: photo.sharesCount ?? 0,
+          baselineComments: photo.commentsCount ?? comments.length,
+        });
+      }
+    },
+    [comments.length]
+  );
+
+  const handleSubmitGalleryComment = useCallback(
+    async (e: FormEvent) => {
+      e.preventDefault();
+      if (!selectedPhoto || isSubmittingComment) return;
+      const trimmed = commentDraft.trim();
+      if (!trimmed) {
+        setCommentError(isEn ? 'Please enter a comment.' : 'กรุณาพิมพ์ความคิดเห็นก่อนส่ง');
+        return;
+      }
+      if (!memberUser) {
+        setCommentError(
+          isEn ? 'Please sign in as a PRIZE member to comment.' : 'กรุณาเข้าสู่ระบบพี่ไพรซ์ก่อนแสดงความคิดเห็น'
+        );
+        return;
+      }
+
+      setIsSubmittingComment(true);
+      setCommentError(null);
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (memberToken) {
+          headers.Authorization = `Bearer ${memberToken}`;
+        }
+        const res = await fetch(
+          `/api/gallery/items/${encodeURIComponent(selectedPhoto.id)}/comments`,
+          {
+            method: 'POST',
+            credentials: 'include',
+            headers,
+            body: JSON.stringify({ text: trimmed }),
+          }
+        );
+        const data = (await res.json().catch(() => ({}))) as {
+          comment?: GalleryComment;
+          commentsCount?: number;
+          message?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.comment) {
+          if (res.status === 401) {
+            openPortalModal('signin');
+          }
+          throw new Error(
+            data.message ||
+              data.error ||
+              (isEn ? 'Could not post comment.' : 'ไม่สามารถส่งความคิดเห็นได้')
+          );
+        }
+
+        const nextComments = [data.comment, ...comments.filter((c) => c.id !== data.comment!.id)];
+        setComments(nextComments);
+        setCommentDraft('');
+        cmsStore.setGalleryCommentCount(
+          selectedPhoto.id,
+          typeof data.commentsCount === 'number' ? data.commentsCount : nextComments.length
+        );
+      } catch (err) {
+        setCommentError(
+          err instanceof Error
+            ? err.message
+            : isEn
+              ? 'Could not post comment.'
+              : 'ไม่สามารถส่งความคิดเห็นได้'
+        );
+      } finally {
+        setIsSubmittingComment(false);
+      }
+    },
+    [selectedPhoto, isSubmittingComment, commentDraft, isEn, memberUser, memberToken, openPortalModal, comments]
+  );
+
+  const handleDeleteGalleryComment = useCallback(
+    async (commentId: string) => {
+      if (!selectedPhoto || deletingCommentId) return;
+      setDeletingCommentId(commentId);
+      setCommentError(null);
+      try {
+        const headers: Record<string, string> = {};
+        if (adminStatus === 'authenticated' && adminAccessToken) {
+          headers.Authorization = `Bearer ${adminAccessToken}`;
+        } else if (memberToken) {
+          headers.Authorization = `Bearer ${memberToken}`;
+        }
+        const res = await fetch(
+          `/api/gallery/items/${encodeURIComponent(selectedPhoto.id)}/comments/${encodeURIComponent(commentId)}`,
+          {
+            method: 'DELETE',
+            credentials: 'include',
+            headers,
+          }
+        );
+        const data = (await res.json().catch(() => ({}))) as {
+          commentsCount?: number;
+          message?: string;
+          error?: string;
+        };
+        if (!res.ok) {
+          throw new Error(
+            data.message ||
+              data.error ||
+              (isEn ? 'Failed to delete comment.' : 'ไม่สามารถลบความคิดเห็นได้')
+          );
+        }
+        const nextComments = comments.filter((c) => c.id !== commentId);
+        setComments(nextComments);
+        cmsStore.setGalleryCommentCount(
+          selectedPhoto.id,
+          typeof data.commentsCount === 'number' ? data.commentsCount : nextComments.length
+        );
+      } catch (err) {
+        setCommentError(
+          err instanceof Error
+            ? err.message
+            : isEn
+              ? 'Failed to delete comment.'
+              : 'ไม่สามารถลบความคิดเห็นได้'
+        );
+      } finally {
+        setDeletingCommentId(null);
+      }
+    },
+    [selectedPhoto, deletingCommentId, adminStatus, adminAccessToken, memberToken, isEn, comments]
+  );
+
   useEffect(() => {
     if (!selectedPhoto) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onSelectPhoto(null);
-      if (e.key === 'ArrowRight' && filteredItems.length > 0 && currentIndex >= 0) {
-        const nextIdx = (currentIndex + 1 + filteredItems.length) % filteredItems.length;
-        onSelectPhoto(filteredItems[nextIdx]);
+      const targetEl = e.target as HTMLElement | null;
+      const isTyping = Boolean(
+        targetEl &&
+          (targetEl.tagName === 'INPUT' ||
+            targetEl.tagName === 'TEXTAREA' ||
+            targetEl.isContentEditable)
+      );
+      if (e.key === 'Escape') {
+        onSelectPhoto(null);
+        return;
       }
-      if (e.key === 'ArrowLeft' && filteredItems.length > 0 && currentIndex >= 0) {
-        const prevIdx = (currentIndex - 1 + filteredItems.length) % filteredItems.length;
-        onSelectPhoto(filteredItems[prevIdx]);
-      }
+      if (isTyping) return;
+      if (e.key === 'ArrowRight') handleNextLightboxMedia();
+      if (e.key === 'ArrowLeft') handlePrevLightboxMedia();
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [selectedPhoto, currentIndex, filteredItems, onSelectPhoto]);
+  }, [selectedPhoto, onSelectPhoto, handleNextLightboxMedia, handlePrevLightboxMedia]);
 
   useEffect(() => {
     if (memberUser && pendingUploadAfterSignIn) {
@@ -1363,8 +1810,10 @@ export function GallerySection({
                 >
                   {member.photo ? (
                     <img
-                      src={resolveAppAssetUrl(member.photo)}
+                      src={resolveOptimizedImageUrl(member.photo, 160)}
                       alt={member.shortName}
+                      loading="lazy"
+                      decoding="async"
                       className="w-5 h-5 rounded-full object-cover object-top shrink-0"
                     />
                   ) : (
@@ -1691,7 +2140,10 @@ export function GallerySection({
               <div className="flex items-center gap-2.5 min-w-0 text-emerald-800 dark:text-emerald-200">
                 <UserCheck className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <div className="min-w-0">
-                  <p className="font-bold truncate">{memberUser.displayName}</p>
+                  <p className="font-bold flex items-center gap-1 min-w-0">
+                    <span className="truncate">{memberUser.displayName}</span>
+                    <PrizeVerifiedBadge size="xs" />
+                  </p>
                   <p className="text-[11px] opacity-80 truncate">{memberUser.email}</p>
                 </div>
               </div>
@@ -1837,7 +2289,7 @@ export function GallerySection({
     </div>
   );
 
-  // Masonry card component used inside both main Gallery & Uploader Profile
+  // Frameless Pinterest-style Masonry Grid (pure rounded media + uploader name only, no card borders/frames)
   const renderMasonryGrid = () => {
     if (filteredItems.length === 0) {
       const isLibraryEmpty = items.length === 0;
@@ -1890,110 +2342,97 @@ export function GallerySection({
     }
 
     return (
-      <div className="columns-1 sm:columns-2 md:columns-3 xl:columns-4 2xl:columns-5 gap-4 space-y-4">
-        {filteredItems.map((photo) => {
-          const assets = resolveGalleryMediaAssets(photo);
-          const kind = assets[0]?.mediaKind ?? resolveGalleryMediaKind(photo);
-          const coverSrc = assets[0]?.url || photo.image;
-          const uploaderName = getUploaderDisplayName(photo);
-          const displayTags =
-            photo.tags && photo.tags.length > 0 ? photo.tags.slice(0, 2) : ['#DICE_SONRAY'];
+      <div className="space-y-6">
+        <div className="flex items-start gap-3 sm:gap-4">
+          {masonryColumnsData.map((colItems, colIdx) => (
+            <div key={`gal-col-${colIdx}`} className="flex-1 min-w-0 flex flex-col gap-4 sm:gap-5">
+              {colItems.map((photo, itemIdx) => {
+                const assets = resolveGalleryMediaAssets(photo);
+                const kind = assets[0]?.mediaKind ?? resolveGalleryMediaKind(photo);
+                const coverSrc = assets[0]?.url || photo.image;
+                const uploaderName = getUploaderDisplayName(photo);
+                const isTopPriority = itemIdx < 2;
 
-          return (
-            <figure
-              key={`${photo.id}-${shuffleSeed}`}
-              onClick={() => onSelectPhoto(photo)}
-              className="break-inside-avoid group rounded-3xl overflow-hidden bg-white/92 dark:bg-[#15131E]/92 border border-white/80 dark:border-[#342D52]/80 hover:border-[#6D4AFF]/70 shadow-[0_14px_34px_-18px_rgba(34,33,42,0.14)] hover:shadow-[0_20px_44px_-16px_rgba(109,74,255,0.28)] hover:-translate-y-1 transition-[transform,border-color,box-shadow] duration-200 cursor-pointer flex flex-col"
-            >
-              <div className="relative w-full overflow-hidden bg-[#161224]">
-                {coverSrc && (
-                  <SmartMedia
-                    src={coverSrc}
-                    alt={photo.title}
-                    className={`w-full object-cover object-center group-hover:scale-[1.04] transition-transform duration-300 ${
-                      photo.aspectClass === 'tall'
-                        ? 'aspect-[3/4]'
-                        : photo.aspectClass === 'wide'
-                          ? 'aspect-[16/10]'
-                          : 'aspect-square'
-                    }`}
-                  />
-                )}
-                <div
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/15"
-                  aria-hidden="true"
-                />
-
-                {/* Top Left Kind + Multi-Media Count Badge */}
-                <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/72 text-white text-[10px] font-semibold">
-                    {kind === 'video' ? (
-                      <Film className="w-3 h-3 text-sky-300" />
-                    ) : (
-                      <ImageIcon className="w-3 h-3 text-amber-300" />
-                    )}
-                    <span>{kind === 'video' ? 'Video' : 'Image'}</span>
-                  </span>
-                  {assets.length > 1 && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#6D4AFF]/90 text-white text-[10px] font-bold tabular-nums shadow-xs">
-                      <Layers className="w-2.5 h-2.5" />
-                      <span>{assets.length}</span>
-                    </span>
-                  )}
-                </div>
-
-                {/* Hover Maximize */}
-                <div className="absolute top-2.5 right-2.5 w-7 h-7 rounded-lg bg-black/65 text-white inline-flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                  <Maximize2 className="w-3.5 h-3.5" />
-                </div>
-
-                {/* Bottom Right Tag Badge */}
-                <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1">
-                  <span className="px-2 py-0.5 rounded-md bg-black/72 text-white text-[10px] font-semibold">
-                    {photo.relatedArtist}
-                  </span>
-                </div>
-              </div>
-
-              <figcaption className="p-3 space-y-2">
-                <h3 className="text-[13px] font-bold text-[#22212A] dark:text-[#F4F3F8] leading-snug line-clamp-2 group-hover:text-[#6D4AFF] dark:group-hover:text-[#B9A7FF] transition-colors">
-                  {photo.title}
-                </h3>
-
-                <div className="flex items-center justify-between gap-2">
-                  {/* Clickable Uploader Profile Link */}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openUploaderProfile(photo);
-                    }}
-                    className="inline-flex items-center gap-1.5 min-w-0 text-[11px] font-medium text-[#676378] dark:text-[#A8A3BD] hover:text-[#6D4AFF] dark:hover:text-[#C5B6FF] cursor-pointer text-left"
-                    title={isEn ? `View profile of ${uploaderName}` : `ดูคลังรูปภาพของ ${uploaderName}`}
-                  >
-                    <span className="w-4 h-4 rounded-full bg-[#6D4AFF]/15 text-[#6D4AFF] dark:text-[#C5B6FF] text-[9px] font-bold inline-flex items-center justify-center shrink-0">
-                      {uploaderName.charAt(0).toUpperCase()}
-                    </span>
-                    <span className="truncate underline-offset-2 hover:underline">{uploaderName}</span>
-                  </button>
-
-                  <span className="text-[10px] text-[#8E89A3] tabular-nums shrink-0">{photo.date}</span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-[#F2EFF8] dark:border-[#242034]">
-                  {displayTags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#F6F4FF] dark:bg-[#211B38] text-[#5B3DF5] dark:text-[#C5B6FF]"
+                return (
+                  <figure key={photo.id} className="group flex flex-col gap-1.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => onSelectPhoto(photo)}
+                      aria-label={photo.title || uploaderName}
+                      className="relative w-full rounded-2xl overflow-hidden bg-[#EAE6F8] dark:bg-[#191529] cursor-pointer block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF]"
                     >
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-              </figcaption>
-            </figure>
-          );
-        })}
+                      {coverSrc ? (
+                        <SmartMedia
+                          src={coverSrc}
+                          alt={photo.title || uploaderName}
+                          optWidth={640}
+                          loading={isTopPriority ? 'eager' : 'lazy'}
+                          fetchPriority={isTopPriority ? 'high' : 'auto'}
+                          autoPlayVideo={false}
+                          className={`w-full block transition-[filter] duration-200 group-hover:brightness-[0.94] ${
+                            kind === 'video' ? 'aspect-[3/4] object-cover' : 'h-auto object-cover'
+                          }`}
+                        />
+                      ) : (
+                        <div className="aspect-[3/4] w-full flex items-center justify-center text-[#777584] dark:text-[#A19DB2]">
+                          <ImageIcon className="w-6 h-6" />
+                        </div>
+                      )}
+
+                      {(kind === 'video' || assets.length > 1) && (
+                        <div className="pointer-events-none absolute top-2.5 right-2.5 flex items-center gap-1">
+                          {kind === 'video' && (
+                            <span className="w-7 h-7 rounded-full bg-black/55 text-white inline-flex items-center justify-center">
+                              <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                            </span>
+                          )}
+                          {assets.length > 1 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/55 text-white text-[10px] font-semibold tabular-nums">
+                              <Layers className="w-2.5 h-2.5" />
+                              <span>{assets.length}</span>
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </button>
+
+                    <figcaption className="px-1 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => openUploaderProfile(photo)}
+                        title={
+                          isEn
+                            ? `View uploads by ${uploaderName}`
+                            : `ดูคลังรูปภาพของ ${uploaderName}`
+                        }
+                        className="max-w-full inline-flex items-center gap-1 text-left text-xs font-medium text-[#545066] dark:text-[#B9B4CC] hover:text-[#6D4AFF] dark:hover:text-[#D5C9FF] cursor-pointer transition-colors"
+                      >
+                        <span className="truncate">{uploaderName}</span>
+                        {Boolean(photo.uploadedById || photo.isFanUpload || photo.uploadedByName) && (
+                          <PrizeVerifiedBadge size="xs" />
+                        )}
+                      </button>
+                    </figcaption>
+                  </figure>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+
+        {visibleItemLimit < filteredItems.length && (
+          <div ref={loadMoreSentinelRef} className="py-4 flex justify-center">
+            <button
+              type="button"
+              onClick={() =>
+                setVisibleItemLimit((prev) => Math.min(filteredItems.length, prev + 30))
+              }
+              className="px-5 py-2 rounded-full border border-[#DFD6FF] dark:border-[#392E63] bg-[#EFEAFF]/70 dark:bg-[#231C3E]/70 text-xs font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF] cursor-pointer"
+            >
+              {isEn ? 'Load more' : 'แสดงเพิ่มเติม'}
+            </button>
+          </div>
+        )}
       </div>
     );
   };
@@ -2201,166 +2640,156 @@ export function GallerySection({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="fixed inset-0 z-[120] bg-[#0D0C12]/95 overflow-y-auto"
+              className="fixed inset-0 z-[120] bg-black/40 dark:bg-[#0D0C12]/50 backdrop-blur-md overflow-y-auto"
               onClick={() => onSelectPhoto(null)}
               role="dialog"
               aria-modal="true"
               aria-label={selectedPhoto.title}
             >
-              {/* Sticky Top Action Bar */}
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="sticky top-0 z-20 bg-[#0D0C12]/88 backdrop-blur-md border-b border-white/10 px-4 sm:px-6 py-3.5"
-              >
-                <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 text-white">
-                  <div className="text-xs text-white/75 flex items-center gap-2 min-w-0">
-                    <span className="text-[#B9A7FF] font-semibold shrink-0">
-                      {(activeSlideAsset?.mediaKind ?? resolveGalleryMediaKind(selectedPhoto)) === 'video'
-                        ? 'Video'
-                        : 'Image'}
-                    </span>
-                    {activeMediaAssets.length > 1 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="px-2 py-0.5 rounded-full bg-white/15 text-white text-[11px] font-semibold tabular-nums shrink-0">
-                          {safeSlideIndex + 1} / {activeMediaAssets.length}
-                        </span>
-                      </>
+              {/* Floating Top-Right Controls Only (No Top Bar) */}
+              <div className="sticky top-0 z-30 pointer-events-none px-4 sm:px-6 pt-4 flex items-center justify-end gap-2">
+                {(activeSlideAsset?.url || selectedPhoto.image) && (
+                  <button
+                    type="button"
+                    disabled={isDownloading}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleSaveMediaToDevice(
+                        selectedPhoto,
+                        activeSlideAsset?.url,
+                        activeSlideAsset?.mediaKind
+                      );
+                    }}
+                    className="pointer-events-auto inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-black/45 hover:bg-[#6D4AFF] backdrop-blur-md border border-white/20 disabled:opacity-60 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+                  >
+                    {isDownloading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Download className="w-4 h-4" />
                     )}
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums shrink-0">{selectedPhoto.date}</span>
-                    {selectedPhoto.exifMeta && (
-                      <>
-                        <span aria-hidden="true" className="hidden sm:inline">·</span>
-                        <span className="hidden sm:inline truncate">{selectedPhoto.exifMeta}</span>
-                      </>
-                    )}
-                    {selectedPhoto.isFanUpload && (
-                      <span className="px-2 py-0.5 rounded-md bg-[#6D4AFF] text-white text-[10px] font-semibold shrink-0">
-                        PRIZE Share
-                      </span>
-                    )}
-                  </div>
+                    <span>{isEn ? 'Save to Device' : 'บันทึกลงอุปกรณ์'}</span>
+                  </button>
+                )}
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    {(activeSlideAsset?.url || selectedPhoto.image) && (
-                      <button
-                        type="button"
-                        disabled={isDownloading}
-                        onClick={() =>
-                          void handleSaveMediaToDevice(
-                            selectedPhoto,
-                            activeSlideAsset?.url,
-                            activeSlideAsset?.mediaKind
-                          )
-                        }
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#6D4AFF] hover:bg-[#5734E6] disabled:opacity-60 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
-                      >
-                        {isDownloading ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Download className="w-4 h-4" />
-                        )}
-                        <span>{isEn ? 'Save to Device' : 'บันทึกลงอุปกรณ์'}</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => onSelectPhoto(null)}
-                      aria-label={isEn ? 'Close lightbox' : 'ปิด Lightbox'}
-                      className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md text-white inline-flex items-center justify-center cursor-pointer transition-colors"
-                    >
-                      <X className="w-5 h-5" />
-                    </button>
-                  </div>
-                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectPhoto(null);
+                  }}
+                  aria-label={isEn ? 'Close lightbox' : 'ปิด Lightbox'}
+                  className="pointer-events-auto w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 backdrop-blur-md border border-white/20 text-white inline-flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
-              {/* Active Media Showcase + Metadata */}
-              <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-14 space-y-10">
-                <motion.div
-                  key={selectedPhoto.id}
-                  initial={{ opacity: 0, y: 12, scale: 0.985 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                  onClick={(e) => e.stopPropagation()}
-                  className="space-y-5"
+              {/* Active Media Showcase + Smooth Swipe/Slide Transitions + Like/Share/Comments */}
+              <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-2 pb-14 space-y-8">
+                <div
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (lightboxSwipeTriggered.current) {
+                      lightboxSwipeTriggered.current = false;
+                    }
+                  }}
+                  className="space-y-4"
                 >
-                  <div className="relative max-w-5xl w-full mx-auto flex items-center justify-center gap-3 sm:gap-5">
-                    {filteredItems.length > 1 && currentIndex >= 0 && (
+                  <div
+                    onPointerDown={(e: ReactPointerEvent<HTMLDivElement>) => {
+                      if ((e.target as HTMLElement).closest('button, video')) return;
+                      lightboxSwipeStartX.current = e.clientX;
+                      lightboxSwipeTriggered.current = false;
+                    }}
+                    onPointerMove={(e: ReactPointerEvent<HTMLDivElement>) => {
+                      if (lightboxSwipeStartX.current === null) return;
+                      const rawDelta = e.clientX - lightboxSwipeStartX.current;
+                      const clamped = Math.max(-72, Math.min(72, rawDelta * 0.45));
+                      setSwipeDragOffset(clamped);
+                    }}
+                    onPointerCancel={() => {
+                      lightboxSwipeStartX.current = null;
+                      setSwipeDragOffset(0);
+                    }}
+                    onPointerUp={(e: ReactPointerEvent<HTMLDivElement>) => {
+                      if (lightboxSwipeStartX.current === null) return;
+                      const delta = e.clientX - lightboxSwipeStartX.current;
+                      lightboxSwipeStartX.current = null;
+                      setSwipeDragOffset(0);
+                      if (Math.abs(delta) > 42) {
+                        lightboxSwipeTriggered.current = true;
+                        if (delta < 0) handleNextLightboxMedia();
+                        else handlePrevLightboxMedia();
+                      }
+                    }}
+                    className="relative max-w-5xl w-full mx-auto flex items-center justify-center gap-2 sm:gap-5 touch-pan-y select-none"
+                  >
+                    {(filteredItems.length > 1 || activeMediaAssets.length > 1) && (
                       <button
                         type="button"
-                        onClick={() => {
-                          const prevIdx =
-                            (currentIndex - 1 + filteredItems.length) % filteredItems.length;
-                          onSelectPhoto(filteredItems[prevIdx]);
-                        }}
-                        aria-label={isEn ? 'Previous post' : 'โพสต์ก่อนหน้า'}
-                        className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                        onClick={handlePrevLightboxMedia}
+                        aria-label={isEn ? 'Previous image' : 'รูปก่อนหน้า'}
+                        className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/35 hover:bg-black/65 backdrop-blur-md border border-white/20 text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                       >
                         <ChevronLeft className="w-5 h-5" />
                       </button>
                     )}
 
-                    <div className="relative max-h-[78vh] overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
-                      {activeSlideAsset &&
-                        (activeSlideAsset.mediaKind === 'video' ? (
-                          <video
-                            key={activeSlideAsset.url}
-                            src={resolveAppAssetUrl(activeSlideAsset.url)}
-                            controls
-                            autoPlay
-                            playsInline
-                            className="max-h-[78vh] w-auto object-contain mx-auto"
-                          />
-                        ) : (
-                          <SmartMedia
-                            key={activeSlideAsset.url}
-                            src={activeSlideAsset.url}
-                            alt={`${selectedPhoto.title} (${safeSlideIndex + 1})`}
-                            className="max-h-[78vh] w-auto object-contain mx-auto"
-                          />
-                        ))}
+                    <div
+                      style={
+                        swipeDragOffset !== 0
+                          ? { transform: `translate3d(${swipeDragOffset}px, 0, 0)` }
+                          : undefined
+                      }
+                      className="relative flex-1 min-w-0 flex items-center justify-center min-h-[240px] sm:min-h-[320px] max-h-[78vh] overflow-hidden rounded-2xl transition-transform duration-150 ease-out"
+                    >
+                      <AnimatePresence mode="popLayout" initial={false} custom={slideDirection}>
+                        {activeSlideAsset && (
+                          <motion.div
+                            key={`${selectedPhoto.id}::${safeSlideIndex}::${activeSlideAsset.url}`}
+                            custom={slideDirection}
+                            variants={LIGHTBOX_SLIDE_VARIANTS}
+                            initial="enter"
+                            animate="center"
+                            exit="exit"
+                            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                            className="relative inline-flex items-center justify-center max-w-full max-h-[78vh] rounded-2xl overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.45)] will-change-transform"
+                          >
+                            {activeSlideAsset.mediaKind === 'video' ? (
+                              <video
+                                src={resolveAppAssetUrl(activeSlideAsset.url)}
+                                controls
+                                autoPlay
+                                playsInline
+                                className="max-h-[78vh] max-w-full w-auto object-contain mx-auto rounded-2xl bg-black/75"
+                              />
+                            ) : (
+                              <SmartMedia
+                                src={activeSlideAsset.url}
+                                optWidth={1280}
+                                alt={`${selectedPhoto.title} (${safeSlideIndex + 1})`}
+                                loading="eager"
+                                fetchPriority="high"
+                                className="max-h-[78vh] max-w-full w-auto object-contain mx-auto rounded-2xl"
+                              />
+                            )}
 
-                      {activeMediaAssets.length > 1 && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setActiveSlideIndex(
-                                (safeSlideIndex - 1 + activeMediaAssets.length) %
-                                  activeMediaAssets.length
-                              )
-                            }
-                            aria-label={isEn ? 'Previous slide' : 'สื่อก่อนหน้าในโพสต์'}
-                            className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/65 hover:bg-[#6D4AFF] text-white inline-flex items-center justify-center border border-white/20 transition-colors cursor-pointer"
-                          >
-                            <ChevronLeft className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setActiveSlideIndex((safeSlideIndex + 1) % activeMediaAssets.length)
-                            }
-                            aria-label={isEn ? 'Next slide' : 'สื่อถัดไปในโพสต์'}
-                            className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/65 hover:bg-[#6D4AFF] text-white inline-flex items-center justify-center border border-white/20 transition-colors cursor-pointer"
-                          >
-                            <ChevronRight className="w-4 h-4" />
-                          </button>
-                        </>
-                      )}
+                            {activeMediaAssets.length > 1 && (
+                              <span className="pointer-events-none absolute bottom-3 right-3 px-2.5 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-white text-[11px] font-semibold tabular-nums">
+                                {safeSlideIndex + 1} / {activeMediaAssets.length}
+                              </span>
+                            )}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </div>
 
-                    {filteredItems.length > 1 && currentIndex >= 0 && (
+                    {(filteredItems.length > 1 || activeMediaAssets.length > 1) && (
                       <button
                         type="button"
-                        onClick={() => {
-                          const nextIdx = (currentIndex + 1) % filteredItems.length;
-                          onSelectPhoto(filteredItems[nextIdx]);
-                        }}
-                        aria-label={isEn ? 'Next post' : 'โพสต์ถัดไป'}
-                        className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                        onClick={handleNextLightboxMedia}
+                        aria-label={isEn ? 'Next image' : 'รูปถัดไป'}
+                        className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/35 hover:bg-black/65 backdrop-blur-md border border-white/20 text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                       >
                         <ChevronRight className="w-5 h-5" />
                       </button>
@@ -2376,27 +2805,23 @@ export function GallerySection({
                           <button
                             key={`${asset.url}-${sIdx}`}
                             type="button"
-                            onClick={() => setActiveSlideIndex(sIdx)}
-                            className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden border-2 transition-[transform,opacity,border-color] cursor-pointer shrink-0 bg-black ${
+                            onClick={() => {
+                              setSlideDirection(sIdx >= safeSlideIndex ? 1 : -1);
+                              setActiveSlideIndex(sIdx);
+                            }}
+                            className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden border-2 transition-[transform,opacity,border-color] duration-200 cursor-pointer shrink-0 bg-black/40 ${
                               isActiveSlide
                                 ? 'border-[#8D72FF] scale-105 shadow-[0_0_0_2px_rgba(109,74,255,0.45)]'
-                                : 'border-white/15 opacity-60 hover:opacity-100'
+                                : 'border-white/25 opacity-70 hover:opacity-100'
                             }`}
                           >
-                            {asset.mediaKind === 'video' ? (
-                              <video
-                                src={resolveAppAssetUrl(asset.url)}
-                                muted
-                                playsInline
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <img
-                                src={resolveAppAssetUrl(asset.url)}
-                                alt={`${selectedPhoto.title} #${sIdx + 1}`}
-                                className="w-full h-full object-cover"
-                              />
-                            )}
+                            <SmartMedia
+                              src={asset.url}
+                              alt={`${selectedPhoto.title} #${sIdx + 1}`}
+                              optWidth={160}
+                              autoPlayVideo={false}
+                              className="w-full h-full object-cover"
+                            />
                             {asset.mediaKind === 'video' && (
                               <span className="absolute bottom-1 right-1 w-4 h-4 rounded bg-black/75 text-sky-300 inline-flex items-center justify-center">
                                 <Film className="w-2.5 h-2.5" />
@@ -2408,26 +2833,305 @@ export function GallerySection({
                     </div>
                   )}
 
-                  {/* Minimal Subtle Action Strip Below Enlarged Media */}
-                  <div className="max-w-3xl w-full mx-auto flex flex-wrap items-center justify-center gap-2 text-xs text-white/80">
-                    <span className="font-semibold text-white">{selectedPhoto.title}</span>
-                    <span aria-hidden="true" className="text-white/40">·</span>
-                    <button
-                      type="button"
-                      onClick={() => openUploaderProfile(selectedPhoto)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[#D5C9FF] hover:text-white font-semibold transition-colors cursor-pointer"
-                    >
-                      <Users className="w-3.5 h-3.5" />
-                      <span>{getUploaderDisplayName(selectedPhoto)}</span>
-                    </button>
+                  {/* Minimal Subtle Action Strip: Title, Uploader, Like, Share & Comment Controls */}
+                  {(() => {
+                    const isLiked = Boolean(likedGalleryIds[selectedPhoto.id]);
+                    const likesCount = selectedPhoto.likesCount ?? 0;
+                    const sharesCount = selectedPhoto.sharesCount ?? 0;
+                    const displayCommentCount =
+                      comments.length > 0 || !isLoadingComments
+                        ? comments.length
+                        : selectedPhoto.commentsCount ?? 0;
+                    const isSharedRecently = shareCopiedId === selectedPhoto.id;
+                    const uploaderAvatar = selectedPhoto.uploadedByAvatar;
+                    const uploaderDisplayName = getUploaderDisplayName(selectedPhoto);
+
+                    return (
+                      <div className="max-w-3xl w-full mx-auto space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-white/90">
+                          <span className="font-semibold text-white drop-shadow-xs">
+                            {selectedPhoto.title}
+                          </span>
+                          <span aria-hidden="true" className="text-white/40">
+                            ·
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openUploaderProfile(selectedPhoto)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md border border-white/15 text-[#E5DDFF] hover:text-white font-semibold transition-colors cursor-pointer"
+                          >
+                            {uploaderAvatar ? (
+                              <img
+                                src={resolveOptimizedImageUrl(uploaderAvatar, 80)}
+                                alt={uploaderDisplayName}
+                                className="w-4 h-4 rounded-full object-cover shrink-0"
+                              />
+                            ) : (
+                              <Users className="w-3.5 h-3.5" />
+                            )}
+                            <span>{uploaderDisplayName}</span>
+                            {Boolean(
+                              selectedPhoto.uploadedById ||
+                                selectedPhoto.isFanUpload ||
+                                selectedPhoto.uploadedByName
+                            ) && <PrizeVerifiedBadge size="xs" />}
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          <motion.button
+                            whileTap={{ scale: 0.92 }}
+                            type="button"
+                            onClick={() => handleToggleGalleryLike(selectedPhoto)}
+                            aria-pressed={isLiked}
+                            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full backdrop-blur-md border text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
+                              isLiked
+                                ? 'bg-rose-500/85 border-rose-300/60 text-white shadow-[0_8px_20px_-6px_rgba(244,63,94,0.6)]'
+                                : 'bg-black/40 hover:bg-black/60 border-white/20 text-white/90 hover:text-white'
+                            }`}
+                          >
+                            <Heart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
+                            <span>{isEn ? 'Like' : 'ถูกใจ'}</span>
+                            <span className="opacity-85">({likesCount.toLocaleString()})</span>
+                          </motion.button>
+
+                          <motion.button
+                            whileTap={{ scale: 0.94 }}
+                            type="button"
+                            onClick={() => void handleShareGalleryPost(selectedPhoto)}
+                            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full backdrop-blur-md border text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
+                              isSharedRecently
+                                ? 'bg-emerald-500/85 border-emerald-300/60 text-white'
+                                : 'bg-black/40 hover:bg-black/60 border-white/20 text-white/90 hover:text-white'
+                            }`}
+                          >
+                            {isSharedRecently ? (
+                              <Check className="w-4 h-4" />
+                            ) : (
+                              <Share2 className="w-4 h-4" />
+                            )}
+                            <span>
+                              {isSharedRecently
+                                ? isEn
+                                  ? 'Link Copied'
+                                  : 'คัดลอกลิงก์แล้ว'
+                                : isEn
+                                  ? 'Share'
+                                  : 'แชร์'}
+                            </span>
+                            {sharesCount > 0 && !isSharedRecently && (
+                              <span className="opacity-85">({sharesCount.toLocaleString()})</span>
+                            )}
+                          </motion.button>
+
+                          <motion.button
+                            whileTap={{ scale: 0.94 }}
+                            type="button"
+                            onClick={() => {
+                              commentsPanelRef.current?.scrollIntoView({
+                                behavior: 'smooth',
+                                block: 'nearest',
+                              });
+                              window.setTimeout(() => commentInputRef.current?.focus(), 220);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md border border-white/20 text-white/90 hover:text-white text-xs font-semibold transition-colors cursor-pointer tabular-nums"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                            <span>{isEn ? 'Comments' : 'ความคิดเห็น'}</span>
+                            <span className="opacity-85">({displayCommentCount.toLocaleString()})</span>
+                          </motion.button>
+                        </div>
+
+                        {selectedPhoto.caption &&
+                          selectedPhoto.caption.trim() !== selectedPhoto.title.trim() && (
+                            <p className="text-center text-xs text-white/75 max-w-xl mx-auto leading-relaxed">
+                              {selectedPhoto.caption}
+                            </p>
+                          )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* Translucent Comments Section */}
+                  <div
+                    ref={commentsPanelRef}
+                    className="max-w-2xl w-full mx-auto rounded-2xl bg-black/38 backdrop-blur-md border border-white/15 p-4 sm:p-5 space-y-4 text-white"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-white">
+                        <MessageCircle className="w-4 h-4 text-[#B9A7FF]" />
+                        <span>
+                          {isEn
+                            ? `Comments (${comments.length})`
+                            : `ความคิดเห็น (${comments.length})`}
+                        </span>
+                      </h3>
+                      {isLoadingComments && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#B9A7FF]" />
+                      )}
+                    </div>
+
+                    {memberUser ? (
+                      <form onSubmit={handleSubmitGalleryComment} className="space-y-2">
+                        <div className="flex items-start gap-2.5">
+                          {memberUser.avatarUrl ? (
+                            <img
+                              src={resolveOptimizedImageUrl(memberUser.avatarUrl, 80)}
+                              alt={memberUser.displayName}
+                              className="w-8 h-8 rounded-full object-cover shrink-0 border border-white/20 mt-0.5"
+                            />
+                          ) : (
+                            <span className="w-8 h-8 rounded-full bg-[#6D4AFF]/80 text-white text-xs font-bold inline-flex items-center justify-center shrink-0 mt-0.5">
+                              {memberUser.displayName.charAt(0).toUpperCase()}
+                            </span>
+                          )}
+                          <div className="flex-1 min-w-0 space-y-2">
+                            <textarea
+                              ref={commentInputRef}
+                              rows={2}
+                              maxLength={500}
+                              value={commentDraft}
+                              onChange={(e) => setCommentDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void handleSubmitGalleryComment(e as unknown as FormEvent);
+                                }
+                              }}
+                              placeholder={
+                                isEn
+                                  ? `Write a comment as ${memberUser.displayName}...`
+                                  : `แสดงความคิดเห็นในชื่อ ${memberUser.displayName}...`
+                              }
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/20 text-xs sm:text-sm text-white placeholder:text-white/45 focus:outline-none focus:border-[#9B82FF] resize-none"
+                            />
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] text-white/55 inline-flex items-center gap-1 min-w-0">
+                                <span className="truncate">{memberUser.displayName}</span>
+                                <PrizeVerifiedBadge size="xs" />
+                              </span>
+                              <button
+                                type="submit"
+                                disabled={isSubmittingComment || !commentDraft.trim()}
+                                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#6D4AFF] hover:bg-[#5B35F0] disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                              >
+                                {isSubmittingComment ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Send className="w-3.5 h-3.5" />
+                                )}
+                                <span>{isEn ? 'Post' : 'ส่งคอมเมนต์'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="rounded-xl bg-white/8 border border-white/15 px-3.5 py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                        <span className="text-white/80">
+                          {isEn
+                            ? 'Sign in with a PRIZE account to leave a comment.'
+                            : 'เข้าสู่ระบบบัญชีพี่ไพรซ์เพื่อแสดงความคิดเห็นบนโพสต์นี้'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const returnPath = `/gallery?item=${encodeURIComponent(selectedPhoto.id)}`;
+                            onSelectPhoto(null);
+                            goToLoginWithReturn('/login', returnPath);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#6D4AFF] hover:bg-[#5B35F0] text-white font-semibold transition-colors cursor-pointer"
+                        >
+                          <LogIn className="w-3.5 h-3.5" />
+                          <span>{isEn ? 'Sign In' : 'เข้าสู่ระบบ'}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {commentError && (
+                      <p className="rounded-xl bg-rose-500/20 border border-rose-400/40 px-3 py-2 text-xs text-rose-200">
+                        {commentError}
+                      </p>
+                    )}
+
+                    {comments.length > 0 ? (
+                      <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                        {comments.map((cmt) => {
+                          const canDelete =
+                            adminStatus === 'authenticated' ||
+                            Boolean(
+                              memberUser &&
+                                (cmt.authorId === memberUser.id ||
+                                  selectedPhoto.uploadedById === memberUser.id)
+                            );
+                          return (
+                            <div
+                              key={cmt.id}
+                              className="flex items-start gap-2.5 rounded-xl bg-white/6 border border-white/10 px-3 py-2.5"
+                            >
+                              {cmt.authorAvatar ? (
+                                <img
+                                  src={resolveOptimizedImageUrl(cmt.authorAvatar, 80)}
+                                  alt={cmt.authorName}
+                                  className="w-7 h-7 rounded-full object-cover shrink-0 mt-0.5 border border-white/20"
+                                />
+                              ) : (
+                                <span className="w-7 h-7 rounded-full bg-[#6D4AFF]/70 text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0 mt-0.5">
+                                  {cmt.authorName.charAt(0).toUpperCase()}
+                                </span>
+                              )}
+
+                              <div className="flex-1 min-w-0 space-y-0.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="inline-flex items-center gap-1.5 min-w-0">
+                                    <span className="text-xs font-semibold text-white truncate">
+                                      {cmt.authorName}
+                                    </span>
+                                    {cmt.isVerifiedMember !== false && <PrizeVerifiedBadge size="xs" />}
+                                    <span className="text-[10px] text-white/50 shrink-0">
+                                      · {formatGalleryCommentTime(cmt.createdAt, isEn)}
+                                    </span>
+                                  </div>
+
+                                  {canDelete && (
+                                    <button
+                                      type="button"
+                                      disabled={deletingCommentId === cmt.id}
+                                      onClick={() => void handleDeleteGalleryComment(cmt.id)}
+                                      aria-label={isEn ? 'Delete comment' : 'ลบความคิดเห็น'}
+                                      className="p-1 rounded-lg text-white/50 hover:text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer shrink-0 disabled:opacity-40"
+                                    >
+                                      {deletingCommentId === cmt.id ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      ) : (
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                                <p className="text-xs text-white/90 whitespace-pre-wrap break-words leading-relaxed">
+                                  {cmt.text}
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : !isLoadingComments ? (
+                      <p className="text-center text-xs text-white/55 py-2">
+                        {isEn
+                          ? 'No comments yet — be the first to share a thought!'
+                          : 'ยังไม่มีความคิดเห็น — มาร่วมคอมเมนต์คนแรกกันได้เลย'}
+                      </p>
+                    ) : null}
                   </div>
-                </motion.div>
+                </div>
 
                 {/* Scroll Down Discovery Cue + Interest-Based Recommended Feed */}
                 {recommendedItems.length > 0 && (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="pt-8 border-t border-white/12 space-y-5"
+                    className="pt-8 border-t border-white/15 space-y-5"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 text-white">
                       <div className="space-y-1">
@@ -2446,7 +3150,7 @@ export function GallerySection({
                         </h4>
                       </div>
 
-                      <div className="inline-flex items-center gap-1.5 text-xs text-white/60">
+                      <div className="inline-flex items-center gap-1.5 text-xs text-white/75">
                         <ChevronDown className="w-4 h-4 animate-bounce text-[#B9A7FF]" />
                         <span>
                           {isEn
@@ -2461,48 +3165,46 @@ export function GallerySection({
                         const recKind = resolveGalleryMediaKind(rec);
                         const recUploader = getUploaderDisplayName(rec);
                         return (
-                          <div
+                          <figure
                             key={rec.id}
-                            onClick={() => onSelectPhoto(rec)}
-                            className="break-inside-avoid group rounded-2xl overflow-hidden bg-[#181523] border border-white/10 hover:border-[#6D4AFF]/80 hover:-translate-y-0.5 cursor-pointer transition-[transform,border-color] duration-200"
+                            className="break-inside-avoid group flex flex-col gap-1.5"
                           >
-                            <div className="relative overflow-hidden bg-black">
+                            <button
+                              type="button"
+                              onClick={() => onSelectPhoto(rec)}
+                              className="relative w-full rounded-2xl overflow-hidden bg-[#181523]/60 cursor-pointer block"
+                            >
                               {rec.image && (
                                 <SmartMedia
                                   src={rec.image}
-                                  alt={rec.title}
-                                  className={`w-full object-cover object-center group-hover:scale-[1.04] transition-transform duration-300 ${
-                                    rec.aspectClass === 'tall'
-                                      ? 'aspect-[3/4]'
-                                      : rec.aspectClass === 'wide'
-                                        ? 'aspect-[16/10]'
-                                        : 'aspect-square'
+                                  alt={rec.title || recUploader}
+                                  optWidth={480}
+                                  autoPlayVideo={false}
+                                  className={`w-full block group-hover:brightness-[0.94] transition-[filter] duration-200 ${
+                                    recKind === 'video' ? 'aspect-[3/4] object-cover' : 'h-auto object-cover'
                                   }`}
                                 />
                               )}
-                              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/15" />
-                              <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-semibold">
-                                {recKind === 'video' ? (
-                                  <Film className="w-2.5 h-2.5 text-sky-300" />
-                                ) : (
-                                  <ImageIcon className="w-2.5 h-2.5 text-amber-300" />
-                                )}
-                                <span>{recKind === 'video' ? 'Video' : 'Image'}</span>
-                              </span>
-                              <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-semibold">
-                                {rec.relatedArtist}
-                              </span>
-                            </div>
+                              {recKind === 'video' && (
+                                <span className="pointer-events-none absolute top-2 right-2 w-6 h-6 rounded-full bg-black/55 text-white inline-flex items-center justify-center">
+                                  <Play className="w-3 h-3 fill-current ml-0.5" />
+                                </span>
+                              )}
+                            </button>
 
-                            <div className="p-2.5 space-y-1 text-white">
-                              <p className="text-xs font-bold line-clamp-2 group-hover:text-[#B9A7FF] transition-colors">
-                                {rec.title}
-                              </p>
-                              <p className="text-[10px] text-white/55 truncate">
-                                {recUploader}
-                              </p>
-                            </div>
-                          </div>
+                            <figcaption className="px-1">
+                              <button
+                                type="button"
+                                onClick={() => openUploaderProfile(rec)}
+                                className="max-w-full inline-flex items-center gap-1 text-left text-[11px] font-medium text-white/85 hover:text-[#D5C9FF] cursor-pointer transition-colors"
+                              >
+                                <span className="truncate">{recUploader}</span>
+                                {Boolean(rec.uploadedById || rec.isFanUpload || rec.uploadedByName) && (
+                                  <PrizeVerifiedBadge size="xs" />
+                                )}
+                              </button>
+                            </figcaption>
+                          </figure>
                         );
                       })}
                     </div>
@@ -2625,8 +3327,26 @@ export function GallerySection({
               onClick={openMemberDashboard}
               className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-[#EFEAFF]/80 dark:bg-[#241D3D]/80 border border-[#DFD6FF]/75 dark:border-[#382D60] text-[#4930A8] dark:text-[#D5C9FF] font-semibold cursor-pointer"
             >
-              <UserCheck className="w-4 h-4 shrink-0 text-[#6D4AFF]" />
+              {memberUser.avatarUrl ? (
+                <img
+                  src={resolveOptimizedImageUrl(memberUser.avatarUrl, 160)}
+                  alt={memberUser.displayName}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    const direct = resolveAppAssetUrl(memberUser.avatarUrl || '');
+                    if (img.dataset.fallbackApplied !== '1' && direct && img.src !== direct) {
+                      img.dataset.fallbackApplied = '1';
+                      img.src = direct;
+                    }
+                  }}
+                  className="w-5 h-5 rounded-full object-cover shrink-0"
+                />
+              ) : (
+                <UserCheck className="w-4 h-4 shrink-0 text-[#6D4AFF]" />
+              )}
               <span className="truncate">{memberUser.displayName}</span>
+              <PrizeVerifiedBadge size="xs" />
             </button>
           ) : (
             <button
@@ -2907,9 +3627,17 @@ export function GallerySection({
                       initial={{ scale: 0.9, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
                       transition={{ duration: 0.25 }}
-                      src={resolveAppAssetUrl(uploaderProfileInfo.avatarUrl)}
+                      src={resolveOptimizedImageUrl(uploaderProfileInfo.avatarUrl, 160)}
                       alt={uploaderProfileInfo.displayName}
                       referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        const direct = resolveAppAssetUrl(uploaderProfileInfo.avatarUrl || '');
+                        if (img.dataset.fallbackApplied !== '1' && direct && img.src !== direct) {
+                          img.dataset.fallbackApplied = '1';
+                          img.src = direct;
+                        }
+                      }}
                       className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover border-4 border-white/85 dark:border-[#1E1A2E] shadow-md"
                     />
                   ) : (
@@ -2924,8 +3652,9 @@ export function GallerySection({
                   )}
 
                   <div className="space-y-1">
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
-                      {uploaderProfileInfo.displayName}
+                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8] inline-flex items-center justify-center gap-2 flex-wrap">
+                      <span>{uploaderProfileInfo.displayName}</span>
+                      {uploaderProfileInfo.isPrizeMember && <PrizeVerifiedBadge size="md" />}
                     </h1>
                     <p className="inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm text-[#777584] dark:text-[#A19DB2] tabular-nums">
                       <ImageIcon className="w-3.5 h-3.5 text-[#8E89A3]" />
@@ -3239,8 +3968,10 @@ export function GallerySection({
                           >
                             {member.photo ? (
                               <img
-                                src={resolveAppAssetUrl(member.photo)}
+                                src={resolveOptimizedImageUrl(member.photo, 160)}
                                 alt={member.shortName}
+                                loading="lazy"
+                                decoding="async"
                                 className="w-5 h-5 rounded-full object-cover object-top shrink-0"
                               />
                             ) : (

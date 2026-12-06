@@ -1,6 +1,6 @@
 import { useLanguage } from '../context/LanguageContext';
 import { ScheduleEvent } from '../types/cms';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { resolveOptimizedImageUrl } from '../utils/assetUrl';
 import { SmartMedia } from './SmartMedia';
 
 interface EventPosterCardProps {
@@ -38,17 +38,15 @@ export function EventPosterCard({ event }: EventPosterCardProps) {
       ? monthEntry.en
       : monthEntry.th
     : `${event.monthShort || '2026'} 2026`;
-  const isOfficialPosterArt = Boolean(
-    event.posterImage && event.posterImage.includes('/assets/aistudio/X2Twitter.com_')
-  );
+  const posterSrc = (event.posterImage || '').trim();
 
-  if (isOfficialPosterArt && event.posterImage) {
+  if (posterSrc) {
     return (
-      <div className="relative rounded-2xl overflow-hidden border border-[#E6E3EF] dark:border-[#282438] bg-[#161224] aspect-[4/5] shadow-md">
+      <div className="relative rounded-2xl overflow-hidden border border-[#E6E3EF] dark:border-[#282438] bg-[#161224] shadow-md">
         <SmartMedia
-          src={event.posterImage}
+          src={posterSrc}
           alt={event.title}
-          className="w-full h-full object-cover"
+          className="w-full h-auto block object-contain"
         />
       </div>
     );
@@ -56,25 +54,11 @@ export function EventPosterCard({ event }: EventPosterCardProps) {
 
   return (
     <div className="relative rounded-2xl overflow-hidden border border-[#E6E3EF] dark:border-[#282438] bg-[#161224] text-white aspect-[4/5] flex flex-col justify-between">
-      {/* Background Photo / Video or Curated Purple Gradient */}
-      {event.posterImage ? (
-        <>
-          <SmartMedia
-            src={event.posterImage}
-            alt={event.title}
-            className="absolute inset-0 w-full h-full object-cover"
-          />
-          <div
-            className="absolute inset-0 bg-gradient-to-t from-[#120D24]/95 via-[#181133]/65 to-[#120D24]/45"
-            aria-hidden="true"
-          />
-        </>
-      ) : (
-        <div
-          className={`absolute inset-0 bg-gradient-to-br ${gradientClass}`}
-          aria-hidden="true"
-        />
-      )}
+      {/* Curated Purple Gradient Fallback when no poster image is attached */}
+      <div
+        className={`absolute inset-0 bg-gradient-to-br ${gradientClass}`}
+        aria-hidden="true"
+      />
 
       {/* Subtle Geometric Texture */}
       <div
@@ -90,8 +74,10 @@ export function EventPosterCard({ event }: EventPosterCardProps) {
       <div className="relative z-10 p-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <img
-            src={resolveAppAssetUrl('/assets/aistudio/DICEPURPLE_1fa45834.png')}
+            src={resolveOptimizedImageUrl('/assets/aistudio/DICEPURPLE_1fa45834.png', 160)}
             alt="DICE Logo"
+            loading="lazy"
+            decoding="async"
             className="w-10 h-10 rounded-xl object-cover border border-white/20 shadow-sm"
           />
           <div>

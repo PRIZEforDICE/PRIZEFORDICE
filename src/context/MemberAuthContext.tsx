@@ -55,6 +55,8 @@ interface MemberAuthContextValue {
     newPassword: string;
   }) => Promise<AuthActionResult>;
   updateDisplayName: (displayName: string) => Promise<AuthActionResult>;
+  updateAvatar: (file: File) => Promise<AuthActionResult>;
+  removeAvatar: () => Promise<AuthActionResult>;
   regenerateRecoveryKey: () => Promise<AuthActionResult>;
   deleteAccount: () => Promise<AuthActionResult>;
   signOut: () => Promise<void>;
@@ -593,6 +595,87 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
     [memberToken]
   );
 
+  const updateAvatar = useCallback(
+    async (file: File): Promise<AuthActionResult> => {
+      setIsLoading(true);
+      try {
+        const headers: Record<string, string> = {
+          'Content-Type': file.type || 'image/jpeg',
+          'x-file-name': encodeURIComponent(file.name || 'avatar.jpg'),
+        };
+        if (memberToken) headers.Authorization = `Bearer ${memberToken}`;
+
+        const res = await fetch('/api/member-auth/avatar', {
+          method: 'POST',
+          credentials: 'include',
+          headers,
+          body: file,
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          token?: string;
+          user?: FanMemberUser;
+          message?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.user) {
+          return {
+            ok: false,
+            error: data.message || data.error || 'ไม่สามารถเปลี่ยนรูปโปรไฟล์ได้',
+          };
+        }
+        if (data.token) setMemberToken(data.token);
+        setMemberUser(data.user);
+        void cmsStore.hydrateFromServer();
+        return { ok: true };
+      } catch {
+        return {
+          ok: false,
+          error: 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง',
+        };
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [memberToken]
+  );
+
+  const removeAvatar = useCallback(async (): Promise<AuthActionResult> => {
+    setIsLoading(true);
+    try {
+      const headers: Record<string, string> = {};
+      if (memberToken) headers.Authorization = `Bearer ${memberToken}`;
+
+      const res = await fetch('/api/member-auth/avatar', {
+        method: 'DELETE',
+        credentials: 'include',
+        headers,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        token?: string;
+        user?: FanMemberUser;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.user) {
+        return {
+          ok: false,
+          error: data.message || data.error || 'ไม่สามารถลบรูปโปรไฟล์ได้',
+        };
+      }
+      if (data.token) setMemberToken(data.token);
+      setMemberUser(data.user);
+      void cmsStore.hydrateFromServer();
+      return { ok: true };
+    } catch {
+      return {
+        ok: false,
+        error: 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง',
+      };
+    } finally {
+      setIsLoading(false);
+    }
+  }, [memberToken]);
+
   const regenerateRecoveryKey = useCallback(async (): Promise<AuthActionResult> => {
     setIsLoading(true);
     try {
@@ -707,6 +790,8 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
         requestPasswordReset,
         confirmPasswordReset,
         updateDisplayName,
+        updateAvatar,
+        removeAvatar,
         regenerateRecoveryKey,
         deleteAccount,
         signOut,

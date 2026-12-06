@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getLanguageOption, LANGUAGE_OPTIONS, useLanguage } from '../context/LanguageContext';
 import { cmsStore } from '../services/cmsStore';
 import { LOCKED_COPYRIGHT, MegaMenuColumn, SiteSettings } from '../types/cms';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { resolveOptimizedImageUrl } from '../utils/assetUrl';
 import { DiceMark, DicePrismStrip } from './DiceMark';
 
 interface FooterProps {
@@ -87,27 +87,35 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
               {settings.websiteLogo.includes('WEBSITEBK-Photoroom') || settings.websiteLogo.includes('WEBSITEWT-Photoroom') ? (
                 <div className="relative h-9 sm:h-10 w-[132px] sm:w-[152px] overflow-hidden flex items-center justify-start">
                   <img
-                    src={resolveAppAssetUrl('/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png')}
+                    src={resolveOptimizedImageUrl('/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png', 480)}
                     alt={settings.websiteName}
+                    loading="lazy"
+                    decoding="async"
                     className="block dark:hidden h-full w-full object-contain object-left"
                   />
                   <img
-                    src={resolveAppAssetUrl('/assets/aistudio/WEBSITEWT-Photoroom_3e750556.png')}
+                    src={resolveOptimizedImageUrl('/assets/aistudio/WEBSITEWT-Photoroom_3e750556.png', 480)}
                     alt={settings.websiteName}
+                    loading="lazy"
+                    decoding="async"
                     className="hidden dark:block h-full w-full object-contain object-left"
                   />
                 </div>
               ) : (
                 <img
-                  src={resolveAppAssetUrl(settings.websiteLogo)}
+                  src={resolveOptimizedImageUrl(settings.websiteLogo, 480)}
                   alt={settings.websiteName}
+                  loading="lazy"
+                  decoding="async"
                   className="h-9 sm:h-10 w-auto max-w-[152px] object-contain dark:invert"
                 />
               )}
               <span className="text-[#E6E3EF] dark:text-[#282438] text-lg font-light">|</span>
               <img
-                src={resolveAppAssetUrl(settings.artistLogo)}
+                src={resolveOptimizedImageUrl(settings.artistLogo, 160)}
                 alt={settings.artistGroupName}
+                loading="lazy"
+                decoding="async"
                 className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover"
               />
             </div>
@@ -121,6 +129,15 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
             </p>
             <p className="text-xs sm:text-sm leading-relaxed text-[#777584] dark:text-[#A19DB2]">
               {settings.description}
+            </p>
+            <p className="text-xs text-[#5E5B6B] dark:text-[#B4AFC8]">
+              {isEn ? 'Contact:' : 'ติดต่อเว็บไซต์:'}{' '}
+              <a
+                href={`mailto:${settings.contactEmail || 'contact@prizefordice.com'}`}
+                className="font-semibold text-[#6D4AFF] dark:text-[#B9A7FF] hover:underline"
+              >
+                {settings.contactEmail || 'contact@prizefordice.com'}
+              </a>
             </p>
           </div>
 
@@ -197,6 +214,28 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
                 |
               </span>
               <div className="flex flex-wrap items-center gap-3">
+                <a
+                  href="/about"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('/about');
+                  }}
+                  className="hover:text-[#6D4AFF] dark:hover:text-[#B9A7FF] hover:underline transition-colors whitespace-nowrap shrink-0"
+                >
+                  {isEn ? 'About' : 'เกี่ยวกับเว็บ'}
+                </a>
+                <span aria-hidden="true">·</span>
+                <a
+                  href="/contact"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('/contact');
+                  }}
+                  className="hover:text-[#6D4AFF] dark:hover:text-[#B9A7FF] hover:underline transition-colors whitespace-nowrap shrink-0"
+                >
+                  {isEn ? 'Contact' : 'ติดต่อเรา'}
+                </a>
+                <span aria-hidden="true">·</span>
                 <a
                   href="/terms"
                   onClick={(e) => {

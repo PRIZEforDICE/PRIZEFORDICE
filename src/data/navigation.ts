@@ -25,6 +25,7 @@ export const megaMenuColumns: MegaMenuColumn[] = [
       { id: 'mm-all-prize-guide', label: 'คู่มือพี่ไพรซ์', href: '/prize-guide', isVisible: true },
       { id: 'mm-all-works', label: 'ผลงาน', href: '/works', isVisible: true },
       { id: 'mm-all-dicetube', label: 'DICETUBE', href: 'https://dicetube.prizefordice.com', isVisible: true },
+      { id: 'mm-all-documentary', label: 'สารคดีน้องไดซ์', href: 'https://documentary.prizefordice.com', isVisible: true },
       { id: 'mm-all-dice', label: 'DICE', href: '/dice', isVisible: true },
       { id: 'mm-all-roadmap', label: 'ROADMAP', href: '/roadmap', isVisible: true },
       { id: 'mm-all-about', label: 'เกี่ยวกับ', href: '/about', isVisible: true },

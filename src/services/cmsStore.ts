@@ -106,11 +106,14 @@ function normalizeTopMenus(rawMenus: NavMenuItem[]): NavMenuItem[] {
 interface EngagementMetricEntry {
   likesCount: number;
   viewsCount: number;
+  sharesCount?: number;
+  commentsCount?: number;
 }
 
 interface EngagementMetricsStore {
   todayUpdates: Record<string, EngagementMetricEntry>;
   news: Record<string, EngagementMetricEntry>;
+  gallery: Record<string, EngagementMetricEntry>;
 }
 
 function readEngagementOverlay(): EngagementMetricsStore {
@@ -122,12 +125,13 @@ function readEngagementOverlay(): EngagementMetricsStore {
         todayUpdates:
           parsed.todayUpdates && typeof parsed.todayUpdates === 'object' ? parsed.todayUpdates : {},
         news: parsed.news && typeof parsed.news === 'object' ? parsed.news : {},
+        gallery: parsed.gallery && typeof parsed.gallery === 'object' ? parsed.gallery : {},
       };
     }
   } catch {
     // Ignore
   }
-  return { todayUpdates: {}, news: {} };
+  return { todayUpdates: {}, news: {}, gallery: {} };
 }
 
 function writeEngagementOverlay(next: EngagementMetricsStore) {
@@ -348,7 +352,7 @@ export const cmsStore = {
 
   async hydrateFromServer(options?: { force?: boolean }): Promise<void> {
     const now = Date.now();
-    if (!options?.force && now - lastHydrateAt < 3000) {
+    if (!options?.force && now - lastHydrateAt < 8000) {
       return hydrateInFlight ?? Promise.resolve();
     }
     if (hydrateInFlight) return hydrateInFlight;
@@ -407,6 +411,7 @@ export const cmsStore = {
           const localEng = readEngagementOverlay();
           const srvToday = srvEng.todayUpdates ?? {};
           const srvNews = srvEng.news ?? {};
+          const srvGallery = srvEng.gallery ?? {};
           const hasTodayDiff = Object.entries(srvToday).some(([id, entry]) => {
             const cur = localEng.todayUpdates[id];
             return !cur || cur.likesCount !== entry.likesCount || cur.viewsCount !== entry.viewsCount;
@@ -415,11 +420,21 @@ export const cmsStore = {
             const cur = localEng.news[id];
             return !cur || cur.likesCount !== entry.likesCount || cur.viewsCount !== entry.viewsCount;
           });
+          const hasGalleryDiff = Object.entries(srvGallery).some(([id, entry]) => {
+            const cur = localEng.gallery[id];
+            return (
+              !cur ||
+              cur.likesCount !== entry.likesCount ||
+              (cur.sharesCount ?? 0) !== (entry.sharesCount ?? 0) ||
+              (cur.commentsCount ?? 0) !== (entry.commentsCount ?? 0)
+            );
+          });
 
-          if (hasTodayDiff || hasNewsDiff) {
+          if (hasTodayDiff || hasNewsDiff || hasGalleryDiff) {
             writeEngagementOverlay({
               todayUpdates: { ...localEng.todayUpdates, ...srvToday },
               news: { ...localEng.news, ...srvNews },
+              gallery: { ...localEng.gallery, ...srvGallery },
             });
             didUpdate = true;
           }
@@ -541,8 +556,8 @@ export const cmsStore = {
   saveNews: (items: NewsItem[]) => writeValue('news', items),
   resetNews: () => removeKey(KEYS.news, newsItems),
 
-  // Persisted Engagement Tracking (Likes & Views)
-  getLikedIds(scope: 'today-update' | 'news'): Record<string, boolean> {
+  // Persisted Engagement Tracking (Likes, Shares & Views)
+  getLikedIds(scope: 'today-update' | 'news' | 'gallery'): Record<string, boolean> {
     try {
       const raw = window.localStorage.getItem(LIKED_LOCAL_KEY);
       if (raw) {
@@ -554,7 +569,7 @@ export const cmsStore = {
     }
     return {};
   },
-  toggleLikedLocal(scope: 'today-update' | 'news', id: string): boolean {
+  toggleLikedLocal(scope: 'today-update' | 'news' | 'gallery', id: string): boolean {
     try {
       const raw = window.localStorage.getItem(LIKED_LOCAL_KEY);
       const parsed: Record<string, Record<string, boolean>> = raw ? JSON.parse(raw) : {};
@@ -566,19 +581,42 @@ export const cmsStore = {
       return true;
     }
   },
+  setGalleryCommentCount(id: string, commentsCount: number): void {
+    const overlay = readEngagementOverlay();
+    const prev = overlay.gallery[id] ?? { likesCount: 0, viewsCount: 0, sharesCount: 0 };
+    overlay.gallery[id] = {
+      ...prev,
+      commentsCount: Math.max(0, Math.floor(commentsCount)),
+    };
+    writeEngagementOverlay(overlay);
+    window.dispatchEvent(new Event('pfd-cms-updated'));
+  },
   async recordEngagement(params: {
-    scope: 'today-update' | 'news';
+    scope: 'today-update' | 'news' | 'gallery';
     id: string;
-    action: 'like' | 'unlike' | 'view';
+    action: 'like' | 'unlike' | 'view' | 'share';
     baselineLikes: number;
     baselineViews: number;
+    baselineShares?: number;
+    baselineComments?: number;
   }): Promise<void> {
-    const { scope, id, action, baselineLikes, baselineViews } = params;
-    const scopeKey = scope === 'today-update' ? 'todayUpdates' : 'news';
+    const {
+      scope,
+      id,
+      action,
+      baselineLikes,
+      baselineViews,
+      baselineShares = 0,
+      baselineComments = 0,
+    } = params;
+    const scopeKey =
+      scope === 'today-update' ? 'todayUpdates' : scope === 'news' ? 'news' : 'gallery';
     const overlay = readEngagementOverlay();
     const prev = overlay[scopeKey][id] ?? {
       likesCount: baselineLikes,
       viewsCount: baselineViews,
+      sharesCount: baselineShares,
+      commentsCount: baselineComments,
     };
     const optimistic: EngagementMetricEntry = {
       likesCount:
@@ -588,6 +626,9 @@ export const cmsStore = {
             ? Math.max(0, prev.likesCount - 1)
             : prev.likesCount,
       viewsCount: action === 'view' ? prev.viewsCount + 1 : prev.viewsCount,
+      sharesCount:
+        action === 'share' ? (prev.sharesCount ?? baselineShares) + 1 : prev.sharesCount ?? baselineShares,
+      commentsCount: prev.commentsCount ?? baselineComments,
     };
     overlay[scopeKey][id] = optimistic;
     writeEngagementOverlay(overlay);
@@ -597,21 +638,36 @@ export const cmsStore = {
       const res = await fetch('/api/engagement', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scope, id, action, baselineLikes, baselineViews }),
+        body: JSON.stringify({
+          scope,
+          id,
+          action,
+          baselineLikes,
+          baselineViews,
+          baselineShares,
+        }),
       });
       if (res.ok) {
         const serverRes = (await res.json()) as {
           likesCount?: number;
           viewsCount?: number;
+          sharesCount?: number;
+          commentsCount?: number;
         };
-        if (
-          typeof serverRes.likesCount === 'number' &&
-          typeof serverRes.viewsCount === 'number'
-        ) {
+        if (typeof serverRes.likesCount === 'number' && typeof serverRes.viewsCount === 'number') {
           const refreshed = readEngagementOverlay();
+          const currentLocal = refreshed[scopeKey][id];
           refreshed[scopeKey][id] = {
             likesCount: serverRes.likesCount,
             viewsCount: serverRes.viewsCount,
+            sharesCount:
+              typeof serverRes.sharesCount === 'number'
+                ? serverRes.sharesCount
+                : currentLocal?.sharesCount ?? baselineShares,
+            commentsCount:
+              typeof serverRes.commentsCount === 'number'
+                ? serverRes.commentsCount
+                : currentLocal?.commentsCount ?? baselineComments,
           };
           writeEngagementOverlay(refreshed);
           window.dispatchEvent(new Event('pfd-cms-updated'));
@@ -716,6 +772,7 @@ export const cmsStore = {
     const storedBase = readArray<GalleryItem>(KEYS.galleryItems, galleryItems).filter(
       (item) => item && !LEGACY_DEFAULT_GALLERY_IDS.has(item.id)
     );
+    const galleryOverlay = readEngagementOverlay().gallery;
     const seen = new Set<string>();
     const combined: GalleryItem[] = [];
     for (const item of [...fanItems, ...storedBase]) {
@@ -725,12 +782,16 @@ export const cmsStore = {
         const cleanedTags = (item.tags || []).filter(
           (tag) => tag.trim().toLowerCase() !== '#sonraymusic'
         );
+        const metric = galleryOverlay[item.id];
         combined.push({
           ...item,
           tags: cleanedTags.length > 0 ? cleanedTags : ['#DICE_SONRAY'],
           mediaKind,
           albumId: mediaKind === 'video' ? 'alb-video' : 'alb-image',
           albumTitle: mediaKind === 'video' ? 'Video' : 'Image',
+          likesCount: metric ? metric.likesCount : item.likesCount ?? 0,
+          sharesCount: metric ? metric.sharesCount ?? item.sharesCount ?? 0 : item.sharesCount ?? 0,
+          commentsCount: metric ? metric.commentsCount ?? item.commentsCount ?? 0 : item.commentsCount ?? 0,
         });
       }
     }

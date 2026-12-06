@@ -19,7 +19,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { cmsStore } from '../services/cmsStore';
 import { NewsItem } from '../types/cms';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { resolveOptimizedImageUrl } from '../utils/assetUrl';
 import { DiceMark } from './DiceMark';
 import { MediaPlate } from './MediaPlate';
 import { ModalPortal, useBodyScrollLock } from './ModalPortal';
@@ -150,9 +150,15 @@ export function NewsSection({
               <DiceMark className="w-4 h-4" pips={2} colorful />
               <span>{pageContent.eyebrow}</span>
             </p>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
-              {pageContent.heading}
-            </h2>
+            {isFullPage ? (
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
+                {pageContent.heading}
+              </h1>
+            ) : (
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
+                {pageContent.heading}
+              </h2>
+            )}
             <p className="text-sm text-[#777584] dark:text-[#A19DB2]">
               {pageContent.subtitle}
             </p>
@@ -313,8 +319,10 @@ export function NewsSection({
                       <div className="flex items-center gap-3 pt-1">
                         <div className="w-10 h-10 rounded-xl bg-white dark:bg-[#221B3A] border border-[#E6E3EF] dark:border-[#342C54] p-1.5 flex items-center justify-center shrink-0">
                           <img
-                            src={resolveAppAssetUrl('/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png')}
+                            src={resolveOptimizedImageUrl('/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png', 160)}
                             alt="PRIZE FOR DICE"
+                            loading="lazy"
+                            decoding="async"
                             className="w-full h-full object-contain dark:invert"
                           />
                         </div>

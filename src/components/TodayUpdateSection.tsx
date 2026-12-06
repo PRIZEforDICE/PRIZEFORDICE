@@ -29,7 +29,7 @@ import {
   isSafeHttpOrRelativeUrl,
   isVideoMediaUrl,
 } from './SmartMedia';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { resolveAppAssetUrl, resolveOptimizedImageUrl } from '../utils/assetUrl';
 
 interface TodayUpdateSectionProps {
   items: TodayUpdateItem[];
@@ -57,12 +57,12 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
 
   useBodyScrollLock(isLightboxOpen);
 
-  // Preload all non-video slide images so slide changes have zero flicker or layout reflow
+  // Preload all non-video slide images cleanly at optimized display resolution
   useEffect(() => {
     if (typeof Image === 'undefined') return;
     items.forEach((item) => {
-      const url = resolveAppAssetUrl(item.image);
-      if (url && !isAnyVideoUrl(url)) {
+      const url = resolveOptimizedImageUrl(item.image, 1280);
+      if (url && !isAnyVideoUrl(item.image)) {
         const preloader = new Image();
         preloader.decoding = 'async';
         preloader.src = url;
@@ -127,8 +127,11 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
   );
   const isVideo = isYouTube || isDirectVideo;
 
-  const posterSrc = rawImage && !isAnyVideoUrl(rawImage) ? resolveAppAssetUrl(rawImage) : '';
-  const mediaSrc = isVideo ? resolveAppAssetUrl(primaryVideo) : resolveAppAssetUrl(rawImage);
+  const posterSrc = rawImage && !isAnyVideoUrl(rawImage) ? resolveOptimizedImageUrl(rawImage, 1280) : '';
+  const mediaSrc = isVideo ? resolveAppAssetUrl(primaryVideo) : resolveOptimizedImageUrl(rawImage, 1280);
+  const directStageImageSrc = isYouTube
+    ? (rawImage && !isAnyVideoUrl(rawImage) ? resolveAppAssetUrl(rawImage) : getYouTubeThumbnailUrl(primaryVideo) || '')
+    : resolveAppAssetUrl(rawImage);
   const stageImageSrc = isYouTube
     ? posterSrc || getYouTubeThumbnailUrl(primaryVideo) || ''
     : mediaSrc;
@@ -139,8 +142,9 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
     ? getYouTubeEmbedUrl(primaryVideo, { autoplay: true, muted: false })
     : null;
 
-  const logoSrc = resolveAppAssetUrl(
-    websiteLogo || current.authorAvatar || '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png'
+  const logoSrc = resolveOptimizedImageUrl(
+    websiteLogo || current.authorAvatar || '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png',
+    160
   );
 
   const recordTodayViewOnce = (item: TodayUpdateItem) => {
@@ -305,6 +309,13 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
                       alt={current.imageAlt || current.title}
                       referrerPolicy="no-referrer"
                       decoding="async"
+                      onError={(e) => {
+                        const el = e.currentTarget;
+                        if (el.dataset.fb !== '1' && directStageImageSrc && el.src !== directStageImageSrc) {
+                          el.dataset.fb = '1';
+                          el.src = directStageImageSrc;
+                        }
+                      }}
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}

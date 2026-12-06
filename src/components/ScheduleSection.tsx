@@ -281,9 +281,7 @@ export function ScheduleSection({
     eyebrow: '#DICESCHEDULE',
     heading: isEn ? 'DICE Schedule Calendar' : 'ปฏิทินตารางงาน DICE',
     subtitle: isFullPage
-      ? isEn
-        ? 'Select a month and click any date on the left calendar to inspect event details on the right.'
-        : 'เลือกเดือนและคลิกวันที่ในปฏิทินด้านซ้าย เพื่อดูรายละเอียดงานแบบเต็มทางด้านขวา'
+      ? ''
       : isEn
         ? 'Showing today’s official DICE schedule. Open the full calendar to view this month and next month.'
         : 'แสดงตารางงานประจำวันนี้ของ DICE กดเข้าสู่หน้าปฏิทินเต็มเพื่อดูตารางงานทั้งเดือนนี้และเดือนล่วงหน้า',
@@ -672,12 +670,21 @@ export function ScheduleSection({
                 {isEn ? `Today: ${today.label}` : `วันปัจจุบัน: ${today.label}`}
               </span>
             </div>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
-              {pageContent.heading}
-            </h2>
-            <p className="text-sm text-[#777584] dark:text-[#A19DB2]">
-              {pageContent.subtitle}
-            </p>
+            {isFullPage ? (
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
+                {pageContent.heading}
+              </h1>
+            ) : (
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#22212A] dark:text-[#F4F3F8]">
+                {pageContent.heading}
+              </h2>
+            )}
+            {pageContent.subtitle &&
+              !pageContent.subtitle.includes('เลือกเดือนและคลิกวันที่') && (
+                <p className="text-sm text-[#777584] dark:text-[#A19DB2]">
+                  {pageContent.subtitle}
+                </p>
+              )}
           </div>
 
           {isFullPage ? (
@@ -1164,15 +1171,17 @@ export function ScheduleSection({
                             key={poster.src}
                             type="button"
                             onClick={() => setOverviewPosterUrl(poster.src)}
-                            className="group relative rounded-2xl overflow-hidden border border-[#DFD6FF]/80 dark:border-[#342B59] bg-[#161224] aspect-[4/5] cursor-pointer"
+                            className="group flex flex-col rounded-2xl overflow-hidden border border-[#DFD6FF]/80 dark:border-[#342B59] bg-white dark:bg-[#161224] cursor-pointer text-left"
                           >
-                            <img
-                              src={resolveAppAssetUrl(poster.src)}
-                              alt={poster.label}
-                              className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                            />
-                            <span className="absolute bottom-1.5 inset-x-1.5 px-2 py-1 rounded-full bg-black/72 text-white text-[10px] font-semibold inline-flex items-center justify-center gap-1">
-                              <Maximize2 className="w-2.5 h-2.5" />
+                            <div className="w-full overflow-hidden bg-[#161224]">
+                              <img
+                                src={resolveAppAssetUrl(poster.src)}
+                                alt={poster.label}
+                                className="w-full h-auto block object-contain group-hover:scale-[1.02] transition-transform duration-300"
+                              />
+                            </div>
+                            <span className="w-full px-2.5 py-1.5 bg-[#FAF9FC] dark:bg-[#191529] border-t border-[#E6E3EF] dark:border-[#282438] text-[#4930A8] dark:text-[#D5C9FF] text-[10px] font-semibold inline-flex items-center justify-center gap-1">
+                              <Maximize2 className="w-2.5 h-2.5 shrink-0" />
                               <span className="truncate">{poster.label}</span>
                             </span>
                           </button>

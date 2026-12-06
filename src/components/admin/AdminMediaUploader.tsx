@@ -34,7 +34,7 @@ export function AdminMediaUploader({
   onChange,
   accept = 'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/x-m4v,video/m4v,video/ogg',
   compact = false,
-  helperText = 'รองรับรูปภาพและวิดีโอ (.mp4, .webm, .mov, .m4v) สูงสุด 50MB หรือกด URL เพื่อวางลิงก์ YouTube',
+  helperText = 'รองรับรูปภาพและวิดีโอ (.mp4, .webm, .mov, .m4v) สูงสุด 50MB หรือกด URL',
 }: AdminMediaUploaderProps) {
   const { accessToken } = useAdminAuth();
   const inputId = useId();

@@ -26,6 +26,7 @@ import { MemberPortalTab, useMemberAuth } from '../context/MemberAuthContext';
 import { cmsStore, resolveGalleryMediaKind } from '../services/cmsStore';
 import { GalleryItem } from '../types/cms';
 import { ModalPortal, useBodyScrollLock } from './ModalPortal';
+import { PrizeVerifiedBadge } from './PrizeVerifiedBadge';
 import { SmartMedia } from './SmartMedia';
 import { resolveAppAssetUrl } from '../utils/assetUrl';
 
@@ -416,14 +417,21 @@ export function MemberPortalModal({ onNavigate }: MemberPortalModalProps = {}) {
               <UserCheck className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-bold text-[#22212A] dark:text-[#F4F3F8] truncate">
-                {memberUser
-                  ? isEn
-                    ? `PRIZE Account · ${memberUser.displayName}`
-                    : `บัญชี พี่ไพรซ์ · ${memberUser.displayName}`
-                  : isEn
-                    ? 'PRIZE Member Sign In'
-                    : 'เข้าสู่ระบบ พี่ไพรซ์ (PRIZE)'}
+              <h2 className="text-sm sm:text-base font-bold text-[#22212A] dark:text-[#F4F3F8] truncate flex items-center gap-1.5">
+                {memberUser ? (
+                  <>
+                    <span className="truncate">
+                      {isEn
+                        ? `PRIZE Account · ${memberUser.displayName}`
+                        : `บัญชี พี่ไพรซ์ · ${memberUser.displayName}`}
+                    </span>
+                    <PrizeVerifiedBadge size="xs" />
+                  </>
+                ) : isEn ? (
+                  'PRIZE Member Sign In'
+                ) : (
+                  'เข้าสู่ระบบ พี่ไพรซ์ (PRIZE)'
+                )}
               </h2>
               <p className="text-[11px] text-[#777584] dark:text-[#A19DB2] truncate">
                 {memberUser
@@ -976,8 +984,9 @@ export function MemberPortalModal({ onNavigate }: MemberPortalModalProps = {}) {
                   )}
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-bold text-sm text-[#22212A] dark:text-[#F4F3F8] truncate">
-                        {memberUser.displayName}
+                      <span className="font-bold text-sm text-[#22212A] dark:text-[#F4F3F8] truncate inline-flex items-center gap-1">
+                        <span className="truncate">{memberUser.displayName}</span>
+                        <PrizeVerifiedBadge size="sm" />
                       </span>
                       <span className="px-2 py-0.5 rounded-md bg-[#6D4AFF]/15 text-[#6D4AFF] dark:text-[#D5C9FF] text-[10px] font-bold uppercase">
                         {memberUser.provider || 'email'}

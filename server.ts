@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
-import { spawn } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import crypto from 'crypto';
 import { existsSync } from 'fs';
 import fs from 'fs/promises';
@@ -12,12 +12,48 @@ import zlib from 'zlib';
 import { GoogleGenAI, Type } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
 import { lookupUiTranslation } from './src/data/uiTranslations.ts';
+import {
+  acceptsMarkdown,
+  buildLinkHeader,
+  buildLlmsTxt,
+  buildMcpServerCard,
+  buildRobotsTxt,
+  buildSitemapXml,
+  handleMcpJsonRpc,
+  injectSeoAndSsrIntoHtml,
+  isKnownSpaRoute,
+  isStaticFileLikePath,
+  normalizeRoutePath,
+  renderMarkdownForRoute,
+  resolveSiteOrigin,
+} from './serverAgentSeo.ts';
 
 const gzipAsync = promisify(zlib.gzip);
+const execFileAsync = promisify(execFile);
 const GEMINI_TEXT_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
 const geminiModelCooldownMap = new Map<string, number>();
 let serverGtxCooldownUntilMs = 0;
 let serverMyMemoryCooldownUntilMs = 0;
+
+function safeSetHeader(res: Response, name: string, value: string): void {
+  if (!res.headersSent && !res.writableEnded) {
+    res.setHeader(name, value);
+  }
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallbackMessage = 'Timeout'): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(fallbackMessage)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 function isGeminiQuotaError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || '');
@@ -53,23 +89,97 @@ function isUntranslatedIdentity(orig: string, translated: string, targetLang: st
   return false;
 }
 
+interface SerializedPayloadCache {
+  raw: Buffer;
+  gzip: Buffer | null;
+  etag: string;
+  builtAt: number;
+}
+
+async function buildSerializedPayload(data: unknown): Promise<SerializedPayloadCache> {
+  const json = JSON.stringify(data);
+  const raw = Buffer.from(json, 'utf8');
+  const etag = `"${crypto.createHash('sha1').update(raw).digest('hex')}"`;
+  let gzip: Buffer | null = null;
+  if (raw.length > 1024) {
+    try {
+      gzip = await gzipAsync(raw, { level: 6 });
+    } catch {
+      gzip = null;
+    }
+  }
+  return { raw, gzip, etag, builtAt: Date.now() };
+}
+
+function sendCachedBufferResponse(
+  req: Request,
+  res: Response,
+  cached: SerializedPayloadCache,
+  contentType = 'application/json; charset=utf-8'
+): void {
+  if (res.headersSent || res.writableEnded) return;
+  safeSetHeader(res, 'Vary', 'Accept-Encoding');
+  safeSetHeader(res, 'ETag', cached.etag);
+  if (req.headers['if-none-match'] === cached.etag) {
+    res.status(304).end();
+    return;
+  }
+  safeSetHeader(res, 'Content-Type', contentType);
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (cached.gzip && /\bgzip\b/i.test(acceptEncoding)) {
+    safeSetHeader(res, 'Content-Encoding', 'gzip');
+    res.send(cached.gzip);
+    return;
+  }
+  res.send(cached.raw);
+}
+
 async function sendCompressedJson(req: Request, res: Response, payload: unknown): Promise<void> {
+  if (res.headersSent || res.writableEnded) return;
   const json = JSON.stringify(payload);
-  res.setHeader('Vary', 'Accept-Encoding');
+  safeSetHeader(res, 'Vary', 'Accept-Encoding');
   const acceptEncoding = String(req.headers['accept-encoding'] || '');
   if (json.length > 1024 && /\bgzip\b/i.test(acceptEncoding)) {
     try {
       const gz = await gzipAsync(Buffer.from(json, 'utf8'), { level: 6 });
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.setHeader('Content-Encoding', 'gzip');
+      if (res.headersSent || res.writableEnded) return;
+      safeSetHeader(res, 'Content-Type', 'application/json; charset=utf-8');
+      safeSetHeader(res, 'Content-Encoding', 'gzip');
       res.send(gz);
       return;
     } catch {
       // Fallback to plain JSON
     }
   }
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  if (res.headersSent || res.writableEnded) return;
+  safeSetHeader(res, 'Content-Type', 'application/json; charset=utf-8');
   res.send(json);
+}
+
+async function sendTextOrHtmlWithGzip(
+  req: Request,
+  res: Response,
+  statusCode: number,
+  body: string,
+  contentType: string
+): Promise<void> {
+  if (res.headersSent || res.writableEnded) return;
+  const buf = Buffer.from(body, 'utf8');
+  safeSetHeader(res, 'Content-Type', contentType);
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (buf.length > 1024 && /\bgzip\b/i.test(acceptEncoding)) {
+    try {
+      const gz = await gzipAsync(buf, { level: 6 });
+      if (res.headersSent || res.writableEnded) return;
+      safeSetHeader(res, 'Content-Encoding', 'gzip');
+      res.status(statusCode).send(gz);
+      return;
+    } catch {
+      // Fallback uncompressed
+    }
+  }
+  if (res.headersSent || res.writableEnded) return;
+  res.status(statusCode).send(buf);
 }
 
 const __filename = fileURLToPath(import.meta.url);
@@ -417,6 +527,14 @@ const ALLOWED_UPLOAD_MIME_EXT: Record<string, string> = {
   'video/x-m4v': 'm4v',
   'video/m4v': 'm4v',
   'video/ogg': 'ogv',
+  'audio/mpeg': 'mp3',
+  'audio/mp3': 'mp3',
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/ogg': 'ogg',
+  'audio/aac': 'aac',
 };
 
 const EXT_FALLBACK_MIME: Record<string, string> = {
@@ -430,6 +548,11 @@ const EXT_FALLBACK_MIME: Record<string, string> = {
   mov: 'video/quicktime',
   m4v: 'video/mp4',
   ogv: 'video/ogg',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  m4a: 'audio/mp4',
+  ogg: 'audio/ogg',
+  aac: 'audio/aac',
 };
 
 function sanitizeBaseName(rawName: string): string {
@@ -704,11 +827,23 @@ function clearMemberSessionCookie(req: Request, res: Response): void {
 }
 
 const SYSTEM_CLOUD_BUCKET = 'pfd-system';
-const CLOUD_CACHE_TTL_MS = 1000;
+const CLOUD_CACHE_TTL_MS = 30_000;
+const MAX_SSE_CLIENTS = 400;
 let systemBucketReady = false;
 const cloudJsonCache = new Map<string, { data: unknown; fetchedAt: number }>();
+const inFlightCloudReads = new Map<string, Promise<unknown>>();
 const fileWriteQueues = new Map<string, Promise<unknown>>();
 const cmsSseClients = new Set<Response>();
+
+let cmsResponseCache: SerializedPayloadCache | null = null;
+let cmsVersionResponseCache: SerializedPayloadCache | null = null;
+let galleryResponseCache: SerializedPayloadCache | null = null;
+
+function invalidateCmsResponseCaches(): void {
+  cmsResponseCache = null;
+  cmsVersionResponseCache = null;
+  galleryResponseCache = null;
+}
 
 function broadcastCmsEvent(eventName: string, payload: unknown) {
   const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
@@ -826,11 +961,33 @@ function migrateLegacyCmsState(state: Record<string, unknown>): Record<string, u
   if (Array.isArray(nextState.megaMenuColumns)) {
     const cleanedColumns = (nextState.megaMenuColumns as Array<Record<string, unknown>>).map((col) => {
       if (!col || !Array.isArray(col.links)) return col;
+      const filteredLinks = (col.links as Array<Record<string, unknown>>).filter(
+        (lnk) => lnk && lnk.id !== 'mm-all-social-update' && lnk.href !== '/social-update'
+      );
+      if (col.id === 'col-all-pages') {
+        const hasDocumentary = filteredLinks.some(
+          (lnk) =>
+            lnk.id === 'mm-all-documentary' ||
+            String(lnk.href || '').includes('documentary.prizefordice.com')
+        );
+        if (!hasDocumentary) {
+          const docEntry = {
+            id: 'mm-all-documentary',
+            label: 'สารคดีน้องไดซ์',
+            href: 'https://documentary.prizefordice.com',
+            isVisible: true,
+          };
+          const dicetubeIdx = filteredLinks.findIndex((lnk) => lnk.id === 'mm-all-dicetube');
+          if (dicetubeIdx >= 0) {
+            filteredLinks.splice(dicetubeIdx + 1, 0, docEntry);
+          } else {
+            filteredLinks.push(docEntry);
+          }
+        }
+      }
       return {
         ...col,
-        links: (col.links as Array<Record<string, unknown>>).filter(
-          (lnk) => lnk && lnk.id !== 'mm-all-social-update' && lnk.href !== '/social-update'
-        ),
+        links: filteredLinks,
       };
     });
     nextState = { ...nextState, megaMenuColumns: cleanedColumns };
@@ -842,14 +999,14 @@ function migrateLegacyCmsState(state: Record<string, unknown>): Record<string, u
 async function ensureSystemCloudBucket(sb: NonNullable<ReturnType<typeof createServerSupabaseClient>>): Promise<void> {
   if (systemBucketReady) return;
   try {
-    const { data } = await sb.storage.getBucket(SYSTEM_CLOUD_BUCKET);
+    const { data } = await withTimeout(sb.storage.getBucket(SYSTEM_CLOUD_BUCKET), 3500, 'Supabase getBucket timeout');
     if (!data) {
-      await sb.storage.createBucket(SYSTEM_CLOUD_BUCKET, { public: false });
+      await withTimeout(sb.storage.createBucket(SYSTEM_CLOUD_BUCKET, { public: false }), 3500, 'Supabase createBucket timeout');
     }
     systemBucketReady = true;
   } catch {
     try {
-      await sb.storage.createBucket(SYSTEM_CLOUD_BUCKET, { public: false });
+      await withTimeout(sb.storage.createBucket(SYSTEM_CLOUD_BUCKET, { public: false }), 3500, 'Supabase createBucket fallback timeout');
       systemBucketReady = true;
     } catch {
       // Ignore if bucket already exists or race condition
@@ -878,44 +1035,67 @@ async function readCloudBackedJson<T>(
     return cached.data as T;
   }
 
-  const sbConfig = getSupabaseConfig();
-  if (sbConfig.hasServerConfig && sbConfig.usesServiceRole) {
-    const sb = createServerSupabaseClient();
-    if (sb) {
-      try {
-        await ensureSystemCloudBucket(sb);
-        const dl = await sb.storage.from(SYSTEM_CLOUD_BUCKET).download(cloudKey);
-        if (!dl.error && dl.data) {
-          const text = await dl.data.text();
-          const parsed = JSON.parse(text) as T;
-          cloudJsonCache.set(cloudKey, { data: parsed, fetchedAt: Date.now() });
-          writeLocalJsonOnly(filePath, parsed).catch(() => {});
-          return parsed;
-        }
-
-        // Not yet in Supabase private bucket — seed from local disk if available
-        const localData = await readLocalJsonFallback<T>(filePath, fallback);
-        const hasSeedData = Array.isArray(localData)
-          ? localData.length > 0
-          : Boolean(localData && typeof localData === 'object' && Object.keys(localData as Record<string, unknown>).length > 0);
-        if (hasSeedData) {
-          const buf = Buffer.from(JSON.stringify(localData, null, 2), 'utf8');
-          await sb.storage
-            .from(SYSTEM_CLOUD_BUCKET)
-            .upload(cloudKey, buf, { contentType: 'application/json', upsert: true })
-            .catch(() => {});
-        }
-        cloudJsonCache.set(cloudKey, { data: localData, fetchedAt: Date.now() });
-        return localData;
-      } catch {
-        // Fall through to local file
-      }
-    }
+  const inflightKey = `${cloudKey}:${options?.bypassCache ? 'fresh' : 'cached'}`;
+  const existingPromise = inFlightCloudReads.get(inflightKey);
+  if (existingPromise) {
+    return existingPromise as Promise<T>;
   }
 
-  const localData = await readLocalJsonFallback<T>(filePath, fallback);
-  cloudJsonCache.set(cloudKey, { data: localData, fetchedAt: Date.now() });
-  return localData;
+  const task = (async (): Promise<T> => {
+    const sbConfig = getSupabaseConfig();
+    if (sbConfig.hasServerConfig && sbConfig.usesServiceRole) {
+      const sb = createServerSupabaseClient();
+      if (sb) {
+        try {
+          await ensureSystemCloudBucket(sb);
+          const dl = await withTimeout(
+            sb.storage.from(SYSTEM_CLOUD_BUCKET).download(cloudKey),
+            3500,
+            `Supabase download timeout (${cloudKey})`
+          );
+          if (!dl.error && dl.data) {
+            const text = await dl.data.text();
+            const parsed = JSON.parse(text) as T;
+            cloudJsonCache.set(cloudKey, { data: parsed, fetchedAt: Date.now() });
+            if (options?.bypassCache) {
+              writeLocalJsonOnly(filePath, parsed).catch(() => {});
+            }
+            return parsed;
+          }
+
+          const localData = await readLocalJsonFallback<T>(filePath, fallback);
+          const hasSeedData = Array.isArray(localData)
+            ? localData.length > 0
+            : Boolean(localData && typeof localData === 'object' && Object.keys(localData as Record<string, unknown>).length > 0);
+          if (hasSeedData) {
+            const buf = Buffer.from(JSON.stringify(localData, null, 2), 'utf8');
+            await withTimeout(
+              sb.storage.from(SYSTEM_CLOUD_BUCKET).upload(cloudKey, buf, { contentType: 'application/json', upsert: true }),
+              3500,
+              'Supabase seed timeout'
+            ).catch(() => {});
+          }
+          cloudJsonCache.set(cloudKey, { data: localData, fetchedAt: Date.now() });
+          return localData;
+        } catch {
+          // Fall through cleanly to cached or local file
+          if (cached) {
+            cloudJsonCache.set(cloudKey, { data: cached.data, fetchedAt: Date.now() });
+            return cached.data as T;
+          }
+        }
+      }
+    }
+
+    const localData = await readLocalJsonFallback<T>(filePath, fallback);
+    cloudJsonCache.set(cloudKey, { data: localData, fetchedAt: Date.now() });
+    return localData;
+  })().finally(() => {
+    inFlightCloudReads.delete(inflightKey);
+  });
+
+  inFlightCloudReads.set(inflightKey, task);
+  return task;
 }
 
 async function writeLocalJsonOnly(filePath: string, data: unknown): Promise<void> {
@@ -958,6 +1138,9 @@ async function writeJsonAtomic(
       const cloudKey = path.basename(filePath);
       await writeLocalJsonOnly(filePath, data);
       cloudJsonCache.set(cloudKey, { data, fetchedAt: Date.now() });
+      if (cloudKey === 'cms-state.json' || cloudKey === 'fan-gallery-backup.json') {
+        invalidateCmsResponseCaches();
+      }
 
       let cloudOk = true;
       const sbConfig = getSupabaseConfig();
@@ -967,9 +1150,11 @@ async function writeJsonAtomic(
           try {
             await ensureSystemCloudBucket(sb);
             const buf = Buffer.from(JSON.stringify(data, null, 2), 'utf8');
-            const res = await sb.storage
-              .from(SYSTEM_CLOUD_BUCKET)
-              .upload(cloudKey, buf, { contentType: 'application/json', upsert: true });
+            const res = await withTimeout(
+              sb.storage.from(SYSTEM_CLOUD_BUCKET).upload(cloudKey, buf, { contentType: 'application/json', upsert: true }),
+              5000,
+              `Supabase upload timeout (${cloudKey})`
+            );
             if (res.error) {
               console.warn(`Supabase cloud sync error (${cloudKey}):`, res.error.message);
               cloudOk = false;
@@ -1510,22 +1695,114 @@ async function startServer() {
   const HOST = (process.env.HOST || '0.0.0.0').trim() || '0.0.0.0';
   const uploadsDir = path.resolve(__dirname, 'public', 'uploads');
   const fanUploadsDir = path.resolve(uploadsDir, 'fan-gallery');
+  const fanAvatarsDir = path.resolve(uploadsDir, 'fan-avatars');
   const dataDir = process.env.DATA_DIR
     ? path.resolve(process.env.DATA_DIR)
     : path.resolve(__dirname, 'data');
   const dataUploadsDir = path.resolve(dataDir, 'uploads');
   const dataFanUploadsDir = path.resolve(dataUploadsDir, 'fan-gallery');
+  const dataFanAvatarsDir = path.resolve(dataUploadsDir, 'fan-avatars');
   const aistudioAssetsDir = path.resolve(__dirname, 'public', 'assets', 'aistudio');
   const cmsStateFile = path.resolve(dataDir, 'cms-state.json');
   const fanGalleryBackupFile = path.resolve(dataDir, 'fan-gallery-backup.json');
   const fanMembersFile = path.resolve(dataDir, 'fan-members.json');
+  const galleryCommentsFile = path.resolve(dataDir, 'gallery-comments.json');
   const moderationFile = path.resolve(dataDir, 'fan-moderation.json');
   const translationCacheFile = path.resolve(dataDir, 'translation-cache.json');
+
+  interface StoredGalleryComment {
+    id: string;
+    galleryItemId: string;
+    authorId: string;
+    authorName: string;
+    authorAvatar?: string;
+    isVerifiedMember: boolean;
+    text: string;
+    createdAt: number;
+  }
+
+  const FORBIDDEN_MAP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+  const isSafeRecordKey = (val: string): boolean =>
+    Boolean(val) && val.length <= 100 && !FORBIDDEN_MAP_KEYS.has(val) && !val.includes('..');
+
+  const readGalleryCommentsMap = async (options?: {
+    bypassCache?: boolean;
+  }): Promise<Record<string, StoredGalleryComment[]>> => {
+    const raw = await readCloudBackedJson<Record<string, unknown>>(
+      galleryCommentsFile,
+      {},
+      options
+    );
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out: Record<string, StoredGalleryComment[]> = {};
+    for (const [k, list] of Object.entries(raw)) {
+      if (!isSafeRecordKey(k) || !Array.isArray(list)) continue;
+      out[k] = list.filter(
+        (entry): entry is StoredGalleryComment =>
+          Boolean(entry) &&
+          typeof entry === 'object' &&
+          typeof (entry as StoredGalleryComment).id === 'string' &&
+          typeof (entry as StoredGalleryComment).text === 'string'
+      );
+    }
+    return out;
+  };
+
+  const enrichGalleryItemsWithMetrics = (
+    items: Array<Record<string, unknown>>,
+    cmsState: Record<string, unknown>,
+    commentsMap: Record<string, StoredGalleryComment[]>
+  ): Array<Record<string, unknown>> => {
+    const engBucket =
+      cmsState.engagementMetrics &&
+      typeof cmsState.engagementMetrics === 'object' &&
+      !Array.isArray(cmsState.engagementMetrics)
+        ? (cmsState.engagementMetrics as Record<string, unknown>)
+        : {};
+    const galleryEng =
+      engBucket.gallery && typeof engBucket.gallery === 'object' && !Array.isArray(engBucket.gallery)
+        ? (engBucket.gallery as Record<string, Record<string, unknown>>)
+        : {};
+
+    return items.map((item) => {
+      const id = typeof item.id === 'string' ? item.id : '';
+      if (!id || !isSafeRecordKey(id)) return item;
+      const metrics = Object.hasOwn(galleryEng, id) ? galleryEng[id] : undefined;
+      const commentsList = Object.hasOwn(commentsMap, id) ? commentsMap[id] : undefined;
+      const likesCount =
+        typeof metrics?.likesCount === 'number'
+          ? metrics.likesCount
+          : typeof item.likesCount === 'number'
+            ? item.likesCount
+            : 0;
+      const sharesCount =
+        typeof metrics?.sharesCount === 'number'
+          ? metrics.sharesCount
+          : typeof item.sharesCount === 'number'
+            ? item.sharesCount
+            : 0;
+      const commentsCount = Array.isArray(commentsList)
+        ? commentsList.length
+        : typeof metrics?.commentsCount === 'number'
+          ? metrics.commentsCount
+          : typeof item.commentsCount === 'number'
+            ? item.commentsCount
+            : 0;
+      return {
+        ...item,
+        likesCount,
+        sharesCount,
+        commentsCount,
+      };
+    });
+  };
   await fs.mkdir(uploadsDir, { recursive: true });
   await fs.mkdir(fanUploadsDir, { recursive: true });
+  await fs.mkdir(fanAvatarsDir, { recursive: true });
   await fs.mkdir(dataDir, { recursive: true });
   await fs.mkdir(dataUploadsDir, { recursive: true });
   await fs.mkdir(dataFanUploadsDir, { recursive: true });
+  await fs.mkdir(dataFanAvatarsDir, { recursive: true });
   void syncUploadSubdirBidirectional(uploadsDir, dataUploadsDir).catch(() => {});
 
   const requireMemberSession = createRequireMemberSession(fanMembersFile);
@@ -1537,6 +1814,8 @@ async function startServer() {
     if (!publicTarget.startsWith(uploadsDir + path.sep) || !dataTarget.startsWith(dataUploadsDir + path.sep)) {
       throw new Error('Invalid media path');
     }
+    await fs.mkdir(path.dirname(publicTarget), { recursive: true });
+    await fs.mkdir(path.dirname(dataTarget), { recursive: true });
     await fs.writeFile(publicTarget, buffer);
     await fs.writeFile(dataTarget, buffer);
 
@@ -1565,20 +1844,29 @@ async function startServer() {
 
   app.use(express.json({ limit: '15mb' }));
   app.use(
+    '/assets/aistudio',
+    express.static(aistudioAssetsDir, {
+      maxAge: '30d',
+      setHeaders: (res) => {
+        res.setHeader('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=604800');
+      },
+    })
+  );
+  app.use(
     '/uploads',
     express.static(uploadsDir, {
-      maxAge: '1d',
+      maxAge: '7d',
       setHeaders: (res) => {
-        res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+        res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=2592000');
       },
     })
   );
   app.use(
     '/uploads',
     express.static(dataUploadsDir, {
-      maxAge: '1d',
+      maxAge: '7d',
       setHeaders: (res) => {
-        res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+        res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=2592000');
       },
     })
   );
@@ -1608,7 +1896,9 @@ async function startServer() {
               await fs.mkdir(path.dirname(targetData), { recursive: true });
               await fs.writeFile(targetData, buf);
             }
-            res.type(path.extname(rel) || 'application/octet-stream').send(buf);
+            if (!res.headersSent && !res.writableEnded) {
+              res.type(path.extname(rel) || 'application/octet-stream').send(buf);
+            }
             return;
           }
         }
@@ -1617,18 +1907,187 @@ async function startServer() {
       // Continue to fallback check
     }
 
+    if (res.headersSent || res.writableEnded) return;
+
     for (const rule of ORPHAN_UPLOAD_FALLBACK_ASSETS) {
       if (rule.match.test(rel)) {
         const assetPath = path.resolve(aistudioAssetsDir, rule.target);
         if (assetPath.startsWith(aistudioAssetsDir + path.sep)) {
           res.sendFile(assetPath, (err) => {
-            if (err) next();
+            if (err && !res.headersSent && !res.writableEnded) {
+              next();
+            }
           });
           return;
         }
       }
     }
-    next();
+    if (!res.headersSent && !res.writableEnded) {
+      next();
+    }
+  });
+
+  // On-demand resized WebP cache endpoint so multi-MB PNG/JPG assets load instantly across every page
+  const mediaCacheDir = path.resolve(dataDir, 'media-cache');
+  const srcAssetsImagesDir = path.resolve(__dirname, 'src', 'assets', 'images');
+  await fs.mkdir(mediaCacheDir, { recursive: true });
+  const inFlightMediaOpt = new Map<string, Promise<string | null>>();
+  const MEDIA_OPT_BUCKETS = [160, 480, 800, 1280, 1600] as const;
+
+  const snapMediaWidth = (rawW: unknown): number => {
+    const n = Number(rawW) || 800;
+    for (const b of MEDIA_OPT_BUCKETS) {
+      if (n <= b) return b;
+    }
+    return 1600;
+  };
+
+  app.get('/api/media/opt', async (req: Request, res: Response) => {
+    const rawSrc = typeof req.query.src === 'string' ? req.query.src.trim() : '';
+    if (!rawSrc || rawSrc.includes('..') || rawSrc.includes('\0')) {
+      res.status(400).send('Invalid media path');
+      return;
+    }
+    const cleanSrc = rawSrc.split('?')[0].split('#')[0];
+    const bucketW = snapMediaWidth(req.query.w);
+
+    let candidatePaths: string[] = [];
+    if (cleanSrc.startsWith('/assets/aistudio/')) {
+      const rel = cleanSrc.slice('/assets/aistudio/'.length);
+      const resolved = path.resolve(aistudioAssetsDir, rel);
+      if (resolved.startsWith(aistudioAssetsDir + path.sep)) candidatePaths = [resolved];
+    } else if (cleanSrc.startsWith('/uploads/')) {
+      const rel = cleanSrc.slice('/uploads/'.length);
+      const r1 = path.resolve(uploadsDir, rel);
+      const r2 = path.resolve(dataUploadsDir, rel);
+      if (r1.startsWith(uploadsDir + path.sep)) candidatePaths.push(r1);
+      if (r2.startsWith(dataUploadsDir + path.sep)) candidatePaths.push(r2);
+    } else if (cleanSrc.startsWith('/src/assets/images/')) {
+      const rel = cleanSrc.slice('/src/assets/images/'.length);
+      const resolved = path.resolve(srcAssetsImagesDir, rel);
+      if (resolved.startsWith(srcAssetsImagesDir + path.sep)) candidatePaths = [resolved];
+    }
+
+    let sourcePath = candidatePaths.find((p) => existsSync(p));
+    if (!sourcePath && cleanSrc.startsWith('/uploads/')) {
+      const rel = cleanSrc.slice('/uploads/'.length).replace(/\\/g, '/');
+      if (rel && !rel.includes('..')) {
+        try {
+          const sbConfig = getSupabaseConfig();
+          if (sbConfig.hasServerConfig && sbConfig.usesServiceRole) {
+            const sb = createServerSupabaseClient();
+            if (sb) {
+              const dl = await sb.storage.from('pfd-media').download(rel);
+              if (!dl.error && dl.data) {
+                const buf = Buffer.from(await dl.data.arrayBuffer());
+                const targetPublic = path.resolve(uploadsDir, rel);
+                const targetData = path.resolve(dataUploadsDir, rel);
+                if (targetPublic.startsWith(uploadsDir + path.sep)) {
+                  await fs.mkdir(path.dirname(targetPublic), { recursive: true });
+                  await fs.writeFile(targetPublic, buf);
+                  sourcePath = targetPublic;
+                }
+                if (targetData.startsWith(dataUploadsDir + path.sep)) {
+                  await fs.mkdir(path.dirname(targetData), { recursive: true });
+                  await fs.writeFile(targetData, buf);
+                  if (!sourcePath) sourcePath = targetData;
+                }
+              }
+            }
+          }
+        } catch {
+          // Continue to orphan fallback check
+        }
+        if (!sourcePath) {
+          for (const rule of ORPHAN_UPLOAD_FALLBACK_ASSETS) {
+            if (rule.match.test(rel)) {
+              const assetPath = path.resolve(aistudioAssetsDir, rule.target);
+              if (assetPath.startsWith(aistudioAssetsDir + path.sep) && existsSync(assetPath)) {
+                sourcePath = assetPath;
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
+    if (!sourcePath) {
+      res.status(404).send('Not Found');
+      return;
+    }
+
+    const ext = path.extname(sourcePath).toLowerCase();
+    if (!['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
+      safeSetHeader(res, 'Cache-Control', 'public, max-age=2592000, stale-while-revalidate=604800');
+      res.sendFile(sourcePath);
+      return;
+    }
+
+    try {
+      const stat = await fs.stat(sourcePath);
+      const cacheKey = crypto
+        .createHash('sha1')
+        .update(`${cleanSrc}:${Math.round(stat.mtimeMs)}:${bucketW}`)
+        .digest('hex');
+      const cacheFile = path.resolve(mediaCacheDir, `${cacheKey}.webp`);
+      const etag = `"opt-${cacheKey}"`;
+
+      safeSetHeader(res, 'Cache-Control', 'public, max-age=31536000, immutable');
+      safeSetHeader(res, 'Vary', 'Accept-Encoding');
+      safeSetHeader(res, 'ETag', etag);
+
+      if (req.headers['if-none-match'] === etag) {
+        res.status(304).end();
+        return;
+      }
+
+      if (!existsSync(cacheFile)) {
+        let job = inFlightMediaOpt.get(cacheKey);
+        if (!job) {
+          job = (async () => {
+            const tmpFile = `${cacheFile}.${process.pid}.${Date.now()}.tmp.webp`;
+            try {
+              await execFileAsync(
+                'convert',
+                [
+                  sourcePath,
+                  '-auto-orient',
+                  '-resize',
+                  `${bucketW}x>`,
+                  '-strip',
+                  '-quality',
+                  '82',
+                  '-define',
+                  'webp:method=4',
+                  tmpFile,
+                ],
+                { timeout: 12000 }
+              );
+              await fs.rename(tmpFile, cacheFile);
+              return cacheFile;
+            } catch {
+              await fs.unlink(tmpFile).catch(() => {});
+              return null;
+            } finally {
+              inFlightMediaOpt.delete(cacheKey);
+            }
+          })();
+          inFlightMediaOpt.set(cacheKey, job);
+        }
+        await job;
+      }
+
+      if (existsSync(cacheFile)) {
+        res.type('image/webp');
+        res.sendFile(cacheFile);
+        return;
+      }
+    } catch {
+      // Fallback to direct source file below
+    }
+
+    safeSetHeader(res, 'Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+    res.sendFile(sourcePath);
   });
 
   // Server health check for Render / Hostinger uptime monitors
@@ -1645,39 +2104,63 @@ async function startServer() {
     });
   });
 
-  // Public lightweight CMS version check
-  app.get('/api/cms/version', async (_req: Request, res: Response) => {
-    const state = await readCmsStateFile(cmsStateFile);
-    res.json({
-      ok: true,
-      _updatedAt: state._updatedAt ?? 0,
-      _meta: state._meta ?? {},
-    });
+  // Public lightweight CMS version check (RAM-cached to handle concurrent visitor spikes)
+  app.get('/api/cms/version', async (req: Request, res: Response) => {
+    try {
+      const now = Date.now();
+      if (!cmsVersionResponseCache || now - cmsVersionResponseCache.builtAt > CLOUD_CACHE_TTL_MS) {
+        const state = await readCmsStateFile(cmsStateFile);
+        cmsVersionResponseCache = await buildSerializedPayload({
+          ok: true,
+          _updatedAt: state._updatedAt ?? 0,
+          _meta: state._meta ?? {},
+        });
+      }
+      safeSetHeader(res, 'Cache-Control', 'no-cache');
+      sendCachedBufferResponse(req, res, cmsVersionResponseCache);
+    } catch {
+      if (!res.headersSent) res.status(500).json({ error: 'VERSION_CHECK_FAILED' });
+    }
   });
 
-  // Real-time Server-Sent Events stream for instant multi-tab / multi-device CMS propagation
+  // Real-time Server-Sent Events stream with connection cap for peak-traffic resilience
   app.get('/api/cms/stream', (req: Request, res: Response) => {
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
+    if (cmsSseClients.size >= MAX_SSE_CLIENTS) {
+      res.status(503).json({ error: 'STREAM_CAPACITY_REACHED' });
+      return;
+    }
+    safeSetHeader(res, 'Content-Type', 'text/event-stream');
+    safeSetHeader(res, 'Cache-Control', 'no-cache, no-transform');
+    safeSetHeader(res, 'Connection', 'keep-alive');
     res.flushHeaders?.();
 
     cmsSseClients.add(res);
-    res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, at: Date.now() })}\n\n`);
+    try {
+      res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, at: Date.now() })}\n\n`);
+    } catch {
+      cmsSseClients.delete(res);
+      return;
+    }
+
+    const cleanup = () => {
+      clearInterval(heartbeat);
+      cmsSseClients.delete(res);
+    };
 
     const heartbeat = setInterval(() => {
       try {
+        if (res.writableEnded) {
+          cleanup();
+          return;
+        }
         res.write(': ping\n\n');
       } catch {
-        clearInterval(heartbeat);
-        cmsSseClients.delete(res);
+        cleanup();
       }
     }, 25_000);
 
-    req.on('close', () => {
-      clearInterval(heartbeat);
-      cmsSseClients.delete(res);
-    });
+    req.on('close', cleanup);
+    res.on('error', cleanup);
   });
 
   // Bidirectional Cross-Platform Sync Relay endpoint (Google AI Studio <-> Render <-> Hostinger)
@@ -1749,30 +2232,59 @@ async function startServer() {
     }
   });
 
-  // Public CMS read endpoint so saved Admin changes persist across sessions/devices
+  // Public CMS read endpoint with pre-serialized/gzipped RAM cache & ETag for peak traffic
   app.get('/api/cms', async (req: Request, res: Response) => {
-    const bypassCache = req.query.fresh === '1';
-    const [state, backupFanItems] = await Promise.all([
-      readCmsStateFile(cmsStateFile, { bypassCache }),
-      readFanGalleryBackup(fanGalleryBackupFile, { bypassCache }),
-    ]);
-    const combinedFan = mergeFanGalleryArrays(state.fanGalleryItems, backupFanItems);
-    state.fanGalleryItems = combinedFan;
-    await sendCompressedJson(req, res, state);
+    try {
+      const bypassCache = req.query.fresh === '1';
+      if (!bypassCache && cmsResponseCache && Date.now() - cmsResponseCache.builtAt < CLOUD_CACHE_TTL_MS) {
+        safeSetHeader(res, 'Cache-Control', 'no-cache');
+        sendCachedBufferResponse(req, res, cmsResponseCache);
+        return;
+      }
+
+      const [state, backupFanItems, commentsMap] = await Promise.all([
+        readCmsStateFile(cmsStateFile, { bypassCache }),
+        readFanGalleryBackup(fanGalleryBackupFile, { bypassCache }),
+        readGalleryCommentsMap({ bypassCache }),
+      ]);
+      const combinedFan = mergeFanGalleryArrays(state.fanGalleryItems, backupFanItems);
+      state.fanGalleryItems = enrichGalleryItemsWithMetrics(combinedFan, state, commentsMap);
+
+      const payload = await buildSerializedPayload(state);
+      if (!bypassCache) {
+        cmsResponseCache = payload;
+      }
+      safeSetHeader(res, 'Cache-Control', 'no-cache');
+      sendCachedBufferResponse(req, res, payload);
+    } catch {
+      if (!res.headersSent) res.status(500).json({ error: 'CMS_READ_FAILED' });
+    }
   });
 
   // Public Community Gallery read endpoint backed by redundant fan-gallery-backup.json + cms-state.json
   app.get('/api/gallery/items', async (req: Request, res: Response) => {
     try {
       const bypassCache = req.query.fresh === '1';
-      const [state, backupFanItems] = await Promise.all([
+      if (!bypassCache && galleryResponseCache && Date.now() - galleryResponseCache.builtAt < CLOUD_CACHE_TTL_MS) {
+        safeSetHeader(res, 'Cache-Control', 'no-cache');
+        sendCachedBufferResponse(req, res, galleryResponseCache);
+        return;
+      }
+      const [state, backupFanItems, commentsMap] = await Promise.all([
         readCmsStateFile(cmsStateFile, { bypassCache }),
         readFanGalleryBackup(fanGalleryBackupFile, { bypassCache }),
+        readGalleryCommentsMap({ bypassCache }),
       ]);
-      const items = mergeFanGalleryArrays(state.fanGalleryItems, backupFanItems);
-      await sendCompressedJson(req, res, { ok: true, items });
+      const mergedItems = mergeFanGalleryArrays(state.fanGalleryItems, backupFanItems);
+      const items = enrichGalleryItemsWithMetrics(mergedItems, state, commentsMap);
+      const payload = await buildSerializedPayload({ ok: true, items });
+      if (!bypassCache) {
+        galleryResponseCache = payload;
+      }
+      safeSetHeader(res, 'Cache-Control', 'no-cache');
+      sendCachedBufferResponse(req, res, payload);
     } catch {
-      res.status(500).json({ error: 'GALLERY_READ_FAILED', items: [] });
+      if (!res.headersSent) res.status(500).json({ error: 'GALLERY_READ_FAILED', items: [] });
     }
   });
 
@@ -2851,6 +3363,231 @@ async function startServer() {
     }
   });
 
+  // Helper to remove old locally uploaded fan avatar safely
+  const removeOldLocalAvatarFile = async (oldUrl?: string) => {
+    if (!oldUrl || !oldUrl.startsWith('/uploads/fan-avatars/')) return;
+    const filename = oldUrl.slice('/uploads/fan-avatars/'.length);
+    if (!filename || filename.includes('..') || filename.includes('/')) return;
+    await Promise.allSettled([
+      fs.unlink(path.resolve(fanAvatarsDir, filename)),
+      fs.unlink(path.resolve(dataFanAvatarsDir, filename)),
+    ]);
+  };
+
+  const syncMemberAvatarInGallery = async (memberId: string, nextAvatarUrl?: string) => {
+    const now = Date.now();
+    const [cmsState, backupFan] = await Promise.all([
+      readCmsStateFile(cmsStateFile, { bypassCache: true }),
+      readFanGalleryBackup(fanGalleryBackupFile, { bypassCache: true }),
+    ]);
+    const combinedFan = mergeFanGalleryArrays(cmsState.fanGalleryItems, backupFan);
+    if (combinedFan.length === 0) return;
+
+    let changed = false;
+    const nextFanItems = combinedFan.map((item) => {
+      if (item.uploadedById === memberId) {
+        changed = true;
+        return {
+          ...item,
+          uploadedByAvatar: nextAvatarUrl || undefined,
+        };
+      }
+      return item;
+    });
+    if (!changed) return;
+
+    const currentMeta =
+      cmsState._meta && typeof cmsState._meta === 'object' && !Array.isArray(cmsState._meta)
+        ? { ...(cmsState._meta as Record<string, number>) }
+        : {};
+    currentMeta.fanGalleryItems = now;
+    await Promise.all([
+      writeJsonAtomic(cmsStateFile, {
+        ...cmsState,
+        fanGalleryItems: nextFanItems,
+        _meta: currentMeta,
+        _updatedAt: now,
+      }),
+      writeJsonAtomic(fanGalleryBackupFile, nextFanItems),
+    ]);
+  };
+
+  // Member Account Dashboard: Upload / Update Profile Avatar
+  app.post(
+    '/api/member-auth/avatar',
+    requireMemberSession,
+    express.raw({
+      type: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'],
+      limit: '5mb',
+    }),
+    async (req: MemberRequest, res: Response) => {
+      try {
+        const clientIp = req.ip || 'unknown';
+        const memberId = req.memberUser!.id;
+        if (
+          !checkFanUploadRateLimit(`avatar-ip:${clientIp}`, 30, 15 * 60 * 1000) ||
+          !checkFanUploadRateLimit(`avatar-user:${memberId}`, 15, 15 * 60 * 1000)
+        ) {
+          res.status(429).json({
+            error: 'RATE_LIMITED',
+            message: 'เปลี่ยนรูปโปรไฟล์บ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
+          });
+          return;
+        }
+
+        const rawMime = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        const mediaSpec = FAN_UPLOAD_MIME_EXT[rawMime];
+        if (!mediaSpec || mediaSpec.kind !== 'image') {
+          res.status(400).json({
+            error: 'UNSUPPORTED_AVATAR_TYPE',
+            message: 'รองรับเฉพาะไฟล์รูปภาพ PNG, JPG หรือ WEBP เท่านั้น',
+          });
+          return;
+        }
+
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+          res.status(400).json({ error: 'EMPTY_FILE', message: 'ไม่พบข้อมูลรูปภาพที่อัปโหลด' });
+          return;
+        }
+        if (req.body.length > 5 * 1024 * 1024) {
+          res.status(400).json({
+            error: 'AVATAR_TOO_LARGE',
+            message: 'ขนาดรูปโปรไฟล์ต้องไม่เกิน 5 MB',
+          });
+          return;
+        }
+        if (!matchesMediaMagicBytes(req.body, mediaSpec.ext)) {
+          res.status(400).json({
+            error: 'INVALID_MEDIA_SIGNATURE',
+            message: 'ไฟล์รูปภาพไม่ถูกต้องหรือไม่ตรงกับนามสกุลไฟล์',
+          });
+          return;
+        }
+
+        const modCheck = await runGeminiModeration({
+          mediaBuffer: req.body,
+          mimeType: rawMime === 'image/jpg' ? 'image/jpeg' : rawMime,
+          textSummary: `Member profile avatar upload by ${req.memberUser!.displayName}`,
+        });
+        if (!modCheck.ok) {
+          res.status(modCheck.status).json({
+            error: modCheck.error,
+            message: modCheck.message,
+          });
+          return;
+        }
+
+        const members = await readFanMembersFile(fanMembersFile, { bypassCache: true });
+        const currentMember = members.find((m) => m.id === memberId);
+        if (!currentMember) {
+          res.status(404).json({ error: 'MEMBER_NOT_FOUND', message: 'ไม่พบบัญชีสมาชิก' });
+          return;
+        }
+
+        const now = Date.now();
+        const suffix = crypto.randomBytes(4).toString('hex');
+        let finalBuffer = req.body;
+        let finalExt = mediaSpec.ext;
+        let finalMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+
+        // Optimize avatar into compact 512x512 square WebP when ImageMagick convert is available
+        const tmpIn = path.resolve(mediaCacheDir, `av-in-${now}-${suffix}.${mediaSpec.ext}`);
+        const tmpOut = path.resolve(mediaCacheDir, `av-out-${now}-${suffix}.webp`);
+        try {
+          await fs.writeFile(tmpIn, req.body);
+          await execFileAsync(
+            'convert',
+            [
+              tmpIn,
+              '-auto-orient',
+              '-resize',
+              '512x512^',
+              '-gravity',
+              'center',
+              '-extent',
+              '512x512',
+              '-strip',
+              '-quality',
+              '85',
+              tmpOut,
+            ],
+            { timeout: 12000 }
+          );
+          if (existsSync(tmpOut)) {
+            const convertedBuf = await fs.readFile(tmpOut);
+            if (convertedBuf.length > 0) {
+              finalBuffer = convertedBuf;
+              finalExt = 'webp';
+              finalMime = 'image/webp';
+            }
+          }
+        } catch {
+          // Fallback to original validated image buffer cleanly
+        } finally {
+          await Promise.allSettled([fs.unlink(tmpIn), fs.unlink(tmpOut)]);
+        }
+
+        const filename = `avatar-${memberId.replace(/[^a-zA-Z0-9_-]/g, '')}-${now}-${suffix}.${finalExt}`;
+        await persistUploadedMedia(`fan-avatars/${filename}`, finalBuffer, finalMime);
+        await removeOldLocalAvatarFile(currentMember.avatarUrl);
+
+        const nextAvatarUrl = `/uploads/fan-avatars/${filename}`;
+        const updatedMember: StoredFanMember = {
+          ...currentMember,
+          avatarUrl: nextAvatarUrl,
+        };
+        await writeJsonAtomic(
+          fanMembersFile,
+          members.map((m) => (m.id === updatedMember.id ? updatedMember : m))
+        );
+        await syncMemberAvatarInGallery(updatedMember.id, nextAvatarUrl);
+
+        const publicUser = toPublicMemberUser(updatedMember);
+        const nextToken = signMemberToken(publicUser);
+        setMemberSessionCookie(req, res, nextToken);
+        res.json({ ok: true, token: nextToken, user: publicUser });
+      } catch {
+        res.status(500).json({
+          error: 'AVATAR_UPLOAD_FAILED',
+          message: 'ไม่สามารถอัปเดตรูปโปรไฟล์ได้ กรุณาลองใหม่อีกครั้ง',
+        });
+      }
+    }
+  );
+
+  // Member Account Dashboard: Remove Profile Avatar
+  app.delete('/api/member-auth/avatar', requireMemberSession, async (req: MemberRequest, res: Response) => {
+    try {
+      const members = await readFanMembersFile(fanMembersFile, { bypassCache: true });
+      const currentMember = members.find((m) => m.id === req.memberUser!.id);
+      if (!currentMember) {
+        res.status(404).json({ error: 'MEMBER_NOT_FOUND', message: 'ไม่พบบัญชีสมาชิก' });
+        return;
+      }
+
+      await removeOldLocalAvatarFile(currentMember.avatarUrl);
+      const updatedMember: StoredFanMember = {
+        ...currentMember,
+        avatarUrl: undefined,
+      };
+      await writeJsonAtomic(
+        fanMembersFile,
+        members.map((m) => (m.id === updatedMember.id ? updatedMember : m))
+      );
+      await syncMemberAvatarInGallery(updatedMember.id, undefined);
+
+      const publicUser = toPublicMemberUser(updatedMember);
+      const nextToken = signMemberToken(publicUser);
+      setMemberSessionCookie(req, res, nextToken);
+      res.json({ ok: true, token: nextToken, user: publicUser });
+    } catch {
+      res.status(500).json({
+        error: 'AVATAR_DELETE_FAILED',
+        message: 'ไม่สามารถลบรูปโปรไฟล์ได้ กรุณาลองใหม่อีกครั้ง',
+      });
+    }
+  });
+
   // Member Account Dashboard: Regenerate Recovery Key
   app.post('/api/member-auth/recovery-key', requireMemberSession, async (req: MemberRequest, res: Response) => {
     try {
@@ -2956,6 +3693,12 @@ async function startServer() {
           : {};
       currentMeta.fanGalleryItems = now;
 
+      const commentsMap = await readGalleryCommentsMap({ bypassCache: true });
+      const hasItemComments = Object.hasOwn(commentsMap, targetId);
+      if (hasItemComments) {
+        delete commentsMap[targetId];
+      }
+
       await Promise.all([
         writeJsonAtomic(cmsStateFile, {
           ...cmsState,
@@ -2964,6 +3707,7 @@ async function startServer() {
           _updatedAt: now,
         }),
         writeJsonAtomic(fanGalleryBackupFile, nextFanItems),
+        ...(hasItemComments ? [writeJsonAtomic(galleryCommentsFile, commentsMap)] : []),
       ]);
 
       const extractFanMediaUrls = (item: Record<string, unknown>): string[] => {
@@ -3058,6 +3802,24 @@ async function startServer() {
         ]);
       }
 
+      // Remove comments authored by deleted member or belonging to deleted member posts
+      const commentsMap = await readGalleryCommentsMap({ bypassCache: true });
+      let commentsChanged = false;
+      for (const [postId, list] of Object.entries(commentsMap)) {
+        const filtered = list.filter((c) => c.authorId !== memberId);
+        if (filtered.length !== list.length) {
+          commentsChanged = true;
+          if (filtered.length === 0) {
+            delete commentsMap[postId];
+          } else {
+            commentsMap[postId] = filtered;
+          }
+        }
+      }
+      if (commentsChanged) {
+        await writeJsonAtomic(galleryCommentsFile, commentsMap);
+      }
+
       if (req.memberToken) {
         revokedMemberTokens.add(req.memberToken);
       }
@@ -3071,11 +3833,11 @@ async function startServer() {
     }
   });
 
-  // Public Engagement Metrics Persistence (Likes & Read/View Counts for TODAY UPDATE & News)
+  // Public Engagement Metrics Persistence (Likes, Shares & Views for TODAY UPDATE, News & Gallery)
   app.post('/api/engagement', async (req: Request, res: Response) => {
     try {
       const clientIp = req.ip || 'unknown';
-      if (!checkFanUploadRateLimit(`engage:${clientIp}`, 180, 5 * 60 * 1000)) {
+      if (!checkFanUploadRateLimit(`engage:${clientIp}`, 240, 5 * 60 * 1000)) {
         res.status(429).json({
           error: 'RATE_LIMITED',
           message: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่',
@@ -3095,12 +3857,16 @@ async function startServer() {
         typeof body?.baselineViews === 'number' && Number.isFinite(body.baselineViews)
           ? Math.max(0, Math.floor(body.baselineViews))
           : 0;
+      const baselineShares =
+        typeof body?.baselineShares === 'number' && Number.isFinite(body.baselineShares)
+          ? Math.max(0, Math.floor(body.baselineShares))
+          : 0;
 
-      if ((scope !== 'today-update' && scope !== 'news') || !id) {
+      if ((scope !== 'today-update' && scope !== 'news' && scope !== 'gallery') || !isSafeRecordKey(id)) {
         res.status(400).json({ error: 'INVALID_ENGAGEMENT_PAYLOAD' });
         return;
       }
-      if (action !== 'like' && action !== 'unlike' && action !== 'view') {
+      if (action !== 'like' && action !== 'unlike' && action !== 'view' && action !== 'share') {
         res.status(400).json({ error: 'INVALID_ENGAGEMENT_ACTION' });
         return;
       }
@@ -3110,26 +3876,56 @@ async function startServer() {
         current.engagementMetrics &&
         typeof current.engagementMetrics === 'object' &&
         !Array.isArray(current.engagementMetrics)
-          ? { ...(current.engagementMetrics as Record<string, Record<string, { likesCount: number; viewsCount: number }>>) }
+          ? {
+              ...(current.engagementMetrics as Record<
+                string,
+                Record<string, { likesCount: number; viewsCount: number; sharesCount?: number; commentsCount?: number }>
+              >),
+            }
           : {};
 
-      const scopeKey = scope === 'today-update' ? 'todayUpdates' : 'news';
+      const scopeKey =
+        scope === 'today-update' ? 'todayUpdates' : scope === 'news' ? 'news' : 'gallery';
       const scopeMap =
-        metricsBucket[scopeKey] && typeof metricsBucket[scopeKey] === 'object'
+        metricsBucket[scopeKey] &&
+        typeof metricsBucket[scopeKey] === 'object' &&
+        !Array.isArray(metricsBucket[scopeKey])
           ? { ...metricsBucket[scopeKey] }
           : {};
 
-      const listKey = scope === 'today-update' ? 'todayUpdates' : 'news';
+      const listKey =
+        scope === 'today-update' ? 'todayUpdates' : scope === 'news' ? 'news' : 'fanGalleryItems';
       const existingList = Array.isArray(current[listKey])
         ? ([...current[listKey]] as Array<Record<string, unknown>>)
         : null;
       const matchedItem = existingList?.find((item) => item && item.id === id);
 
-      const prevEntry = scopeMap[id] ?? {
+      const existingEntry = Object.hasOwn(scopeMap, id) ? scopeMap[id] : undefined;
+      const prevEntry = {
         likesCount:
-          typeof matchedItem?.likesCount === 'number' ? matchedItem.likesCount : baselineLikes,
+          typeof existingEntry?.likesCount === 'number'
+            ? existingEntry.likesCount
+            : typeof matchedItem?.likesCount === 'number'
+              ? matchedItem.likesCount
+              : baselineLikes,
         viewsCount:
-          typeof matchedItem?.viewsCount === 'number' ? matchedItem.viewsCount : baselineViews,
+          typeof existingEntry?.viewsCount === 'number'
+            ? existingEntry.viewsCount
+            : typeof matchedItem?.viewsCount === 'number'
+              ? matchedItem.viewsCount
+              : baselineViews,
+        sharesCount:
+          typeof existingEntry?.sharesCount === 'number'
+            ? existingEntry.sharesCount
+            : typeof matchedItem?.sharesCount === 'number'
+              ? matchedItem.sharesCount
+              : baselineShares,
+        commentsCount:
+          typeof existingEntry?.commentsCount === 'number'
+            ? existingEntry.commentsCount
+            : typeof matchedItem?.commentsCount === 'number'
+              ? matchedItem.commentsCount
+              : 0,
       };
 
       const nextEntry = {
@@ -3140,6 +3936,8 @@ async function startServer() {
               ? Math.max(0, prevEntry.likesCount - 1)
               : prevEntry.likesCount,
         viewsCount: action === 'view' ? prevEntry.viewsCount + 1 : prevEntry.viewsCount,
+        sharesCount: action === 'share' ? prevEntry.sharesCount + 1 : prevEntry.sharesCount,
+        commentsCount: prevEntry.commentsCount,
       };
 
       scopeMap[id] = nextEntry;
@@ -3157,6 +3955,7 @@ async function startServer() {
                 ...item,
                 likesCount: nextEntry.likesCount,
                 viewsCount: nextEntry.viewsCount,
+                sharesCount: nextEntry.sharesCount,
               }
             : item
         );
@@ -3169,9 +3968,289 @@ async function startServer() {
         id,
         likesCount: nextEntry.likesCount,
         viewsCount: nextEntry.viewsCount,
+        sharesCount: nextEntry.sharesCount,
+        commentsCount: nextEntry.commentsCount,
       });
     } catch {
       res.status(500).json({ error: 'ENGAGEMENT_SAVE_FAILED' });
+    }
+  });
+
+  // Gallery Post Comments: List comments for an item (hydrated with fresh PRIZE member names/avatars)
+  app.get('/api/gallery/items/:id/comments', async (req: Request, res: Response) => {
+    try {
+      const itemId = typeof req.params.id === 'string' ? req.params.id.trim().slice(0, 80) : '';
+      if (!isSafeRecordKey(itemId)) {
+        res.status(400).json({ error: 'INVALID_ID', comments: [] });
+        return;
+      }
+
+      const [commentsMap, members] = await Promise.all([
+        readGalleryCommentsMap(),
+        readFanMembersFile(fanMembersFile).catch(() => [] as StoredFanMember[]),
+      ]);
+      const memberLookup = new Map(members.map((m) => [m.id, m]));
+      const rawList = Object.hasOwn(commentsMap, itemId) ? commentsMap[itemId] : [];
+      const comments = [...rawList]
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map((c) => {
+          const liveMember = memberLookup.get(c.authorId);
+          return {
+            ...c,
+            authorName: liveMember?.displayName || c.authorName,
+            authorAvatar: liveMember?.avatarUrl ?? c.authorAvatar,
+            isVerifiedMember: Boolean(c.isVerifiedMember ?? true),
+          };
+        });
+
+      res.json({ ok: true, itemId, comments, total: comments.length });
+    } catch {
+      res.status(500).json({ error: 'COMMENTS_READ_FAILED', comments: [] });
+    }
+  });
+
+  // Gallery Post Comments: Create comment (PRIZE Member verified + spam/NSFW moderation)
+  app.post('/api/gallery/items/:id/comments', requireMemberSession, async (req: MemberRequest, res: Response) => {
+    try {
+      const itemId = typeof req.params.id === 'string' ? req.params.id.trim().slice(0, 80) : '';
+      if (!isSafeRecordKey(itemId)) {
+        res.status(400).json({ error: 'INVALID_ID', message: 'ไม่พบรหัสโพสต์' });
+        return;
+      }
+
+      const clientIp = req.ip || 'unknown';
+      const member = req.memberUser!;
+      if (
+        !checkFanUploadRateLimit(`comment-ip:${clientIp}`, 40, 10 * 60 * 1000) ||
+        !checkFanUploadRateLimit(`comment-user:${member.id}`, 25, 10 * 60 * 1000)
+      ) {
+        res.status(429).json({
+          error: 'RATE_LIMITED',
+          message: 'ส่งความคิดเห็นบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
+        });
+        return;
+      }
+
+      const body = req.body as Record<string, unknown>;
+      const text = sanitizeFanText(body?.text, 500);
+      if (!text) {
+        res.status(400).json({
+          error: 'EMPTY_COMMENT',
+          message: 'กรุณาพิมพ์ข้อความความคิดเห็นก่อนส่ง',
+        });
+        return;
+      }
+
+      const spamReason = detectTextSpamOrAdultKeyword(text);
+      if (spamReason) {
+        res.status(422).json({
+          error: 'MODERATION_SPAM_REJECTED',
+          message: spamReason,
+        });
+        return;
+      }
+
+      const geminiCheck = await runGeminiModeration({
+        textSummary: `Gallery comment text: "${text}"`,
+      });
+      if (!geminiCheck.ok) {
+        res.status(geminiCheck.status).json({
+          error: geminiCheck.error,
+          message: geminiCheck.message,
+        });
+        return;
+      }
+
+      const now = Date.now();
+      const [commentsMap, cmsState] = await Promise.all([
+        readGalleryCommentsMap({ bypassCache: true }),
+        readCmsStateFile(cmsStateFile, { bypassCache: true }),
+      ]);
+
+      const existingComments = Object.hasOwn(commentsMap, itemId) ? commentsMap[itemId] : [];
+      if (
+        existingComments.some(
+          (c) =>
+            c.authorId === member.id &&
+            now - c.createdAt < 60_000 &&
+            c.text.toLowerCase() === text.toLowerCase()
+        )
+      ) {
+        res.status(422).json({
+          error: 'DUPLICATE_COMMENT',
+          message: 'คุณเพิ่งส่งข้อความเดียวกันไปแล้ว',
+        });
+        return;
+      }
+
+      const newComment: StoredGalleryComment = {
+        id: `gal-cmt-${now}-${crypto.randomBytes(3).toString('hex')}`,
+        galleryItemId: itemId,
+        authorId: member.id,
+        authorName: member.displayName,
+        authorAvatar: member.avatarUrl || undefined,
+        isVerifiedMember: true,
+        text,
+        createdAt: now,
+      };
+
+      const nextComments = [newComment, ...existingComments].slice(0, 500);
+      commentsMap[itemId] = nextComments;
+
+      const metricsBucket =
+        cmsState.engagementMetrics &&
+        typeof cmsState.engagementMetrics === 'object' &&
+        !Array.isArray(cmsState.engagementMetrics)
+          ? {
+              ...(cmsState.engagementMetrics as Record<
+                string,
+                Record<string, { likesCount: number; viewsCount: number; sharesCount?: number; commentsCount?: number }>
+              >),
+            }
+          : {};
+      const galleryMap =
+        metricsBucket.gallery && typeof metricsBucket.gallery === 'object' && !Array.isArray(metricsBucket.gallery)
+          ? { ...metricsBucket.gallery }
+          : {};
+      const prevGalleryEntry = Object.hasOwn(galleryMap, itemId)
+        ? galleryMap[itemId]
+        : { likesCount: 0, viewsCount: 0, sharesCount: 0 };
+      galleryMap[itemId] = {
+        ...prevGalleryEntry,
+        commentsCount: nextComments.length,
+      };
+      metricsBucket.gallery = galleryMap;
+
+      await Promise.all([
+        writeJsonAtomic(galleryCommentsFile, commentsMap),
+        writeJsonAtomic(cmsStateFile, {
+          ...cmsState,
+          engagementMetrics: metricsBucket,
+        }),
+      ]);
+
+      res.status(201).json({
+        ok: true,
+        comment: newComment,
+        commentsCount: nextComments.length,
+      });
+    } catch {
+      res.status(500).json({
+        error: 'COMMENT_SAVE_FAILED',
+        message: 'ไม่สามารถบันทึกความคิดเห็นได้ กรุณาลองใหม่อีกครั้ง',
+      });
+    }
+  });
+
+  // Gallery Post Comments: Delete own comment (or post owner / Admin)
+  app.delete('/api/gallery/items/:id/comments/:commentId', async (req: Request, res: Response) => {
+    try {
+      const itemId = typeof req.params.id === 'string' ? req.params.id.trim().slice(0, 80) : '';
+      const commentId =
+        typeof req.params.commentId === 'string' ? req.params.commentId.trim().slice(0, 80) : '';
+      if (!isSafeRecordKey(itemId) || !isSafeRecordKey(commentId)) {
+        res.status(400).json({ error: 'INVALID_ID', message: 'ข้อมูลไม่ถูกต้อง' });
+        return;
+      }
+
+      let isAdminCaller = false;
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        const bearerToken = authHeader.slice('Bearer '.length).trim();
+        const adminCheck = await verifyAdminBearerToken(bearerToken);
+        if (adminCheck.ok) {
+          isAdminCaller = true;
+        }
+      }
+
+      let memberId: string | null = null;
+      if (!isAdminCaller) {
+        const memberToken = extractMemberToken(req);
+        const decoded = memberToken ? verifyMemberToken(memberToken) : null;
+        if (!decoded) {
+          res.status(401).json({
+            error: 'AUTH_REQUIRED',
+            message: 'กรุณาเข้าสู่ระบบก่อนลบความคิดเห็น',
+          });
+          return;
+        }
+        memberId = decoded.id;
+      }
+
+      const [commentsMap, cmsState, backupFan] = await Promise.all([
+        readGalleryCommentsMap({ bypassCache: true }),
+        readCmsStateFile(cmsStateFile, { bypassCache: true }),
+        readFanGalleryBackup(fanGalleryBackupFile, { bypassCache: true }),
+      ]);
+
+      const existingComments = Object.hasOwn(commentsMap, itemId) ? commentsMap[itemId] : [];
+      const targetComment = existingComments.find((c) => c.id === commentId);
+      if (!targetComment) {
+        res.status(404).json({ error: 'COMMENT_NOT_FOUND', message: 'ไม่พบความคิดเห็นที่ต้องการลบ' });
+        return;
+      }
+
+      const allItems = mergeFanGalleryArrays(cmsState.fanGalleryItems, backupFan);
+      const targetPost = allItems.find((it) => it.id === itemId);
+      const isPostOwner = Boolean(memberId && targetPost && targetPost.uploadedById === memberId);
+
+      if (!isAdminCaller && targetComment.authorId !== memberId && !isPostOwner) {
+        res.status(403).json({
+          error: 'FORBIDDEN_DELETE',
+          message: 'คุณสามารถลบได้เฉพาะความคิดเห็นของตนเองหรือโพสต์ของคุณเท่านั้น',
+        });
+        return;
+      }
+
+      const nextComments = existingComments.filter((c) => c.id !== commentId);
+      if (nextComments.length === 0) {
+        delete commentsMap[itemId];
+      } else {
+        commentsMap[itemId] = nextComments;
+      }
+
+      const metricsBucket =
+        cmsState.engagementMetrics &&
+        typeof cmsState.engagementMetrics === 'object' &&
+        !Array.isArray(cmsState.engagementMetrics)
+          ? {
+              ...(cmsState.engagementMetrics as Record<
+                string,
+                Record<string, { likesCount: number; viewsCount: number; sharesCount?: number; commentsCount?: number }>
+              >),
+            }
+          : {};
+      const galleryMap =
+        metricsBucket.gallery && typeof metricsBucket.gallery === 'object' && !Array.isArray(metricsBucket.gallery)
+          ? { ...metricsBucket.gallery }
+          : {};
+      const prevGalleryEntry = Object.hasOwn(galleryMap, itemId)
+        ? galleryMap[itemId]
+        : { likesCount: 0, viewsCount: 0, sharesCount: 0 };
+      galleryMap[itemId] = {
+        ...prevGalleryEntry,
+        commentsCount: nextComments.length,
+      };
+      metricsBucket.gallery = galleryMap;
+
+      await Promise.all([
+        writeJsonAtomic(galleryCommentsFile, commentsMap),
+        writeJsonAtomic(cmsStateFile, {
+          ...cmsState,
+          engagementMetrics: metricsBucket,
+        }),
+      ]);
+
+      res.json({
+        ok: true,
+        deletedId: commentId,
+        commentsCount: nextComments.length,
+      });
+    } catch {
+      res.status(500).json({
+        error: 'COMMENT_DELETE_FAILED',
+        message: 'ไม่สามารถลบความคิดเห็นได้ กรุณาลองใหม่อีกครั้ง',
+      });
     }
   });
 
@@ -3477,6 +4556,7 @@ async function startServer() {
         isFanUpload: true,
         uploadedById: member.id,
         uploadedByName: member.displayName,
+        uploadedByAvatar: member.avatarUrl || undefined,
         uploadedAt: now,
       };
 
@@ -3679,7 +4759,7 @@ async function startServer() {
     }
   });
 
-  // Protected direct file upload endpoint for images and video clips (MP4/WebM/MOV/M4V/OGV)
+  // Protected direct file upload endpoint for images, video clips, and audio teasers (MP3/WAV/M4A/OGG)
   app.post(
     '/api/admin/upload',
     requireAdminRole,
@@ -3692,6 +4772,7 @@ async function startServer() {
         'video/x-m4v',
         'video/m4v',
         'video/ogg',
+        'audio/*',
         'application/octet-stream',
       ],
       limit: '50mb',
@@ -3714,7 +4795,7 @@ async function startServer() {
         if (!ext) {
           res.status(400).json({
             error: 'UNSUPPORTED_MEDIA_TYPE',
-            message: 'รองรับเฉพาะไฟล์รูปภาพ (PNG, JPG, WEBP, GIF) และวิดีโอ (MP4, WEBM, MOV, M4V)',
+            message: 'รองรับเฉพาะรูปภาพ (PNG, JPG, WEBP, GIF), วิดีโอ (MP4, WEBM, MOV, M4V) และเสียง (MP3, WAV, M4A, OGG)',
           });
           return;
         }
@@ -3735,7 +4816,7 @@ async function startServer() {
 
         res.json({
           url: `/uploads/${filename}`,
-          mediaType: rawMime.startsWith('video/') ? 'video' : 'image',
+          mediaType: rawMime.startsWith('video/') ? 'video' : rawMime.startsWith('audio/') ? 'audio' : 'image',
           size: req.body.length,
         });
       } catch {
@@ -3769,6 +4850,66 @@ async function startServer() {
     });
   });
 
+  // Agent-ready & Machine-Readable Endpoints (mounted before Vite & static catch-all)
+  app.get('/favicon.ico', async (_req: Request, res: Response) => {
+    const logoCandidates = [
+      path.resolve(__dirname, 'public', 'favicon.ico'),
+      path.resolve(process.cwd(), 'public', 'favicon.ico'),
+      path.resolve(__dirname, 'dist', 'favicon.ico'),
+    ];
+    const iconFile = logoCandidates.find((p) => existsSync(p));
+    if (iconFile) {
+      safeSetHeader(res, 'Cache-Control', 'public, max-age=86400');
+      safeSetHeader(res, 'Content-Type', 'image/x-icon');
+      res.sendFile(iconFile, (err) => {
+        if (err && !res.headersSent) {
+          res.status(404).end();
+        }
+      });
+      return;
+    }
+    res.status(404).end();
+  });
+
+  app.get('/robots.txt', async (req: Request, res: Response) => {
+    const origin = resolveSiteOrigin(req);
+    safeSetHeader(res, 'Cache-Control', 'public, max-age=3600');
+    await sendTextOrHtmlWithGzip(req, res, 200, buildRobotsTxt(origin), 'text/plain; charset=utf-8');
+  });
+
+  app.get('/sitemap.xml', async (req: Request, res: Response) => {
+    const origin = resolveSiteOrigin(req);
+    const cmsState = await readCmsStateFile(cmsStateFile).catch(() => ({}));
+    safeSetHeader(res, 'Cache-Control', 'public, max-age=3600');
+    await sendTextOrHtmlWithGzip(req, res, 200, buildSitemapXml(origin, cmsState), 'application/xml; charset=utf-8');
+  });
+
+  app.get('/llms.txt', async (req: Request, res: Response) => {
+    const origin = resolveSiteOrigin(req);
+    const cmsState = await readCmsStateFile(cmsStateFile).catch(() => ({}));
+    safeSetHeader(res, 'Cache-Control', 'public, max-age=3600');
+    await sendTextOrHtmlWithGzip(req, res, 200, buildLlmsTxt(origin, cmsState), 'text/plain; charset=utf-8');
+  });
+
+  app.get('/.well-known/mcp/server-card.json', async (req: Request, res: Response) => {
+    const origin = resolveSiteOrigin(req);
+    safeSetHeader(res, 'Cache-Control', 'public, max-age=3600');
+    safeSetHeader(res, 'Access-Control-Allow-Origin', '*');
+    await sendCompressedJson(req, res, buildMcpServerCard(origin));
+  });
+
+  app.post('/api/mcp', async (req: Request, res: Response) => {
+    try {
+      const origin = resolveSiteOrigin(req);
+      const cmsState = await readCmsStateFile(cmsStateFile).catch(() => ({}));
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const rpcResponse = handleMcpJsonRpc(origin, body, cmsState);
+      res.json(rpcResponse);
+    } catch {
+      res.status(500).json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Internal error' } });
+    }
+  });
+
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API_NOT_FOUND' });
   });
@@ -3793,7 +4934,55 @@ async function startServer() {
       },
       appType: 'spa',
     });
-    app.use(vite.middlewares);
+
+    // Serve Vite assets/modules directly, then handle SSR/Markdown/Link/404 for HTML document routes
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      const reqPath = normalizeRoutePath(req.path);
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        vite.middlewares(req, res, next);
+        return;
+      }
+      if (isStaticFileLikePath(reqPath)) {
+        vite.middlewares(req, res, next);
+        return;
+      }
+      next();
+    });
+
+    app.get('*', async (req: Request, res: Response, next: NextFunction) => {
+      const pathname = normalizeRoutePath(req.path);
+      if (isStaticFileLikePath(pathname)) {
+        vite.middlewares(req, res, next);
+        return;
+      }
+      try {
+        const origin = resolveSiteOrigin(req);
+        const cmsState = await readCmsStateFile(cmsStateFile).catch(() => ({}));
+        const isNotFound = !isKnownSpaRoute(pathname);
+        const statusCode = isNotFound ? 404 : 200;
+
+        safeSetHeader(res, 'Vary', 'Accept, Accept-Encoding');
+        safeSetHeader(res, 'Link', buildLinkHeader(origin, pathname));
+        safeSetHeader(res, 'Cache-Control', 'no-cache');
+
+        if (acceptsMarkdown(req)) {
+          const md = renderMarkdownForRoute(origin, pathname, cmsState, isNotFound);
+          await sendTextOrHtmlWithGzip(req, res, statusCode, md, 'text/markdown; charset=utf-8');
+          return;
+        }
+
+        const rawTemplate = await fs.readFile(path.resolve(__dirname, 'index.html'), 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const html = injectSeoAndSsrIntoHtml(transformed, origin, pathname, cmsState, isNotFound);
+        await sendTextOrHtmlWithGzip(req, res, statusCode, html, 'text/html; charset=utf-8');
+      } catch (err) {
+        if (!res.headersSent && !res.writableEnded) {
+          vite.middlewares(req, res, next);
+        } else {
+          next(err);
+        }
+      }
+    });
   } else {
     const candidateDistPaths = [
       path.resolve(__dirname, 'dist'),
@@ -3807,41 +4996,14 @@ async function startServer() {
       ? path.resolve(__dirname, 'public')
       : path.resolve(process.cwd(), 'public');
 
-    // Gzip compression for fast production static delivery across Hostinger / Render / mobile networks
-    app.use((req: Request, res: Response, next: NextFunction) => {
-      if (req.method !== 'GET' || !/\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''))) {
-        next();
-        return;
-      }
-      if (!/\.(?:html|js|css|svg|json|txt|xml)$/i.test(req.path) && !req.path.endsWith('/')) {
-        next();
-        return;
-      }
-      const origSend = res.send.bind(res);
-      res.send = ((body?: unknown): Response => {
-        if (
-          res.headersSent ||
-          res.getHeader('Content-Encoding') ||
-          (!Buffer.isBuffer(body) && typeof body !== 'string')
-        ) {
-          return origSend(body);
-        }
-        const buf = Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
-        if (buf.length < 1024) {
-          return origSend(body);
-        }
-        try {
-          const gz = zlib.gzipSync(buf, { level: 6 });
-          res.setHeader('Vary', 'Accept-Encoding');
-          res.setHeader('Content-Encoding', 'gzip');
-          res.removeHeader('Content-Length');
-          return origSend(gz);
-        } catch {
-          return origSend(body);
-        }
-      }) as Response['send'];
-      next();
-    });
+    let cachedDistIndexHtml: string | null = null;
+    const readDistIndexTemplate = async (): Promise<string | null> => {
+      if (cachedDistIndexHtml) return cachedDistIndexHtml;
+      const indexPath = path.join(distPath, 'index.html');
+      if (!existsSync(indexPath)) return null;
+      cachedDistIndexHtml = await fs.readFile(indexPath, 'utf8');
+      return cachedDistIndexHtml;
+    };
 
     app.use(
       '/assets',
@@ -3852,14 +5014,11 @@ async function startServer() {
     );
     app.use(
       express.static(distPath, {
+        index: false,
         maxAge: '1h',
-        setHeaders: (res, filePath) => {
-          if (filePath.endsWith('index.html')) {
-            res.setHeader('Cache-Control', 'no-cache');
-          }
-        },
       })
     );
+
     let isAutoBuildingDist = false;
     const ensureBackgroundDistBuild = () => {
       const indexFile = path.join(distPath, 'index.html');
@@ -3878,6 +5037,7 @@ async function startServer() {
         stdio: 'inherit',
       });
       child.on('exit', () => {
+        cachedDistIndexHtml = null;
         isAutoBuildingDist = false;
       });
       child.on('error', () => {
@@ -3886,29 +5046,83 @@ async function startServer() {
     };
     ensureBackgroundDistBuild();
 
-    app.use(express.static(publicPath, { maxAge: '1d' }));
-    app.get('*', (_req: Request, res: Response) => {
-      const indexPath = path.join(distPath, 'index.html');
-      if (!existsSync(indexPath)) {
-        ensureBackgroundDistBuild();
-        res.setHeader('Retry-After', '2');
-        res
-          .status(503)
-          .send(
-            isAutoBuildingDist
-              ? '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="2"></head><body style="font-family:sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0d0c12;color:#f4f3f8"><p>กำลังเตรียมหน้าเว็บไซต์สักครู่...</p></body></html>'
-              : 'Application build not found. Run "npm run build" before starting production server.'
-          );
-        return;
+    app.use(express.static(publicPath, { index: false, maxAge: '1d' }));
+
+    app.get('*', async (req: Request, res: Response) => {
+      try {
+        const pathname = normalizeRoutePath(req.path);
+        const origin = resolveSiteOrigin(req);
+
+        // Missing static file (e.g. broken .jpg/.png/.js) returns real 404 instead of SPA HTML
+        if (isStaticFileLikePath(pathname) && pathname !== '/index.html') {
+          if (!res.headersSent) res.status(404).type('text/plain; charset=utf-8').send('Not Found');
+          return;
+        }
+
+        const isNotFound = !isKnownSpaRoute(pathname) && pathname !== '/index.html';
+        const effectivePath = pathname === '/index.html' ? '/' : pathname;
+        const statusCode = isNotFound ? 404 : 200;
+        const cmsState = await readCmsStateFile(cmsStateFile).catch(() => ({}));
+
+        safeSetHeader(res, 'Vary', 'Accept, Accept-Encoding');
+        safeSetHeader(res, 'Link', buildLinkHeader(origin, effectivePath));
+        safeSetHeader(res, 'Cache-Control', 'no-cache');
+
+        if (acceptsMarkdown(req)) {
+          const md = renderMarkdownForRoute(origin, effectivePath, cmsState, isNotFound);
+          await sendTextOrHtmlWithGzip(req, res, statusCode, md, 'text/markdown; charset=utf-8');
+          return;
+        }
+
+        const templateHtml = await readDistIndexTemplate();
+        if (!templateHtml) {
+          ensureBackgroundDistBuild();
+          safeSetHeader(res, 'Retry-After', '2');
+          if (!res.headersSent) {
+            res
+              .status(503)
+              .send(
+                isAutoBuildingDist
+                  ? '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="2"></head><body style="font-family:sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0d0c12;color:#f4f3f8"><p>กำลังเตรียมหน้าเว็บไซต์สักครู่...</p></body></html>'
+                  : 'Application build not found. Run "npm run build" before starting production server.'
+              );
+          }
+          return;
+        }
+
+        const html = injectSeoAndSsrIntoHtml(templateHtml, origin, effectivePath, cmsState, isNotFound);
+        await sendTextOrHtmlWithGzip(req, res, statusCode, html, 'text/html; charset=utf-8');
+      } catch {
+        if (!res.headersSent && !res.writableEnded) {
+          res.status(500).type('text/plain; charset=utf-8').send('Internal Server Error');
+        }
       }
-      res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(indexPath);
     });
   }
 
-  app.listen(PORT, HOST, () => {
+  // Express terminal error handler preventing ERR_HTTP_HEADERS_SENT crashes
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    console.error('Express error:', err instanceof Error ? err.message : err);
+    if (res.headersSent || res.writableEnded) {
+      next(err);
+      return;
+    }
+    res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+  });
+
+  const server = app.listen(PORT, HOST, () => {
     console.log(`PRIZE FOR DICE server running on http://${HOST}:${PORT}`);
   });
+  server.keepAliveTimeout = 61_000;
+  server.headersTimeout = 65_000;
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled Promise Rejection:', reason instanceof Error ? reason.stack || reason.message : reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught Exception:', err instanceof Error ? err.stack || err.message : err);
+});
 
 startServer();

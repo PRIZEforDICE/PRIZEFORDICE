@@ -1,5 +1,10 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowRight, Dices, Move3d, Sparkles } from 'lucide-react';
+import {
+  ArrowRight,
+  Dices,
+  Move3d,
+  Sparkles,
+} from 'lucide-react';
 import { PointerEvent, useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { DiceRollPick } from '../types/cms';
@@ -688,6 +693,7 @@ export function DiceRollGimmick({ picks, onNavigate }: DiceRollGimmickProps) {
             </AnimatePresence>
           </div>
         </div>
+
         <PageCustomBlocks pageKey="dice-roll" onNavigate={onNavigate} />
       </div>
     </section>

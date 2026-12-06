@@ -3,7 +3,7 @@ import { ArrowRight, Check, Copy, ExternalLink, GraduationCap, Hash, User, Users
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { ArtistMember, MEMBER_HASHTAGS, OFFICIAL_DICE_TAGS } from '../types/cms';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { resolveAppAssetUrl, resolveOptimizedImageUrl } from '../utils/assetUrl';
 import { DiceMark, DicePrismStrip } from './DiceMark';
 import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 import { SmartMedia } from './SmartMedia';
@@ -78,9 +78,19 @@ export function ArtistInfoSection({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-6 flex items-start gap-5">
             <img
-              src={resolveAppAssetUrl(artistLogo)}
+              src={resolveOptimizedImageUrl(artistLogo, 160)}
               alt="DICE Official Purple Logo"
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                const el = e.currentTarget;
+                const direct = resolveAppAssetUrl(artistLogo);
+                if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                  el.dataset.fb = '1';
+                  el.src = direct;
+                }
+              }}
               className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border border-[#E6E3EF] dark:border-[#282438] shrink-0 shadow-[0_14px_34px_-10px_rgba(109,74,255,0.35)]"
             />
             <div className="space-y-2">

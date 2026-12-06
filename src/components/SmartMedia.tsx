@@ -1,5 +1,5 @@
-import { CSSProperties, useEffect, useRef } from 'react';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { CSSProperties, useEffect, useRef, useState } from 'react';
+import { resolveAppAssetUrl, resolveOptimizedImageUrl } from '../utils/assetUrl';
 
 export function isVideoMediaUrl(src?: string): boolean {
   if (!src) return false;
@@ -83,6 +83,9 @@ interface SmartMediaProps {
   className?: string;
   style?: CSSProperties;
   loading?: 'lazy' | 'eager';
+  fetchPriority?: 'high' | 'low' | 'auto';
+  optWidth?: number;
+  autoPlayVideo?: boolean;
   onError?: () => void;
 }
 
@@ -91,17 +94,20 @@ function SmartVideo({
   alt,
   className,
   style,
+  autoPlayVideo = true,
   onError,
 }: {
   src: string;
   alt: string;
   className: string;
   style?: CSSProperties;
+  autoPlayVideo?: boolean;
   onError?: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
+    if (!autoPlayVideo) return;
     const el = videoRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
@@ -118,7 +124,7 @@ function SmartVideo({
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [src]);
+  }, [src, autoPlayVideo]);
 
   return (
     <video
@@ -126,8 +132,8 @@ function SmartVideo({
       src={src}
       aria-label={alt}
       muted
-      autoPlay
-      loop
+      autoPlay={autoPlayVideo}
+      loop={autoPlayVideo}
       playsInline
       preload="metadata"
       onError={onError}
@@ -143,14 +149,28 @@ export function SmartMedia({
   className = 'w-full h-full object-cover',
   style,
   loading = 'lazy',
+  fetchPriority = 'auto',
+  optWidth = 800,
+  autoPlayVideo = true,
   onError,
 }: SmartMediaProps) {
-  const resolvedSrc = resolveAppAssetUrl(src);
-  if (!resolvedSrc) {
+  const directSrc = resolveAppAssetUrl(src);
+  const ytThumb = directSrc ? getYouTubeThumbnailUrl(directSrc) : null;
+  const isVid = directSrc ? isVideoMediaUrl(directSrc) : false;
+  const optimizedSrc = !ytThumb && !isVid ? resolveOptimizedImageUrl(src, optWidth) : directSrc;
+
+  const [useDirectFallback, setUseDirectFallback] = useState(false);
+  const [isBroken, setIsBroken] = useState(false);
+
+  useEffect(() => {
+    setUseDirectFallback(false);
+    setIsBroken(false);
+  }, [src, optWidth]);
+
+  if (!directSrc) {
     return <div aria-hidden="true" style={style} className={className} />;
   }
 
-  const ytThumb = getYouTubeThumbnailUrl(resolvedSrc);
   if (ytThumb) {
     return (
       <img
@@ -158,6 +178,7 @@ export function SmartMedia({
         alt={alt}
         referrerPolicy="no-referrer"
         loading={loading}
+        fetchPriority={fetchPriority}
         decoding="async"
         onError={onError}
         style={style}
@@ -166,11 +187,12 @@ export function SmartMedia({
     );
   }
 
-  if (isVideoMediaUrl(resolvedSrc)) {
+  if (isVid) {
     return (
       <SmartVideo
-        src={resolvedSrc}
+        src={directSrc}
         alt={alt}
+        autoPlayVideo={autoPlayVideo}
         onError={onError}
         style={style}
         className={className}
@@ -178,14 +200,37 @@ export function SmartMedia({
     );
   }
 
+  if (isBroken) {
+    return (
+      <div
+        role="img"
+        aria-label={alt}
+        style={style}
+        className={`${className} bg-[#EAE5FA] dark:bg-[#1E1933] flex items-center justify-center min-h-[160px] p-4 text-center text-xs font-medium text-[#6C6782] dark:text-[#9D97B8]`}
+      >
+        <span className="line-clamp-2">{alt || 'DICE Media'}</span>
+      </div>
+    );
+  }
+
+  const activeImgSrc = useDirectFallback ? directSrc : optimizedSrc;
+
   return (
     <img
-      src={resolvedSrc}
+      src={activeImgSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       loading={loading}
+      fetchPriority={fetchPriority}
       decoding="async"
-      onError={onError}
+      onError={() => {
+        if (!useDirectFallback && optimizedSrc !== directSrc) {
+          setUseDirectFallback(true);
+        } else {
+          setIsBroken(true);
+          onError?.();
+        }
+      }}
       style={style}
       className={className}
     />
