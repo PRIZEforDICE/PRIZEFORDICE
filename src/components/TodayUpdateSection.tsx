@@ -473,12 +473,27 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
 
                   {/* Author Row with PRIZE FOR DICE Logo */}
                   <div className="flex items-center gap-3 pt-1">
-                    <div className="w-10 h-10 rounded-xl bg-white dark:bg-[#221B3A] border border-[#E6E3EF] dark:border-[#342C54] p-1.5 flex items-center justify-center shrink-0">
-                      <img
-                        src={logoSrc}
-                        alt="PRIZE FOR DICE"
-                        className="w-full h-full object-contain dark:invert"
-                      />
+                    <div className="w-10 h-10 rounded-xl bg-white dark:bg-[#221B3A] border border-[#E6E3EF] dark:border-[#342C54] p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                      {logoSrc.includes('PRIZEFORDICEBKnoBG') || logoSrc.includes('PRIZEFORDICEWTnoBG') ? (
+                        <>
+                          <img
+                            src={resolveOptimizedImageUrl('/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png', 160)}
+                            alt="PRIZE FOR DICE"
+                            className="block dark:hidden w-full h-full object-contain scale-[1.28]"
+                          />
+                          <img
+                            src={resolveOptimizedImageUrl('/assets/aistudio/PRIZEFORDICEWTnoBG_29681887.png', 160)}
+                            alt="PRIZE FOR DICE"
+                            className="hidden dark:block w-full h-full object-contain scale-[1.28]"
+                          />
+                        </>
+                      ) : (
+                        <img
+                          src={logoSrc}
+                          alt="PRIZE FOR DICE"
+                          className="w-full h-full object-contain dark:invert"
+                        />
+                      )}
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-[#22212A] dark:text-[#F4F3F8]">

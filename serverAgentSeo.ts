@@ -827,7 +827,7 @@ export function injectSeoAndSsrIntoHtml(
 ): string {
   const meta = getRouteMeta(pathname, isNotFound);
   const canonicalUrl = `${origin}${meta.canonicalPath}`;
-  const websiteLogoPath = '/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png';
+  const websiteLogoPath = '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png';
   const ogImageUrl = `${origin}${websiteLogoPath}`;
   const jsonLd = safeJsonLdStringify(buildStructuredDataGraph(origin, pathname, cmsState, isNotFound));
   const ssrBody = renderCompactSsrBody(origin, pathname, cmsState, isNotFound);

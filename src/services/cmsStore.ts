@@ -73,7 +73,8 @@ type LogicalCmsKey = keyof typeof KEYS;
 const LOCAL_META_KEY = 'pfd_cms_local_meta_v1';
 const ENGAGEMENT_OVERLAY_KEY = 'pfd_engagement_metrics_v1';
 const LIKED_LOCAL_KEY = 'pfd_liked_items_v1';
-const LEGACY_SQUARE_LOGO = '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png';
+const LEGACY_BANNER_LOGO_BK = '/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png';
+const LEGACY_BANNER_LOGO_WT = '/assets/aistudio/WEBSITEWT-Photoroom_3e750556.png';
 
 const LEGACY_DEFAULT_GALLERY_IDS = new Set(['gal-1', 'gal-2', 'gal-3', 'gal-4', 'gal-5', 'gal-6']);
 
@@ -940,7 +941,11 @@ export const cmsStore = {
       });
     const rawLogo = (saved.websiteLogo || '').trim();
     const resolvedWebsiteLogo =
-      !rawLogo || rawLogo === LEGACY_SQUARE_LOGO ? siteSettings.websiteLogo : rawLogo;
+      !rawLogo ||
+      rawLogo === LEGACY_BANNER_LOGO_BK ||
+      rawLogo === LEGACY_BANNER_LOGO_WT
+        ? siteSettings.websiteLogo
+        : rawLogo;
 
     return {
       ...siteSettings,

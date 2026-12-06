@@ -85,21 +85,21 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
           {/* Responsive Brand & Artist Logos + Black Dice Strip */}
           <div className="lg:col-span-4 space-y-4">
             <div className="flex items-center gap-3.5">
-              {settings.websiteLogo.includes('WEBSITEBK-Photoroom') || settings.websiteLogo.includes('WEBSITEWT-Photoroom') ? (
-                <div className="relative h-9 sm:h-10 w-[132px] sm:w-[152px] overflow-hidden flex items-center justify-start">
+              {settings.websiteLogo.includes('PRIZEFORDICEBKnoBG') || settings.websiteLogo.includes('PRIZEFORDICEWTnoBG') ? (
+                <div className="relative h-9 sm:h-10 w-[94px] sm:w-[106px] overflow-hidden flex items-center justify-center">
                   <img
-                    src={resolveOptimizedImageUrl('/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png', 480)}
+                    src={resolveOptimizedImageUrl('/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png', 480)}
                     alt={settings.websiteName}
                     loading="lazy"
                     decoding="async"
-                    className="block dark:hidden h-full w-full object-contain object-left"
+                    className="block dark:hidden w-[124px] sm:w-[138px] aspect-square max-w-none object-contain"
                   />
                   <img
-                    src={resolveOptimizedImageUrl('/assets/aistudio/WEBSITEWT-Photoroom_3e750556.png', 480)}
+                    src={resolveOptimizedImageUrl('/assets/aistudio/PRIZEFORDICEWTnoBG_29681887.png', 480)}
                     alt={settings.websiteName}
                     loading="lazy"
                     decoding="async"
-                    className="hidden dark:block h-full w-full object-contain object-left"
+                    className="hidden dark:block w-[124px] sm:w-[138px] aspect-square max-w-none object-contain"
                   />
                 </div>
               ) : (

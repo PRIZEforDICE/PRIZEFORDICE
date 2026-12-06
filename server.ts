@@ -946,8 +946,11 @@ const DEFAULT_WEBSITE_SOCIAL_LINKS = [
   { label: 'Instagram', handle: 'prizefordice_th', url: 'https://www.instagram.com/prizefordice_th/' },
 ];
 
-const LEGACY_SQUARE_WEBSITE_LOGO = '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png';
-const DEFAULT_HORIZONTAL_WEBSITE_LOGO = '/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png';
+const LEGACY_WEBSITE_BANNER_LOGOS = new Set([
+  '/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png',
+  '/assets/aistudio/WEBSITEWT-Photoroom_3e750556.png',
+]);
+const DEFAULT_MAIN_WEBSITE_LOGO = '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png';
 const LEGACY_SAMPLE_GALLERY_IDS = new Set(['gal-1', 'gal-2', 'gal-3', 'gal-4', 'gal-5', 'gal-6']);
 
 function migrateLegacyCmsState(state: Record<string, unknown>): Record<string, unknown> {
@@ -971,8 +974,8 @@ function migrateLegacyCmsState(state: Record<string, unknown>): Record<string, u
     }
 
     const rawLogo = typeof sObj.websiteLogo === 'string' ? sObj.websiteLogo.trim() : '';
-    if (!rawLogo || rawLogo === LEGACY_SQUARE_WEBSITE_LOGO) {
-      sObj.websiteLogo = DEFAULT_HORIZONTAL_WEBSITE_LOGO;
+    if (!rawLogo || LEGACY_WEBSITE_BANNER_LOGOS.has(rawLogo)) {
+      sObj.websiteLogo = DEFAULT_MAIN_WEBSITE_LOGO;
       settingsChanged = true;
     }
 

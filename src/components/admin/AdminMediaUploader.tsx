@@ -14,6 +14,7 @@ interface AdminMediaUploaderProps {
 
 const PRESET_MEDIA_ASSETS: { label: string; url: string; type: 'image' | 'video' }[] = [
   { label: 'PRIZE Logo (Light)', url: '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png', type: 'image' },
+  { label: 'PRIZE Logo (Dark)', url: '/assets/aistudio/PRIZEFORDICEWTnoBG_29681887.png', type: 'image' },
   { label: 'DICE Logo (Purple)', url: '/assets/aistudio/DICEPURPLE_1fa45834.png', type: 'image' },
   { label: 'DICE Logo Motion (MP4)', url: '/assets/aistudio/DICElogo_82ecfd1e.mp4', type: 'video' },
   { label: 'DICE Motion Clip (MP4)', url: '/assets/aistudio/DICE_a9f512bd.mp4', type: 'video' },

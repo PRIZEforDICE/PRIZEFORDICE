@@ -175,21 +175,21 @@ export function FloatingHeader({
             aria-label={isEn ? 'PRIZE FOR DICE Home' : 'PRIZE FOR DICE หน้าแรก'}
             className="flex items-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] rounded-lg"
           >
-            {websiteLogo.includes('WEBSITEBK-Photoroom') || websiteLogo.includes('WEBSITEWT-Photoroom') ? (
-              <div className="relative h-8 sm:h-9 lg:h-10 w-[116px] sm:w-[136px] lg:w-[152px] overflow-hidden flex items-center justify-start">
+            {websiteLogo.includes('PRIZEFORDICEBKnoBG') || websiteLogo.includes('PRIZEFORDICEWTnoBG') ? (
+              <div className="relative h-8 sm:h-9 lg:h-10 w-[86px] sm:w-[96px] lg:w-[108px] overflow-hidden flex items-center justify-center">
                 <img
-                  src={resolveOptimizedImageUrl('/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png', 480)}
-                  alt="PRIZE FOR DICE | WEBSITE"
+                  src={resolveOptimizedImageUrl('/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png', 480)}
+                  alt="PRIZE FOR DICE"
                   decoding="async"
                   fetchPriority="high"
-                  className="block dark:hidden h-full w-full object-contain object-left"
+                  className="block dark:hidden w-[112px] sm:w-[126px] lg:w-[140px] aspect-square max-w-none object-contain"
                 />
                 <img
-                  src={resolveOptimizedImageUrl('/assets/aistudio/WEBSITEWT-Photoroom_3e750556.png', 480)}
-                  alt="PRIZE FOR DICE | WEBSITE"
+                  src={resolveOptimizedImageUrl('/assets/aistudio/PRIZEFORDICEWTnoBG_29681887.png', 480)}
+                  alt="PRIZE FOR DICE"
                   decoding="async"
                   fetchPriority="high"
-                  className="hidden dark:block h-full w-full object-contain object-left"
+                  className="hidden dark:block w-[112px] sm:w-[126px] lg:w-[140px] aspect-square max-w-none object-contain"
                 />
               </div>
             ) : (

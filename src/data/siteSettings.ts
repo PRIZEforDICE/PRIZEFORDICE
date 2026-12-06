@@ -16,7 +16,7 @@ import {
 
 export const siteSettings: SiteSettings = {
   websiteName: 'PRIZE FOR DICE',
-  websiteLogo: '/assets/aistudio/WEBSITEBK-Photoroom_f41ea50a.png',
+  websiteLogo: '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png',
   artistLogo: '/assets/aistudio/DICEPURPLE_1fa45834.png',
   artistGroupName: 'DICE',
   labelName: 'SONRAY MUSIC',

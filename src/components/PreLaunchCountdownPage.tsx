@@ -877,13 +877,15 @@ export function PreLaunchCountdownPage({
                       ))}
 
                     {!logoImgFailed ? (
-                      <img
-                        src="/assets/aistudio/WEBSITEWT-Photoroom_3e750556.png"
-                        alt="PRIZE FOR DICE WEBSITE"
-                        referrerPolicy="no-referrer"
-                        onError={() => setLogoImgFailed(true)}
-                        className="w-[min(80vw,280px)] sm:w-[410px] md:w-[520px] [@media(max-height:540px)]:w-[min(48vw,270px)] h-auto object-contain drop-shadow-[0_0_52px_rgba(255,255,255,0.62)]"
-                      />
+                      <div className="w-[min(80vw,280px)] sm:w-[360px] md:w-[440px] [@media(max-height:540px)]:w-[min(48vw,250px)] aspect-[2.44/1] overflow-hidden flex items-center justify-center">
+                        <img
+                          src="/assets/aistudio/PRIZEFORDICEWTnoBG_29681887.png"
+                          alt="PRIZE FOR DICE"
+                          referrerPolicy="no-referrer"
+                          onError={() => setLogoImgFailed(true)}
+                          className="w-[132%] aspect-square max-w-none object-contain drop-shadow-[0_0_52px_rgba(255,255,255,0.62)]"
+                        />
+                      </div>
                     ) : (
                       <span
                         className="text-[clamp(2rem,8vw,4.5rem)] font-extrabold tracking-tight text-white drop-shadow-[0_0_36px_rgba(255,255,255,0.55)]"
@@ -974,12 +976,12 @@ export function PreLaunchCountdownPage({
             className="mx-auto min-h-[44px] flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-lg px-1"
             aria-label="PRIZE FOR DICE"
           >
-            <span className="h-7 min-[380px]:h-8 sm:h-10 w-[112px] min-[380px]:w-[126px] sm:w-[154px] overflow-hidden flex items-center justify-center">
+            <span className="h-7 min-[380px]:h-8 sm:h-10 w-[82px] min-[380px]:w-[92px] sm:w-[112px] overflow-hidden flex items-center justify-center">
               <img
-                src="/assets/aistudio/WEBSITEWT-Photoroom_3e750556.png"
-                alt="PRIZE FOR DICE WEBSITE"
+                src="/assets/aistudio/PRIZEFORDICEWTnoBG_29681887.png"
+                alt="PRIZE FOR DICE"
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-contain drop-shadow-[0_4px_18px_rgba(255,255,255,0.12)]"
+                className="w-[126%] aspect-square max-w-none object-contain drop-shadow-[0_4px_18px_rgba(255,255,255,0.12)]"
               />
             </span>
           </button>

@@ -47,11 +47,26 @@ export function AboutWebsitePage({ settings, onNavigate }: AboutWebsitePageProps
           />
           <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
             <div className="flex items-center gap-3">
-              <img
-                src={resolveAppAssetUrl(settings.websiteLogo)}
-                alt={settings.websiteName}
-                className="h-10 w-auto object-contain dark:invert"
-              />
+              {settings.websiteLogo.includes('PRIZEFORDICEBKnoBG') || settings.websiteLogo.includes('PRIZEFORDICEWTnoBG') ? (
+                <div className="relative h-10 w-[104px] overflow-hidden flex items-center justify-center">
+                  <img
+                    src={resolveAppAssetUrl('/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png')}
+                    alt={settings.websiteName}
+                    className="block dark:hidden w-[136px] aspect-square max-w-none object-contain"
+                  />
+                  <img
+                    src={resolveAppAssetUrl('/assets/aistudio/PRIZEFORDICEWTnoBG_29681887.png')}
+                    alt={settings.websiteName}
+                    className="hidden dark:block w-[136px] aspect-square max-w-none object-contain"
+                  />
+                </div>
+              ) : (
+                <img
+                  src={resolveAppAssetUrl(settings.websiteLogo)}
+                  alt={settings.websiteName}
+                  className="h-10 w-auto object-contain dark:invert"
+                />
+              )}
               <span className="text-[#E6E3EF] dark:text-[#342C54]">|</span>
               <img
                 src={resolveAppAssetUrl(settings.artistLogo)}
