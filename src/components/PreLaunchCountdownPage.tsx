@@ -16,6 +16,7 @@ import { getLanguageOption, LANGUAGE_OPTIONS, useLanguage } from '../context/Lan
 import { lookupUiTranslation } from '../data/uiTranslations';
 import { cmsStore } from '../services/cmsStore';
 import { countdownFinaleAudio } from '../utils/countdownFinaleAudio';
+import { PWAInstallButton } from './PWAInstallControls';
 import { CountdownMood, DiceFinaleStage, PreLaunchDiceCanvas } from './PreLaunchDiceCanvas';
 
 interface PreLaunchCountdownPageProps {
@@ -958,7 +959,7 @@ export function PreLaunchCountdownPage({
 
       {/* Minimal Top Bar (slides upward off-screen on finale) */}
       <header
-        className={`relative z-40 w-full px-3 sm:px-8 pt-3.5 sm:pt-7 [@media(max-height:560px)]:pt-2.5 transition-[transform,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`relative z-40 w-full px-3 sm:px-8 pt-[max(0.875rem,env(safe-area-inset-top))] sm:pt-[max(1.75rem,env(safe-area-inset-top))] [@media(max-height:560px)]:pt-2.5 transition-[transform,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isUiExiting
             ? '-translate-y-28 opacity-0 pointer-events-none scale-95'
             : 'translate-y-0 opacity-100'
@@ -1103,7 +1104,7 @@ export function PreLaunchCountdownPage({
 
       {/* Clean Minimal Footer (slides downward on finale) */}
       <footer
-        className={`relative z-20 w-full px-4 pb-3.5 sm:pb-5 pt-1 text-center flex flex-wrap items-center justify-center gap-x-3 gap-y-1 transition-[transform,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`relative z-20 w-full px-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-1 text-center flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 transition-[transform,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isUiExiting
             ? 'translate-y-28 opacity-0 pointer-events-none'
             : 'translate-y-0 opacity-100'
@@ -1124,6 +1125,7 @@ export function PreLaunchCountdownPage({
         >
           {tPhrase('จดหมายถึงซันเรย์', lang)}
         </a>
+        <PWAInstallButton variant="countdown" />
       </footer>
 
       {/* Admin-Only Login & Countdown Settings Modal */}

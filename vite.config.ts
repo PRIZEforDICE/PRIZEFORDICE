@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {defineConfig} from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -30,6 +31,74 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      VitePWA({
+        strategies: 'injectManifest',
+        srcDir: 'src',
+        filename: 'sw.ts',
+        registerType: 'autoUpdate',
+        includeAssets: [
+          'favicon.ico',
+          'favicon-48x48.png',
+          'favicon-96x96.png',
+          'favicon-192x192.png',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+          'offline.html',
+        ],
+        manifest: {
+          id: '/',
+          name: 'PRIZE FOR DICE',
+          short_name: 'PRIZE FOR DICE',
+          description:
+            'PRIZE FOR DICE - เว็บไซต์ที่จัดทำขึ้นเพื่อประชาสัมพันธ์ข่าวสาร ตารางงาน และผลงานของวง DICE เพื่อให้แฟนคลับและผู้ที่สนใจรู้จัก DICE มากขึ้น',
+          start_url: '/',
+          scope: '/',
+          display: 'standalone',
+          orientation: 'portrait',
+          theme_color: '#6F35B5',
+          background_color: '#FFFFFF',
+          lang: 'th',
+          icons: [
+            {
+              src: '/pwa-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-maskable-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
+        },
+        injectManifest: {
+          rollupFormat: 'iife',
+          globPatterns: [
+            'assets/*.{js,css,woff,woff2}',
+            'pwa-*.png',
+            'apple-touch-icon.png',
+            'favicon*.png',
+            'favicon.ico',
+            'offline.html',
+          ],
+          globIgnores: ['**/assets/aistudio/**', '**/uploads/**', '**/src/assets/**'],
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        },
+        devOptions: {
+          enabled: true,
+          type: 'module',
+        },
+      }),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

@@ -5,9 +5,9 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
-import { getSupabaseClient, isSupabaseClientConfigured } from '../lib/supabaseClient';
 import { cmsStore } from '../services/cmsStore';
 
 export type AdminRole = 'Admin' | 'Super Admin';
@@ -45,8 +45,43 @@ interface AdminAuthContextValue {
 
 const AdminAuthContext = createContext<AdminAuthContextValue | null>(null);
 
+let supabaseClientModulePromise: Promise<typeof import('../lib/supabaseClient')> | null = null;
+function loadSupabaseClientModule() {
+  if (!supabaseClientModulePromise) {
+    supabaseClientModulePromise = import('../lib/supabaseClient');
+  }
+  return supabaseClientModulePromise;
+}
+
+function shouldEagerlyInitAdminAuth(): boolean {
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname || '/';
+  if (
+    path === '/admin' ||
+    path.startsWith('/admin/') ||
+    path === '/countdown' ||
+    path === '/coming-soon'
+  ) {
+    return true;
+  }
+  try {
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
+        const val = window.localStorage.getItem(k);
+        if (val && val.length > 10) return true;
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return false;
+}
+
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
-  const [status, setStatus] = useState<AdminAuthStatus>('loading');
+  const [status, setStatus] = useState<AdminAuthStatus>(() =>
+    shouldEagerlyInitAdminAuth() ? 'loading' : 'unauthenticated'
+  );
   const [adminUser, setAdminUser] = useState<VerifiedAdminProfile | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [deniedRole, setDeniedRole] = useState<string | null>(null);
@@ -55,8 +90,11 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const [deniedDetail, setDeniedDetail] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [serverConfigured, setServerConfigured] = useState<boolean | null>(null);
+  const authSubscriptionRef = useRef<{ unsubscribe: () => void } | null>(null);
+  const mountedRef = useRef(true);
 
   const verifyWithServer = useCallback(async (token: string | null) => {
+    const { isSupabaseClientConfigured } = await loadSupabaseClientModule();
     try {
       const configRes = await fetch('/api/admin/config-status');
       const configData = (await configRes.json()) as {
@@ -177,8 +215,22 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const refreshSession = useCallback(async () => {
+  const ensureAuthListenerBound = useCallback(async () => {
+    const { getSupabaseClient } = await loadSupabaseClientModule();
     const supabase = getSupabaseClient();
+    if (!supabase || authSubscriptionRef.current || !mountedRef.current) return supabase;
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!mountedRef.current) return;
+      void verifyWithServer(session?.access_token ?? null);
+    });
+    authSubscriptionRef.current = subscription;
+    return supabase;
+  }, [verifyWithServer]);
+
+  const refreshSession = useCallback(async () => {
+    const supabase = await ensureAuthListenerBound();
     if (!supabase) {
       await verifyWithServer(null);
       return;
@@ -187,36 +239,24 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       data: { session },
     } = await supabase.auth.getSession();
     await verifyWithServer(session?.access_token ?? null);
-  }, [verifyWithServer]);
+  }, [ensureAuthListenerBound, verifyWithServer]);
 
   useEffect(() => {
-    let mounted = true;
-    const supabase = getSupabaseClient();
-
-    refreshSession();
-
-    if (!supabase) {
-      return () => {
-        mounted = false;
-      };
+    mountedRef.current = true;
+    if (shouldEagerlyInitAdminAuth()) {
+      void refreshSession();
     }
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!mounted) return;
-      void verifyWithServer(session?.access_token ?? null);
-    });
-
     return () => {
-      mounted = false;
-      subscription.unsubscribe();
+      mountedRef.current = false;
+      authSubscriptionRef.current?.unsubscribe();
+      authSubscriptionRef.current = null;
     };
-  }, [refreshSession, verifyWithServer]);
+  }, [refreshSession]);
 
   const signIn = useCallback(
     async (email: string, password: string): Promise<{ ok: boolean; error?: string }> => {
-      const supabase = getSupabaseClient();
+      const supabase = await ensureAuthListenerBound();
       if (!supabase) {
         return {
           ok: false,
@@ -242,12 +282,12 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       await verifyWithServer(data.session.access_token);
       return { ok: true };
     },
-    [verifyWithServer]
+    [ensureAuthListenerBound, verifyWithServer]
   );
 
   const sendPasswordReset = useCallback(
     async (email: string): Promise<{ ok: boolean; error?: string }> => {
-      const supabase = getSupabaseClient();
+      const supabase = await ensureAuthListenerBound();
       if (!supabase) {
         return {
           ok: false,
@@ -266,11 +306,12 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
 
       return { ok: true };
     },
-    []
+    [ensureAuthListenerBound]
   );
 
   const signOut = useCallback(async () => {
     cmsStore.setAuthToken(null);
+    const { getSupabaseClient, isSupabaseClientConfigured } = await loadSupabaseClientModule();
     const supabase = getSupabaseClient();
     if (supabase) {
       await supabase.auth.signOut();

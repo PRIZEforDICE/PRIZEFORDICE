@@ -4,14 +4,19 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
-import {
-  signInWithFirebaseGooglePopup,
-  signOutFirebaseClient,
-} from '../lib/firebaseClient';
 import { cmsStore } from '../services/cmsStore';
 import { FanMemberUser } from '../types/cms';
+
+let firebaseClientModulePromise: Promise<typeof import('../lib/firebaseClient')> | null = null;
+function loadFirebaseClientModule() {
+  if (!firebaseClientModulePromise) {
+    firebaseClientModulePromise = import('../lib/firebaseClient');
+  }
+  return firebaseClientModulePromise;
+}
 
 export type MemberPortalTab = 'signin' | 'signup' | 'forgot' | 'dashboard';
 
@@ -73,8 +78,25 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
   const [isPortalOpen, setIsPortalOpen] = useState(false);
   const [portalTab, setPortalTab] = useState<MemberPortalTab>('signin');
   const [xOAuthConfigured, setXOAuthConfigured] = useState<boolean | null>(null);
+  const firebaseUsedRef = useRef(false);
+  const xStatusFetchedRef = useRef(false);
 
-  // Hydrate persistent HttpOnly cookie session & check X OAuth availability on initial load
+  const checkXOAuthStatus = useCallback(() => {
+    if (xStatusFetchedRef.current) return;
+    xStatusFetchedRef.current = true;
+    fetch('/api/auth/x/status', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((status: { configured?: boolean } | null) => {
+        if (typeof status?.configured === 'boolean') {
+          setXOAuthConfigured(status.configured);
+        }
+      })
+      .catch(() => {
+        // Ignore on static hosting
+      });
+  }, []);
+
+  // Hydrate persistent HttpOnly cookie session on initial load; defer X OAuth status unless on auth page
   useEffect(() => {
     let cancelled = false;
     fetch('/api/member-auth/me', {
@@ -99,24 +121,25 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
         if (!cancelled) setIsHydratingSession(false);
       });
 
-    fetch('/api/auth/x/status', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((status: { configured?: boolean } | null) => {
-        if (!cancelled && typeof status?.configured === 'boolean') {
-          setXOAuthConfigured(status.configured);
-        }
-      })
-      .catch(() => {
-        // Ignore on static hosting
-      });
+    const p = window.location.pathname || '/';
+    if (
+      p === '/login' ||
+      p === '/signup' ||
+      p === '/forgot-password' ||
+      p === '/dashboard' ||
+      p === '/account'
+    ) {
+      checkXOAuthStatus();
+    }
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [checkXOAuthStatus]);
 
   const openPortalModal = useCallback(
     (tab?: MemberPortalTab) => {
+      checkXOAuthStatus();
       if (tab) {
         setPortalTab(tab);
       } else {
@@ -124,7 +147,7 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
       }
       setIsPortalOpen(true);
     },
-    [memberUser]
+    [memberUser, checkXOAuthStatus]
   );
 
   const closePortalModal = useCallback(() => {
@@ -240,6 +263,8 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
   const signInWithGoogle = useCallback(async (): Promise<AuthActionResult> => {
     setIsLoading(true);
     try {
+      firebaseUsedRef.current = true;
+      const { signInWithFirebaseGooglePopup } = await loadFirebaseClientModule();
       const { idToken } = await signInWithFirebaseGooglePopup();
       const res = await fetch('/api/member-auth/google', {
         method: 'POST',
@@ -281,6 +306,8 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
     }
     setIsLoading(true);
     try {
+      firebaseUsedRef.current = true;
+      const { signInWithFirebaseGooglePopup } = await loadFirebaseClientModule();
       const { idToken } = await signInWithFirebaseGooglePopup();
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (memberToken) headers.Authorization = `Bearer ${memberToken}`;
@@ -734,10 +761,17 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
           error: data.message || data.error || 'ไม่สามารถลบบัญชีได้',
         };
       }
+      if (
+        firebaseUsedRef.current ||
+        memberUser?.provider === 'google' ||
+        Boolean(memberUser?.linkedProviders?.includes('google'))
+      ) {
+        const { signOutFirebaseClient } = await loadFirebaseClientModule();
+        await signOutFirebaseClient();
+      }
       setMemberToken(null);
       setMemberUser(null);
       setLastRecoveryKey(null);
-      await signOutFirebaseClient();
       void cmsStore.hydrateFromServer();
       return { ok: true };
     } catch {
@@ -748,10 +782,14 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsLoading(false);
     }
-  }, [memberToken]);
+  }, [memberToken, memberUser?.provider, memberUser?.linkedProviders]);
 
   const signOut = useCallback(async () => {
     const tokenSnapshot = memberToken;
+    const shouldSignOutFirebase =
+      firebaseUsedRef.current ||
+      memberUser?.provider === 'google' ||
+      Boolean(memberUser?.linkedProviders?.includes('google'));
     setMemberToken(null);
     setMemberUser(null);
     setLastRecoveryKey(null);
@@ -763,11 +801,14 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
         credentials: 'include',
         headers,
       });
-      await signOutFirebaseClient();
+      if (shouldSignOutFirebase) {
+        const { signOutFirebaseClient } = await loadFirebaseClientModule();
+        await signOutFirebaseClient();
+      }
     } catch {
       // Ignore logout network error
     }
-  }, [memberToken]);
+  }, [memberToken, memberUser?.provider, memberUser?.linkedProviders]);
 
   return (
     <MemberAuthContext.Provider

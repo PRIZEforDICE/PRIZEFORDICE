@@ -34,10 +34,18 @@ export function AdminLoginPage({
     deniedUserId,
     deniedDetail,
     errorMessage,
+    serverConfigured,
     signIn,
     sendPasswordReset,
     signOut,
+    refreshSession,
   } = useAdminAuth();
+
+  useEffect(() => {
+    if (serverConfigured === null) {
+      void refreshSession();
+    }
+  }, [serverConfigured, refreshSession]);
 
   const [mode, setMode] = useState<'login' | 'forgot'>('login');
   const [email, setEmail] = useState('');

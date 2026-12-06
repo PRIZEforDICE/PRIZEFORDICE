@@ -13,22 +13,42 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
-import { ArtistInfoSection } from './components/ArtistInfoSection';
-import { AutoTranslateEngine } from './components/AutoTranslateEngine';
-import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { DiceBackgroundDecor } from './components/DiceBackgroundDecor';
 import type { DiceSubPage } from './components/DicePages';
-import { DiceRollGimmick } from './components/DiceRollGimmick';
 import { FloatingHeader } from './components/FloatingHeader';
-import { Footer } from './components/Footer';
 import { HeroBanner } from './components/HeroBanner';
-import { NewsSection } from './components/NewsSection';
-import { ScheduleSection } from './components/ScheduleSection';
+import { OfflineIndicator, PWAInstallGuideModal } from './components/PWAInstallControls';
 import { TodayUpdateSection } from './components/TodayUpdateSection';
-import { WorksSection } from './components/WorksSection';
 import { ProtectedAdminRoute } from './components/admin/ProtectedAdminRoute';
+import { PWAInstallProvider } from './context/PWAInstallContext';
+
+const ArtistInfoSection = lazy(() =>
+  import('./components/ArtistInfoSection').then((m) => ({ default: m.ArtistInfoSection }))
+);
+const AutoTranslateEngine = lazy(() =>
+  import('./components/AutoTranslateEngine').then((m) => ({ default: m.AutoTranslateEngine }))
+);
+const CookieConsentBanner = lazy(() =>
+  import('./components/CookieConsentBanner').then((m) => ({ default: m.CookieConsentBanner }))
+);
+const DiceRollGimmick = lazy(() =>
+  import('./components/DiceRollGimmick').then((m) => ({ default: m.DiceRollGimmick }))
+);
+const Footer = lazy(() =>
+  import('./components/Footer').then((m) => ({ default: m.Footer }))
+);
+const NewsSection = lazy(() =>
+  import('./components/NewsSection').then((m) => ({ default: m.NewsSection }))
+);
+const ScheduleSection = lazy(() =>
+  import('./components/ScheduleSection').then((m) => ({ default: m.ScheduleSection }))
+);
+const WorksSection = lazy(() =>
+  import('./components/WorksSection').then((m) => ({ default: m.WorksSection }))
+);
 
 const AboutWebsitePage = lazy(() =>
   import('./components/AboutWebsitePage').then((m) => ({ default: m.AboutWebsitePage }))
@@ -277,6 +297,69 @@ function AppContent() {
     if (pathname === '/admin' || pathname.startsWith('/admin/')) {
       void cmsStore.hydrateFromServer({ force: true });
     }
+  }, [pathname]);
+
+  const visitorSessionIdRef = useRef<string | null>(null);
+  if (!visitorSessionIdRef.current) {
+    visitorSessionIdRef.current =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  }
+
+  useEffect(() => {
+    const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
+    if (isAdminRoute) return;
+
+    const sessionId = visitorSessionIdRef.current;
+    if (!sessionId) return;
+
+    const sendHeartbeat = () => {
+      if (document.visibilityState === 'hidden') return;
+      fetch('/api/analytics/presence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, path: pathname }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+
+    const sendLeavingBeacon = () => {
+      try {
+        const payload = JSON.stringify({ sessionId, path: pathname, leaving: true });
+        if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+          const blob = new Blob([payload], { type: 'application/json' });
+          navigator.sendBeacon('/api/analytics/presence', blob);
+        } else {
+          fetch('/api/analytics/presence', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: payload,
+            keepalive: true,
+          }).catch(() => {});
+        }
+      } catch {
+        // Ignore offline/unload errors
+      }
+    };
+
+    sendHeartbeat();
+    const intervalId = window.setInterval(sendHeartbeat, 20_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        sendHeartbeat();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', sendLeavingBeacon);
+    window.addEventListener('beforeunload', sendLeavingBeacon);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', sendLeavingBeacon);
+      window.removeEventListener('beforeunload', sendLeavingBeacon);
+    };
   }, [pathname]);
 
   useEffect(() => {
@@ -821,53 +904,58 @@ function AppContent() {
               );
             case 'dice-roll':
               return (
-                <DiceRollGimmick
-                  key="dice-roll"
-                  picks={homepage.dicePicks}
-                  onNavigate={(path) => navigateTo(path)}
-                />
+                <Suspense key="dice-roll" fallback={<div className="min-h-[220px]" />}>
+                  <DiceRollGimmick
+                    picks={homepage.dicePicks}
+                    onNavigate={(path) => navigateTo(path)}
+                  />
+                </Suspense>
               );
             case 'schedule':
               return (
-                <ScheduleSection
-                  key="schedule"
-                  events={schedules}
-                  selectedEvent={activeEvent}
-                  onSelectEvent={setSelectedEvent}
-                  onOpenFullPage={() => navigateTo('/schedule')}
-                />
+                <Suspense key="schedule" fallback={<div className="min-h-[260px]" />}>
+                  <ScheduleSection
+                    events={schedules}
+                    selectedEvent={activeEvent}
+                    onSelectEvent={setSelectedEvent}
+                    onOpenFullPage={() => navigateTo('/schedule')}
+                  />
+                </Suspense>
               );
             case 'news':
               return (
-                <NewsSection
-                  key="news"
-                  items={news}
-                  selectedArticle={activeArticle}
-                  onSelectArticle={setSelectedArticle}
-                  onOpenFullPage={() => navigateTo('/news')}
-                />
+                <Suspense key="news" fallback={<div className="min-h-[260px]" />}>
+                  <NewsSection
+                    items={news}
+                    selectedArticle={activeArticle}
+                    onSelectArticle={setSelectedArticle}
+                    onOpenFullPage={() => navigateTo('/news')}
+                  />
+                </Suspense>
               );
             case 'works':
               return (
-                <WorksSection
-                  key="works"
-                  blocks={workBlocks}
-                  items={works}
-                  selectedWork={activeWork}
-                  onSelectWork={setSelectedWork}
-                  onNavigateWorks={(path) => navigateTo(path)}
-                />
+                <Suspense key="works" fallback={<div className="min-h-[260px]" />}>
+                  <WorksSection
+                    blocks={workBlocks}
+                    items={works}
+                    selectedWork={activeWork}
+                    onSelectWork={setSelectedWork}
+                    onNavigateWorks={(path) => navigateTo(path)}
+                  />
+                </Suspense>
               );
             case 'information':
               return (
-                <ArtistInfoSection
-                  key="information"
-                  members={artistInfo.members}
-                  facts={artistInfo.facts}
-                  socialLinks={OFFICIAL_DICE_SOCIAL_LINKS}
-                  artistLogo={siteSettings.artistLogo}
-                  onOpenFullPage={() => navigateTo('/dice/members')}
-                />
+                <Suspense key="information" fallback={<div className="min-h-[260px]" />}>
+                  <ArtistInfoSection
+                    members={artistInfo.members}
+                    facts={artistInfo.facts}
+                    socialLinks={OFFICIAL_DICE_SOCIAL_LINKS}
+                    artistLogo={siteSettings.artistLogo}
+                    onOpenFullPage={() => navigateTo('/dice/members')}
+                  />
+                </Suspense>
               );
             default:
               return null;
@@ -929,7 +1017,9 @@ function AppContent() {
               {renderPublicPage()}
             </motion.div>
           </Suspense>
-          <CookieConsentBanner onNavigate={(path) => navigateTo(path)} />
+          <Suspense fallback={null}>
+            <CookieConsentBanner onNavigate={(path) => navigateTo(path)} />
+          </Suspense>
           <Suspense fallback={null}>
             <MemberPortalModal onNavigate={(path) => navigateTo(path)} />
           </Suspense>
@@ -963,14 +1053,18 @@ function AppContent() {
             </Suspense>
           </main>
 
-          <Footer
-            settings={siteSettings}
-            columns={navigation.megaMenuColumns}
-            onNavigate={(href) => navigateTo(href)}
-            onOpenAdmin={() => navigateTo('/admin')}
-          />
+          <Suspense fallback={null}>
+            <Footer
+              settings={siteSettings}
+              columns={navigation.megaMenuColumns}
+              onNavigate={(href) => navigateTo(href)}
+              onOpenAdmin={() => navigateTo('/admin')}
+            />
+          </Suspense>
 
-          <CookieConsentBanner onNavigate={(path) => navigateTo(path)} />
+          <Suspense fallback={null}>
+            <CookieConsentBanner onNavigate={(path) => navigateTo(path)} />
+          </Suspense>
 
           {isSearchOpen && (
             <Suspense fallback={null}>
@@ -1005,7 +1099,7 @@ function AppContent() {
         !isShowingCountdownScreen &&
         pathname !== '/admin' &&
         !pathname.startsWith('/admin/') && (
-          <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-full border border-[#6D4AFF]/35 bg-[#12101C]/90 px-3.5 py-2 text-[11px] text-white shadow-lg">
+          <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-50 flex items-center gap-2 rounded-full border border-[#6D4AFF]/35 bg-[#12101C]/90 px-3.5 py-2 text-[11px] text-white shadow-lg">
             <span>
               {lang === 'th'
                 ? 'โหมดแอดมิน (ดูหน้าเว็บก่อนเปิดตัว)'
@@ -1027,7 +1121,20 @@ function AppContent() {
             </button>
           </div>
         )}
+
+      <OfflineIndicator />
+      <PWAInstallGuideModal />
     </>
+  );
+}
+
+function AutoTranslateGate() {
+  const { lang } = useLanguage();
+  if (lang === 'th') return null;
+  return (
+    <Suspense fallback={null}>
+      <AutoTranslateEngine />
+    </Suspense>
   );
 }
 
@@ -1036,12 +1143,14 @@ export default function App() {
     <AppErrorBoundary>
       <MotionConfig reducedMotion="user">
         <LanguageProvider>
-          <AutoTranslateEngine />
-          <MemberAuthProvider>
-            <AdminAuthProvider>
-              <AppContent />
-            </AdminAuthProvider>
-          </MemberAuthProvider>
+          <AutoTranslateGate />
+          <PWAInstallProvider>
+            <MemberAuthProvider>
+              <AdminAuthProvider>
+                <AppContent />
+              </AdminAuthProvider>
+            </MemberAuthProvider>
+          </PWAInstallProvider>
         </LanguageProvider>
       </MotionConfig>
     </AppErrorBoundary>

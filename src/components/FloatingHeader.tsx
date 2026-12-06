@@ -22,6 +22,7 @@ import { LANGUAGE_OPTIONS, useLanguage } from '../context/LanguageContext';
 import { useMemberAuth } from '../context/MemberAuthContext';
 import { MegaMenuColumn, MegaMenuSpotlight, NavMenuItem } from '../types/cms';
 import { resolveAppAssetUrl, resolveOptimizedImageUrl } from '../utils/assetUrl';
+import { PWAInstallButton } from './PWAInstallControls';
 import { PrizeVerifiedBadge } from './PrizeVerifiedBadge';
 import { SmartMedia } from './SmartMedia';
 
@@ -147,7 +148,7 @@ export function FloatingHeader({
   return (
     <div
       ref={headerWrapperRef}
-      className="fixed top-0 inset-x-0 z-40 px-3 sm:px-6 pt-3 sm:pt-4 pointer-events-none"
+      className="fixed top-0 inset-x-0 z-40 px-3 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] sm:pt-[max(1rem,env(safe-area-inset-top))] pointer-events-none"
       onMouseLeave={scheduleCloseMegaMenu}
     >
       <div className="max-w-7xl mx-auto pointer-events-auto">
@@ -494,6 +495,11 @@ export function FloatingHeader({
                       <span>{isEn ? 'Help' : 'ช่วยเหลือ'}</span>
                     </button>
 
+                    <PWAInstallButton
+                      variant="dropdown-item"
+                      onAfterClick={() => setIsProfileMenuOpen(false)}
+                    />
+
                     {memberUser && (
                       <>
                         <div className="my-1 border-t border-[#EFEBF7] dark:border-[#282438]" />
@@ -783,6 +789,11 @@ export function FloatingHeader({
                     <ArrowUpRight className="w-3.5 h-3.5" />
                   </button>
                 )}
+
+                <PWAInstallButton
+                  variant="mobile-drawer"
+                  onAfterClick={() => setIsMobileOpen(false)}
+                />
 
                 <div className="flex items-center justify-between gap-2">
                   <button

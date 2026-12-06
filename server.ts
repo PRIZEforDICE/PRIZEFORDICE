@@ -5,6 +5,7 @@ import { execFile, spawn } from 'child_process';
 import crypto from 'crypto';
 import { existsSync } from 'fs';
 import fs from 'fs/promises';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { promisify } from 'util';
@@ -29,6 +30,7 @@ import {
 } from './serverAgentSeo.ts';
 
 const gzipAsync = promisify(zlib.gzip);
+const brotliAsync = promisify(zlib.brotliCompress);
 const execFileAsync = promisify(execFile);
 const GEMINI_TEXT_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
 const geminiModelCooldownMap = new Map<string, number>();
@@ -91,69 +93,118 @@ function isUntranslatedIdentity(orig: string, translated: string, targetLang: st
 
 interface SerializedPayloadCache {
   raw: Buffer;
+  brotli: Buffer | null;
   gzip: Buffer | null;
   etag: string;
   builtAt: number;
+}
+
+function matchesIfNoneMatch(headerVal: string | undefined, etag: string): boolean {
+  if (!headerVal) return false;
+  if (headerVal.trim() === '*') return true;
+  const normalizedTarget = etag.replace(/^W\//, '');
+  return headerVal
+    .split(',')
+    .some((token) => token.trim().replace(/^W\//, '') === normalizedTarget);
+}
+
+async function compressBufferBoth(
+  raw: Buffer,
+  brotliQuality = 5
+): Promise<{ brotli: Buffer | null; gzip: Buffer | null }> {
+  if (raw.length <= 512) {
+    return { brotli: null, gzip: null };
+  }
+  const [brotli, gzip] = await Promise.all([
+    brotliAsync(raw, {
+      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: brotliQuality },
+    }).catch(() => null),
+    gzipAsync(raw, { level: 6 }).catch(() => null),
+  ]);
+  return {
+    brotli: brotli && brotli.length < raw.length ? brotli : null,
+    gzip: gzip && gzip.length < raw.length ? gzip : null,
+  };
 }
 
 async function buildSerializedPayload(data: unknown): Promise<SerializedPayloadCache> {
   const json = JSON.stringify(data);
   const raw = Buffer.from(json, 'utf8');
   const etag = `"${crypto.createHash('sha1').update(raw).digest('hex')}"`;
-  let gzip: Buffer | null = null;
-  if (raw.length > 1024) {
-    try {
-      gzip = await gzipAsync(raw, { level: 6 });
-    } catch {
-      gzip = null;
-    }
-  }
-  return { raw, gzip, etag, builtAt: Date.now() };
+  const { brotli, gzip } = await compressBufferBoth(raw, 5);
+  return { raw, brotli, gzip, etag, builtAt: Date.now() };
 }
 
 function sendCachedBufferResponse(
   req: Request,
   res: Response,
   cached: SerializedPayloadCache,
-  contentType = 'application/json; charset=utf-8'
+  contentType = 'application/json; charset=utf-8',
+  statusCode = 200
 ): void {
   if (res.headersSent || res.writableEnded) return;
-  safeSetHeader(res, 'Vary', 'Accept-Encoding');
+  if (!res.getHeader('Vary')) {
+    safeSetHeader(res, 'Vary', 'Accept-Encoding');
+  }
   safeSetHeader(res, 'ETag', cached.etag);
-  if (req.headers['if-none-match'] === cached.etag) {
+  if (matchesIfNoneMatch(typeof req.headers['if-none-match'] === 'string' ? req.headers['if-none-match'] : undefined, cached.etag)) {
     res.status(304).end();
     return;
   }
   safeSetHeader(res, 'Content-Type', contentType);
-  const acceptEncoding = String(req.headers['accept-encoding'] || '');
-  if (cached.gzip && /\bgzip\b/i.test(acceptEncoding)) {
-    safeSetHeader(res, 'Content-Encoding', 'gzip');
-    res.send(cached.gzip);
+  if (req.method === 'HEAD') {
+    res.status(statusCode).end();
     return;
   }
-  res.send(cached.raw);
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (cached.brotli && /\bbr\b/i.test(acceptEncoding)) {
+    safeSetHeader(res, 'Content-Encoding', 'br');
+    res.status(statusCode).send(cached.brotli);
+    return;
+  }
+  if (cached.gzip && /\bgzip\b/i.test(acceptEncoding)) {
+    safeSetHeader(res, 'Content-Encoding', 'gzip');
+    res.status(statusCode).send(cached.gzip);
+    return;
+  }
+  res.status(statusCode).send(cached.raw);
 }
 
 async function sendCompressedJson(req: Request, res: Response, payload: unknown): Promise<void> {
   if (res.headersSent || res.writableEnded) return;
   const json = JSON.stringify(payload);
+  const raw = Buffer.from(json, 'utf8');
   safeSetHeader(res, 'Vary', 'Accept-Encoding');
+  safeSetHeader(res, 'Content-Type', 'application/json; charset=utf-8');
   const acceptEncoding = String(req.headers['accept-encoding'] || '');
-  if (json.length > 1024 && /\bgzip\b/i.test(acceptEncoding)) {
-    try {
-      const gz = await gzipAsync(Buffer.from(json, 'utf8'), { level: 6 });
-      if (res.headersSent || res.writableEnded) return;
-      safeSetHeader(res, 'Content-Type', 'application/json; charset=utf-8');
-      safeSetHeader(res, 'Content-Encoding', 'gzip');
-      res.send(gz);
-      return;
-    } catch {
-      // Fallback to plain JSON
+  if (raw.length > 512) {
+    if (/\bbr\b/i.test(acceptEncoding)) {
+      try {
+        const br = await brotliAsync(raw, {
+          params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 },
+        });
+        if (res.headersSent || res.writableEnded) return;
+        safeSetHeader(res, 'Content-Encoding', 'br');
+        res.send(br);
+        return;
+      } catch {
+        // Fallback below
+      }
+    }
+    if (/\bgzip\b/i.test(acceptEncoding)) {
+      try {
+        const gz = await gzipAsync(raw, { level: 6 });
+        if (res.headersSent || res.writableEnded) return;
+        safeSetHeader(res, 'Content-Encoding', 'gzip');
+        res.send(gz);
+        return;
+      } catch {
+        // Fallback to plain JSON
+      }
     }
   }
   if (res.headersSent || res.writableEnded) return;
-  safeSetHeader(res, 'Content-Type', 'application/json; charset=utf-8');
-  res.send(json);
+  res.send(raw);
 }
 
 async function sendTextOrHtmlWithGzip(
@@ -165,17 +216,35 @@ async function sendTextOrHtmlWithGzip(
 ): Promise<void> {
   if (res.headersSent || res.writableEnded) return;
   const buf = Buffer.from(body, 'utf8');
+  if (!res.getHeader('Vary')) {
+    safeSetHeader(res, 'Vary', 'Accept-Encoding');
+  }
   safeSetHeader(res, 'Content-Type', contentType);
   const acceptEncoding = String(req.headers['accept-encoding'] || '');
-  if (buf.length > 1024 && /\bgzip\b/i.test(acceptEncoding)) {
-    try {
-      const gz = await gzipAsync(buf, { level: 6 });
-      if (res.headersSent || res.writableEnded) return;
-      safeSetHeader(res, 'Content-Encoding', 'gzip');
-      res.status(statusCode).send(gz);
-      return;
-    } catch {
-      // Fallback uncompressed
+  if (buf.length > 512) {
+    if (/\bbr\b/i.test(acceptEncoding)) {
+      try {
+        const br = await brotliAsync(buf, {
+          params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 },
+        });
+        if (res.headersSent || res.writableEnded) return;
+        safeSetHeader(res, 'Content-Encoding', 'br');
+        res.status(statusCode).send(br);
+        return;
+      } catch {
+        // Fallback below
+      }
+    }
+    if (/\bgzip\b/i.test(acceptEncoding)) {
+      try {
+        const gz = await gzipAsync(buf, { level: 6 });
+        if (res.headersSent || res.writableEnded) return;
+        safeSetHeader(res, 'Content-Encoding', 'gzip');
+        res.status(statusCode).send(gz);
+        return;
+      } catch {
+        // Fallback uncompressed
+      }
     }
   }
   if (res.headersSent || res.writableEnded) return;
@@ -828,21 +897,35 @@ function clearMemberSessionCookie(req: Request, res: Response): void {
 
 const SYSTEM_CLOUD_BUCKET = 'pfd-system';
 const CLOUD_CACHE_TTL_MS = 30_000;
-const MAX_SSE_CLIENTS = 400;
+const SSR_CACHE_TTL_MS = 60_000;
+const MAX_SSR_CACHE_ENTRIES = 250;
+const MAX_SSE_CLIENTS = 1000;
 let systemBucketReady = false;
 const cloudJsonCache = new Map<string, { data: unknown; fetchedAt: number }>();
 const inFlightCloudReads = new Map<string, Promise<unknown>>();
 const fileWriteQueues = new Map<string, Promise<unknown>>();
 const cmsSseClients = new Set<Response>();
 
+interface SsrHtmlCacheEntry extends SerializedPayloadCache {
+  statusCode: number;
+  contentType: string;
+  linkHeader: string;
+}
+
 let cmsResponseCache: SerializedPayloadCache | null = null;
 let cmsVersionResponseCache: SerializedPayloadCache | null = null;
 let galleryResponseCache: SerializedPayloadCache | null = null;
+let inFlightCmsBuild: Promise<SerializedPayloadCache> | null = null;
+let inFlightCmsVersionBuild: Promise<SerializedPayloadCache> | null = null;
+let inFlightGalleryBuild: Promise<SerializedPayloadCache> | null = null;
+const ssrHtmlCache = new Map<string, SsrHtmlCacheEntry>();
+const inFlightSsrBuilds = new Map<string, Promise<SsrHtmlCacheEntry | null>>();
 
 function invalidateCmsResponseCaches(): void {
   cmsResponseCache = null;
   cmsVersionResponseCache = null;
   galleryResponseCache = null;
+  ssrHtmlCache.clear();
 }
 
 function broadcastCmsEvent(eventName: string, payload: unknown) {
@@ -1927,12 +2010,54 @@ async function startServer() {
     }
   });
 
-  // On-demand resized WebP cache endpoint so multi-MB PNG/JPG assets load instantly across every page
+  // On-demand resized WebP cache endpoint with worker concurrency cap + bounded RAM hot cache
   const mediaCacheDir = path.resolve(dataDir, 'media-cache');
   const srcAssetsImagesDir = path.resolve(__dirname, 'src', 'assets', 'images');
   await fs.mkdir(mediaCacheDir, { recursive: true });
   const inFlightMediaOpt = new Map<string, Promise<string | null>>();
   const MEDIA_OPT_BUCKETS = [160, 480, 800, 1280, 1600] as const;
+  const MAX_MEDIA_OPT_WORKERS = 3;
+  let activeMediaOptWorkers = 0;
+  const mediaOptWaitQueue: Array<() => void> = [];
+  const acquireMediaOptSlot = (): Promise<void> => {
+    if (activeMediaOptWorkers < MAX_MEDIA_OPT_WORKERS) {
+      activeMediaOptWorkers += 1;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      mediaOptWaitQueue.push(() => {
+        activeMediaOptWorkers += 1;
+        resolve();
+      });
+    });
+  };
+  const releaseMediaOptSlot = () => {
+    activeMediaOptWorkers = Math.max(0, activeMediaOptWorkers - 1);
+    const next = mediaOptWaitQueue.shift();
+    if (next) next();
+  };
+
+  const MEDIA_OPT_RAM_MAX_BYTES = 40 * 1024 * 1024;
+  const MEDIA_OPT_RAM_MAX_ENTRY_BYTES = 512 * 1024;
+  let mediaOptRamBytes = 0;
+  const mediaOptRamCache = new Map<string, { buf: Buffer; etag: string }>();
+  const setMediaOptRamCache = (key: string, buf: Buffer, etag: string) => {
+    if (buf.length > MEDIA_OPT_RAM_MAX_ENTRY_BYTES) return;
+    const existing = mediaOptRamCache.get(key);
+    if (existing) {
+      mediaOptRamBytes -= existing.buf.length;
+      mediaOptRamCache.delete(key);
+    }
+    while (mediaOptRamBytes + buf.length > MEDIA_OPT_RAM_MAX_BYTES && mediaOptRamCache.size > 0) {
+      const oldestKey = mediaOptRamCache.keys().next().value;
+      if (!oldestKey) break;
+      const oldestVal = mediaOptRamCache.get(oldestKey);
+      mediaOptRamCache.delete(oldestKey);
+      if (oldestVal) mediaOptRamBytes -= oldestVal.buf.length;
+    }
+    mediaOptRamCache.set(key, { buf, etag });
+    mediaOptRamBytes += buf.length;
+  };
 
   const snapMediaWidth = (rawW: unknown): number => {
     const n = Number(rawW) || 800;
@@ -2036,8 +2161,17 @@ async function startServer() {
       safeSetHeader(res, 'Vary', 'Accept-Encoding');
       safeSetHeader(res, 'ETag', etag);
 
-      if (req.headers['if-none-match'] === etag) {
+      if (matchesIfNoneMatch(typeof req.headers['if-none-match'] === 'string' ? req.headers['if-none-match'] : undefined, etag)) {
         res.status(304).end();
+        return;
+      }
+
+      const ramHit = mediaOptRamCache.get(cacheKey);
+      if (ramHit) {
+        // Refresh LRU position
+        mediaOptRamCache.delete(cacheKey);
+        mediaOptRamCache.set(cacheKey, ramHit);
+        res.type('image/webp').send(ramHit.buf);
         return;
       }
 
@@ -2045,30 +2179,34 @@ async function startServer() {
         let job = inFlightMediaOpt.get(cacheKey);
         if (!job) {
           job = (async () => {
+            await acquireMediaOptSlot();
             const tmpFile = `${cacheFile}.${process.pid}.${Date.now()}.tmp.webp`;
             try {
-              await execFileAsync(
-                'convert',
-                [
-                  sourcePath,
-                  '-auto-orient',
-                  '-resize',
-                  `${bucketW}x>`,
-                  '-strip',
-                  '-quality',
-                  '82',
-                  '-define',
-                  'webp:method=4',
-                  tmpFile,
-                ],
-                { timeout: 12000 }
-              );
-              await fs.rename(tmpFile, cacheFile);
+              if (!existsSync(cacheFile)) {
+                await execFileAsync(
+                  'convert',
+                  [
+                    sourcePath,
+                    '-auto-orient',
+                    '-resize',
+                    `${bucketW}x>`,
+                    '-strip',
+                    '-quality',
+                    '82',
+                    '-define',
+                    'webp:method=4',
+                    tmpFile,
+                  ],
+                  { timeout: 12000 }
+                );
+                await fs.rename(tmpFile, cacheFile);
+              }
               return cacheFile;
             } catch {
               await fs.unlink(tmpFile).catch(() => {});
               return null;
             } finally {
+              releaseMediaOptSlot();
               inFlightMediaOpt.delete(cacheKey);
             }
           })();
@@ -2078,6 +2216,15 @@ async function startServer() {
       }
 
       if (existsSync(cacheFile)) {
+        const fileStat = await fs.stat(cacheFile).catch(() => null);
+        if (fileStat && fileStat.size <= MEDIA_OPT_RAM_MAX_ENTRY_BYTES) {
+          const buf = await fs.readFile(cacheFile).catch(() => null);
+          if (buf) {
+            setMediaOptRamCache(cacheKey, buf, etag);
+            res.type('image/webp').send(buf);
+            return;
+          }
+        }
         res.type('image/webp');
         res.sendFile(cacheFile);
         return;
@@ -2104,17 +2251,26 @@ async function startServer() {
     });
   });
 
-  // Public lightweight CMS version check (RAM-cached to handle concurrent visitor spikes)
+  // Public lightweight CMS version check (RAM-cached + stampede-protected for concurrent visitor spikes)
   app.get('/api/cms/version', async (req: Request, res: Response) => {
     try {
       const now = Date.now();
       if (!cmsVersionResponseCache || now - cmsVersionResponseCache.builtAt > CLOUD_CACHE_TTL_MS) {
-        const state = await readCmsStateFile(cmsStateFile);
-        cmsVersionResponseCache = await buildSerializedPayload({
-          ok: true,
-          _updatedAt: state._updatedAt ?? 0,
-          _meta: state._meta ?? {},
-        });
+        if (!inFlightCmsVersionBuild) {
+          inFlightCmsVersionBuild = (async () => {
+            const state = await readCmsStateFile(cmsStateFile);
+            const built = await buildSerializedPayload({
+              ok: true,
+              _updatedAt: state._updatedAt ?? 0,
+              _meta: state._meta ?? {},
+            });
+            cmsVersionResponseCache = built;
+            return built;
+          })().finally(() => {
+            inFlightCmsVersionBuild = null;
+          });
+        }
+        cmsVersionResponseCache = await inFlightCmsVersionBuild;
       }
       safeSetHeader(res, 'Cache-Control', 'no-cache');
       sendCachedBufferResponse(req, res, cmsVersionResponseCache);
@@ -2129,9 +2285,12 @@ async function startServer() {
       res.status(503).json({ error: 'STREAM_CAPACITY_REACHED' });
       return;
     }
+    req.socket?.setTimeout(0);
+    req.socket?.setNoDelay(true);
     safeSetHeader(res, 'Content-Type', 'text/event-stream');
     safeSetHeader(res, 'Cache-Control', 'no-cache, no-transform');
     safeSetHeader(res, 'Connection', 'keep-alive');
+    safeSetHeader(res, 'X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
     cmsSseClients.add(res);
@@ -2149,7 +2308,7 @@ async function startServer() {
 
     const heartbeat = setInterval(() => {
       try {
-        if (res.writableEnded) {
+        if (res.writableEnded || res.destroyed) {
           cleanup();
           return;
         }
@@ -2160,6 +2319,7 @@ async function startServer() {
     }, 25_000);
 
     req.on('close', cleanup);
+    res.on('close', cleanup);
     res.on('error', cleanup);
   });
 
@@ -2232,7 +2392,7 @@ async function startServer() {
     }
   });
 
-  // Public CMS read endpoint with pre-serialized/gzipped RAM cache & ETag for peak traffic
+  // Public CMS read endpoint with pre-serialized Brotli/Gzip RAM cache, ETag & stampede protection
   app.get('/api/cms', async (req: Request, res: Response) => {
     try {
       const bypassCache = req.query.fresh === '1';
@@ -2242,26 +2402,41 @@ async function startServer() {
         return;
       }
 
-      const [state, backupFanItems, commentsMap] = await Promise.all([
-        readCmsStateFile(cmsStateFile, { bypassCache }),
-        readFanGalleryBackup(fanGalleryBackupFile, { bypassCache }),
-        readGalleryCommentsMap({ bypassCache }),
-      ]);
-      const combinedFan = mergeFanGalleryArrays(state.fanGalleryItems, backupFanItems);
-      state.fanGalleryItems = enrichGalleryItemsWithMetrics(combinedFan, state, commentsMap);
+      const buildPayload = async (): Promise<SerializedPayloadCache> => {
+        const [state, backupFanItems, commentsMap] = await Promise.all([
+          readCmsStateFile(cmsStateFile, { bypassCache }),
+          readFanGalleryBackup(fanGalleryBackupFile, { bypassCache }),
+          readGalleryCommentsMap({ bypassCache }),
+        ]);
+        const combinedFan = mergeFanGalleryArrays(state.fanGalleryItems, backupFanItems);
+        state.fanGalleryItems = enrichGalleryItemsWithMetrics(combinedFan, state, commentsMap);
+        return buildSerializedPayload(state);
+      };
 
-      const payload = await buildSerializedPayload(state);
+      let payload: SerializedPayloadCache;
       if (!bypassCache) {
-        cmsResponseCache = payload;
+        if (!inFlightCmsBuild) {
+          inFlightCmsBuild = buildPayload()
+            .then((built) => {
+              cmsResponseCache = built;
+              return built;
+            })
+            .finally(() => {
+              inFlightCmsBuild = null;
+            });
+        }
+        payload = await inFlightCmsBuild;
+      } else {
+        payload = await buildPayload();
       }
-      safeSetHeader(res, 'Cache-Control', 'no-cache');
+      safeSetHeader(res, 'Cache-Control', bypassCache ? 'no-store' : 'no-cache');
       sendCachedBufferResponse(req, res, payload);
     } catch {
       if (!res.headersSent) res.status(500).json({ error: 'CMS_READ_FAILED' });
     }
   });
 
-  // Public Community Gallery read endpoint backed by redundant fan-gallery-backup.json + cms-state.json
+  // Public Community Gallery read endpoint with Brotli/Gzip RAM cache & stampede protection
   app.get('/api/gallery/items', async (req: Request, res: Response) => {
     try {
       const bypassCache = req.query.fresh === '1';
@@ -2270,18 +2445,35 @@ async function startServer() {
         sendCachedBufferResponse(req, res, galleryResponseCache);
         return;
       }
-      const [state, backupFanItems, commentsMap] = await Promise.all([
-        readCmsStateFile(cmsStateFile, { bypassCache }),
-        readFanGalleryBackup(fanGalleryBackupFile, { bypassCache }),
-        readGalleryCommentsMap({ bypassCache }),
-      ]);
-      const mergedItems = mergeFanGalleryArrays(state.fanGalleryItems, backupFanItems);
-      const items = enrichGalleryItemsWithMetrics(mergedItems, state, commentsMap);
-      const payload = await buildSerializedPayload({ ok: true, items });
+
+      const buildPayload = async (): Promise<SerializedPayloadCache> => {
+        const [state, backupFanItems, commentsMap] = await Promise.all([
+          readCmsStateFile(cmsStateFile, { bypassCache }),
+          readFanGalleryBackup(fanGalleryBackupFile, { bypassCache }),
+          readGalleryCommentsMap({ bypassCache }),
+        ]);
+        const mergedItems = mergeFanGalleryArrays(state.fanGalleryItems, backupFanItems);
+        const items = enrichGalleryItemsWithMetrics(mergedItems, state, commentsMap);
+        return buildSerializedPayload({ ok: true, items });
+      };
+
+      let payload: SerializedPayloadCache;
       if (!bypassCache) {
-        galleryResponseCache = payload;
+        if (!inFlightGalleryBuild) {
+          inFlightGalleryBuild = buildPayload()
+            .then((built) => {
+              galleryResponseCache = built;
+              return built;
+            })
+            .finally(() => {
+              inFlightGalleryBuild = null;
+            });
+        }
+        payload = await inFlightGalleryBuild;
+      } else {
+        payload = await buildPayload();
       }
-      safeSetHeader(res, 'Cache-Control', 'no-cache');
+      safeSetHeader(res, 'Cache-Control', bypassCache ? 'no-store' : 'no-cache');
       sendCachedBufferResponse(req, res, payload);
     } catch {
       if (!res.headersSent) res.status(500).json({ error: 'GALLERY_READ_FAILED', items: [] });
@@ -4850,6 +5042,120 @@ async function startServer() {
     });
   });
 
+  // Real-time website visitor presence (strictly admin-readable only)
+  const VISITOR_PRESENCE_TTL_MS = 45_000;
+  const MAX_TRACKED_VISITORS = 50_000;
+  const MAX_DAILY_VISITORS = 100_000;
+  const getBangkokDateKey = (): string =>
+    new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  const activeVisitorSessions = new Map<string, { lastSeenAt: number; path: string }>();
+  let todayVisitorDateKey = getBangkokDateKey();
+  const todayUniqueVisitorSessions = new Set<string>();
+  let todayPeakVisitors = 0;
+
+  const pruneExpiredVisitors = (now: number) => {
+    const currentDateKey = getBangkokDateKey();
+    if (currentDateKey !== todayVisitorDateKey) {
+      todayVisitorDateKey = currentDateKey;
+      todayUniqueVisitorSessions.clear();
+      todayPeakVisitors = 0;
+    }
+    for (const [sid, entry] of activeVisitorSessions.entries()) {
+      if (now - entry.lastSeenAt > VISITOR_PRESENCE_TTL_MS) {
+        activeVisitorSessions.delete(sid);
+      }
+    }
+  };
+
+  app.post('/api/analytics/presence', (req: Request, res: Response) => {
+    try {
+      let bodyObj: Record<string, unknown> = {};
+      if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
+        bodyObj = req.body as Record<string, unknown>;
+      } else if (typeof req.body === 'string') {
+        try {
+          const parsed = JSON.parse(req.body);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            bodyObj = parsed as Record<string, unknown>;
+          }
+        } catch {
+          // Ignore malformed payload
+        }
+      }
+
+      const rawSessionId = typeof bodyObj.sessionId === 'string' ? bodyObj.sessionId.trim() : '';
+      if (!/^[a-zA-Z0-9_-]{8,64}$/.test(rawSessionId)) {
+        res.status(400).json({ ok: false });
+        return;
+      }
+
+      const now = Date.now();
+      pruneExpiredVisitors(now);
+
+      if (bodyObj.leaving === true) {
+        activeVisitorSessions.delete(rawSessionId);
+        res.json({ ok: true });
+        return;
+      }
+
+      const rawPath = typeof bodyObj.path === 'string' ? bodyObj.path.trim() : '/';
+      const safePath = rawPath.startsWith('/')
+        ? rawPath.replace(/[\r\n\t\0<>]/g, '').slice(0, 120) || '/'
+        : '/';
+
+      // Do not count internal Admin portal tabs as public website visitors
+      if (safePath === '/admin' || safePath.startsWith('/admin/')) {
+        res.json({ ok: true });
+        return;
+      }
+
+      if (
+        !activeVisitorSessions.has(rawSessionId) &&
+        activeVisitorSessions.size >= MAX_TRACKED_VISITORS
+      ) {
+        const oldestKey = activeVisitorSessions.keys().next().value;
+        if (oldestKey) activeVisitorSessions.delete(oldestKey);
+      }
+
+      activeVisitorSessions.set(rawSessionId, { lastSeenAt: now, path: safePath });
+      if (todayUniqueVisitorSessions.size < MAX_DAILY_VISITORS) {
+        todayUniqueVisitorSessions.add(rawSessionId);
+      }
+      if (activeVisitorSessions.size > todayPeakVisitors) {
+        todayPeakVisitors = activeVisitorSessions.size;
+      }
+
+      res.json({ ok: true });
+    } catch {
+      res.json({ ok: true });
+    }
+  });
+
+  app.get('/api/admin/live-visitors', requireAdminRole, (_req: AuthenticatedRequest, res: Response) => {
+    const now = Date.now();
+    pruneExpiredVisitors(now);
+
+    const routeCounts = new Map<string, number>();
+    for (const entry of activeVisitorSessions.values()) {
+      routeCounts.set(entry.path, (routeCounts.get(entry.path) ?? 0) + 1);
+    }
+
+    const activeRoutes = Array.from(routeCounts.entries())
+      .map(([routePath, count]) => ({ path: routePath, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8);
+
+    res.json({
+      ok: true,
+      activeVisitors: activeVisitorSessions.size,
+      peakToday: todayPeakVisitors,
+      todayVisitors: todayUniqueVisitorSessions.size,
+      activeRoutes,
+      updatedAt: now,
+    });
+  });
+
   // Agent-ready & Machine-Readable Endpoints (mounted before Vite & static catch-all)
   app.get('/favicon.ico', async (_req: Request, res: Response) => {
     const logoCandidates = [
@@ -4925,15 +5231,40 @@ async function startServer() {
     ((isRunningBundledServer || process.env.npm_lifecycle_event === 'start') && distIndexExists) ||
     (!isDevLifecycle && !isRunningTsx && distIndexExists);
 
+  const httpServer = http.createServer(app);
+
   if (!isProductionMode) {
+    const hmrEnabled = process.env.DISABLE_HMR !== 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== 'true',
+        hmr: hmrEnabled,
+        ws: hmrEnabled ? { server: httpServer } : false,
       },
       appType: 'spa',
     });
+
+    if (!hmrEnabled) {
+      app.get('/@vite/client', async (_req: Request, res: Response, next: NextFunction) => {
+        try {
+          const transformed = await vite.transformRequest('/@vite/client');
+          if (!transformed?.code) {
+            next();
+            return;
+          }
+          const patched = transformed.code.replace(
+            /let wsTransport = createWebSocketModuleRunnerTransport\(\{[\s\S]*?\}\);/,
+            'const wsTransport = { async connect() {}, async disconnect() {}, send() {} };'
+          );
+          safeSetHeader(res, 'Content-Type', 'application/javascript; charset=utf-8');
+          safeSetHeader(res, 'Cache-Control', 'no-cache');
+          res.send(patched);
+        } catch {
+          next();
+        }
+      });
+    }
 
     // Serve Vite assets/modules directly, then handle SSR/Markdown/Link/404 for HTML document routes
     app.use((req: Request, res: Response, next: NextFunction) => {
@@ -5005,6 +5336,104 @@ async function startServer() {
       return cachedDistIndexHtml;
     };
 
+    // Pre-compressed RAM cache for static JS/CSS/SVG/JSON assets in dist/assets (Brotli + Gzip + 304 ETag)
+    const STATIC_RAM_CACHE_MAX_BYTES = 48 * 1024 * 1024;
+    const STATIC_RAM_MAX_FILE_BYTES = 3 * 1024 * 1024;
+    const COMPRESSIBLE_MIME_BY_EXT: Record<string, string> = {
+      '.js': 'application/javascript; charset=utf-8',
+      '.mjs': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.svg': 'image/svg+xml; charset=utf-8',
+      '.json': 'application/json; charset=utf-8',
+      '.webmanifest': 'application/manifest+json; charset=utf-8',
+    };
+    let staticRamCacheBytes = 0;
+    const staticAssetRamCache = new Map<string, SerializedPayloadCache & { contentType: string; size: number }>();
+
+    const getOrBuildCompressedAsset = async (
+      absFilePath: string,
+      contentType: string
+    ): Promise<(SerializedPayloadCache & { contentType: string; size: number }) | null> => {
+      const existing = staticAssetRamCache.get(absFilePath);
+      if (existing) return existing;
+      try {
+        const stat = await fs.stat(absFilePath);
+        if (!stat.isFile() || stat.size > STATIC_RAM_MAX_FILE_BYTES) return null;
+        const raw = await fs.readFile(absFilePath);
+        const { brotli, gzip } = await compressBufferBoth(raw, 6);
+        const etag = `"sa-${Math.round(stat.mtimeMs).toString(36)}-${stat.size.toString(36)}"`;
+        const entrySize = raw.length + (brotli?.length ?? 0) + (gzip?.length ?? 0);
+        while (staticRamCacheBytes + entrySize > STATIC_RAM_CACHE_MAX_BYTES && staticAssetRamCache.size > 0) {
+          const oldestKey = staticAssetRamCache.keys().next().value;
+          if (!oldestKey) break;
+          const oldestVal = staticAssetRamCache.get(oldestKey);
+          staticAssetRamCache.delete(oldestKey);
+          if (oldestVal) staticRamCacheBytes -= oldestVal.size;
+        }
+        const entry: SerializedPayloadCache & { contentType: string; size: number } = {
+          raw,
+          brotli,
+          gzip,
+          etag,
+          builtAt: Date.now(),
+          contentType,
+          size: entrySize,
+        };
+        staticAssetRamCache.set(absFilePath, entry);
+        staticRamCacheBytes += entrySize;
+        return entry;
+      } catch {
+        return null;
+      }
+    };
+
+    const prewarmStaticAssetsCache = async () => {
+      try {
+        if (!existsSync(assetsPath)) return;
+        const entries = await fs.readdir(assetsPath, { withFileTypes: true }).catch(() => []);
+        for (const ent of entries) {
+          if (!ent.isFile()) continue;
+          const ext = path.extname(ent.name).toLowerCase();
+          const mime = COMPRESSIBLE_MIME_BY_EXT[ext];
+          if (!mime) continue;
+          await getOrBuildCompressedAsset(path.join(assetsPath, ent.name), mime);
+        }
+      } catch {
+        // Best-effort prewarm only
+      }
+    };
+    void prewarmStaticAssetsCache();
+
+    app.use('/assets', async (req: Request, res: Response, next: NextFunction) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        next();
+        return;
+      }
+      const rel = req.path.replace(/^\/+/, '').replace(/\\/g, '/');
+      if (!rel || rel.includes('..')) {
+        next();
+        return;
+      }
+      const ext = path.extname(rel).toLowerCase();
+      const mime = COMPRESSIBLE_MIME_BY_EXT[ext];
+      if (!mime) {
+        next();
+        return;
+      }
+      const absPath = path.resolve(assetsPath, rel);
+      if (!absPath.startsWith(assetsPath + path.sep)) {
+        next();
+        return;
+      }
+      const cached = await getOrBuildCompressedAsset(absPath, mime);
+      if (!cached) {
+        next();
+        return;
+      }
+      safeSetHeader(res, 'Cache-Control', 'public, max-age=31536000, immutable');
+      sendCachedBufferResponse(req, res, cached, cached.contentType);
+    });
+
     app.use(
       '/assets',
       express.static(assetsPath, {
@@ -5016,6 +5445,15 @@ async function startServer() {
       express.static(distPath, {
         index: false,
         maxAge: '1h',
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (base === 'manifest.webmanifest') {
+            res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (base === 'sw.js' || /^workbox-.*\.js$/i.test(base) || base === 'offline.html') {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          }
+        },
       })
     );
 
@@ -5038,7 +5476,11 @@ async function startServer() {
       });
       child.on('exit', () => {
         cachedDistIndexHtml = null;
+        staticAssetRamCache.clear();
+        staticRamCacheBytes = 0;
+        ssrHtmlCache.clear();
         isAutoBuildingDist = false;
+        void prewarmStaticAssetsCache();
       });
       child.on('error', () => {
         isAutoBuildingDist = false;
@@ -5062,20 +5504,62 @@ async function startServer() {
         const isNotFound = !isKnownSpaRoute(pathname) && pathname !== '/index.html';
         const effectivePath = pathname === '/index.html' ? '/' : pathname;
         const statusCode = isNotFound ? 404 : 200;
-        const cmsState = await readCmsStateFile(cmsStateFile).catch(() => ({}));
+        const wantsMd = acceptsMarkdown(req);
+        const ssrKey = `${origin}|${effectivePath}|${wantsMd ? 'md' : 'html'}|${statusCode}`;
 
-        safeSetHeader(res, 'Vary', 'Accept, Accept-Encoding');
-        safeSetHeader(res, 'Link', buildLinkHeader(origin, effectivePath));
-        safeSetHeader(res, 'Cache-Control', 'no-cache');
-
-        if (acceptsMarkdown(req)) {
-          const md = renderMarkdownForRoute(origin, effectivePath, cmsState, isNotFound);
-          await sendTextOrHtmlWithGzip(req, res, statusCode, md, 'text/markdown; charset=utf-8');
+        const cachedSsr = ssrHtmlCache.get(ssrKey);
+        if (cachedSsr && Date.now() - cachedSsr.builtAt < SSR_CACHE_TTL_MS) {
+          safeSetHeader(res, 'Vary', 'Accept, Accept-Encoding');
+          safeSetHeader(res, 'Link', cachedSsr.linkHeader);
+          safeSetHeader(res, 'Cache-Control', 'no-cache');
+          sendCachedBufferResponse(req, res, cachedSsr, cachedSsr.contentType, cachedSsr.statusCode);
           return;
         }
 
-        const templateHtml = await readDistIndexTemplate();
-        if (!templateHtml) {
+        let buildPromise = inFlightSsrBuilds.get(ssrKey);
+        if (!buildPromise) {
+          buildPromise = (async (): Promise<SsrHtmlCacheEntry | null> => {
+            const [cmsState, templateHtml] = await Promise.all([
+              readCmsStateFile(cmsStateFile).catch(() => ({})),
+              wantsMd ? Promise.resolve('md') : readDistIndexTemplate(),
+            ]);
+            if (!wantsMd && !templateHtml) {
+              return null;
+            }
+            const linkHeader = buildLinkHeader(origin, effectivePath);
+            const contentType = wantsMd
+              ? 'text/markdown; charset=utf-8'
+              : 'text/html; charset=utf-8';
+            const body = wantsMd
+              ? renderMarkdownForRoute(origin, effectivePath, cmsState, isNotFound)
+              : injectSeoAndSsrIntoHtml(templateHtml as string, origin, effectivePath, cmsState, isNotFound);
+            const raw = Buffer.from(body, 'utf8');
+            const etag = `"${crypto.createHash('sha1').update(raw).digest('hex')}"`;
+            const { brotli, gzip } = await compressBufferBoth(raw, 5);
+            const entry: SsrHtmlCacheEntry = {
+              raw,
+              brotli,
+              gzip,
+              etag,
+              builtAt: Date.now(),
+              statusCode,
+              contentType,
+              linkHeader,
+            };
+            if (ssrHtmlCache.size >= MAX_SSR_CACHE_ENTRIES) {
+              const oldestKey = ssrHtmlCache.keys().next().value;
+              if (oldestKey) ssrHtmlCache.delete(oldestKey);
+            }
+            ssrHtmlCache.set(ssrKey, entry);
+            return entry;
+          })().finally(() => {
+            inFlightSsrBuilds.delete(ssrKey);
+          });
+          inFlightSsrBuilds.set(ssrKey, buildPromise);
+        }
+
+        const builtSsr = await buildPromise;
+        if (!builtSsr) {
           ensureBackgroundDistBuild();
           safeSetHeader(res, 'Retry-After', '2');
           if (!res.headersSent) {
@@ -5090,8 +5574,10 @@ async function startServer() {
           return;
         }
 
-        const html = injectSeoAndSsrIntoHtml(templateHtml, origin, effectivePath, cmsState, isNotFound);
-        await sendTextOrHtmlWithGzip(req, res, statusCode, html, 'text/html; charset=utf-8');
+        safeSetHeader(res, 'Vary', 'Accept, Accept-Encoding');
+        safeSetHeader(res, 'Link', builtSsr.linkHeader);
+        safeSetHeader(res, 'Cache-Control', 'no-cache');
+        sendCachedBufferResponse(req, res, builtSsr, builtSsr.contentType, builtSsr.statusCode);
       } catch {
         if (!res.headersSent && !res.writableEnded) {
           res.status(500).type('text/plain; charset=utf-8').send('Internal Server Error');
@@ -5110,11 +5596,11 @@ async function startServer() {
     res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
   });
 
-  const server = app.listen(PORT, HOST, () => {
+  httpServer.keepAliveTimeout = 61_000;
+  httpServer.headersTimeout = 65_000;
+  httpServer.listen(PORT, HOST, () => {
     console.log(`PRIZE FOR DICE server running on http://${HOST}:${PORT}`);
   });
-  server.keepAliveTimeout = 61_000;
-  server.headersTimeout = 65_000;
 }
 
 process.on('unhandledRejection', (reason) => {

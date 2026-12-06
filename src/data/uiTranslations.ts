@@ -193,6 +193,18 @@ const UI_PHRASEBOOK: MultiLangRow[] = [
   { th: 'Extension เครื่องมือติดตามสำหรับ PRIZE', en: 'Fan Tracking Extensions for PRIZE', zh: 'PRIZE 粉丝应援追踪扩展', ja: 'PRIZE ファン向け追跡ツール', ko: 'PRIZE 팬 트래킹 확장 도구', id: 'Ekstensi Pelacakan Penggemar PRIZE', vi: 'Tiện ích theo dõi dành cho PRIZE', ms: 'Sambungan Penjejakan Peminat PRIZE' },
   { th: 'กลับไปหน้า Extension', en: 'Back to Extensions', zh: '返回扩展中心', ja: '拡張機能へ戻る', ko: '확장 기능으로 돌아가기', id: 'Kembali ke Ekstensi', vi: 'Quay lại Tiện ích', ms: 'Kembali ke Sambungan' },
   { th: 'กลับไปหน้า Extension ทั้งหมด', en: 'Back to All Extensions', zh: '返回全部扩展工具', ja: 'すべての拡張機能に戻る', ko: '모든 확장 기능으로', id: 'Kembali ke Semua Ekstensi', vi: 'Quay lại tất cả tiện ích', ms: 'Kembali ke Semua Sambungan' },
+  {
+    th: 'ขณะนี้อยู่ในระหว่างการปรับปรุงข้อมูล ขออภัยในความไม่สะดวก',
+    en: 'Information is currently being updated. We apologize for any inconvenience.',
+    zh: '信息正在更新维护中，给您带来不便敬请谅解。',
+    ja: '現在情報を更新中です。ご不便をおかけして申し訳ございません。',
+    ko: '현재 정보를 업데이트 중입니다. 불편을 드려 죄송합니다.',
+    id: 'Informasi sedang dalam proses pembaruan. Mohon maaf atas ketidaknyamanannya.',
+    vi: 'Thông tin hiện đang được cập nhật. Xin lỗi vì sự bất tiện này.',
+    ms: 'Maklumat sedang dalam proses pengemaskinian. Harap maaf atas kesulitan ini.',
+  },
+  { th: 'คู่มือสำคัญที่ควรรู้', en: 'Essential Quick Guides', zh: '重要使用指南', ja: '基本ガイド', ko: '필수 이용 가이드', id: 'Panduan Penting', vi: 'Hướng dẫn cần thiết', ms: 'Panduan Penting' },
+  { th: 'คำแนะนำสำคัญในการใช้งาน', en: 'Essential Usage Tips', zh: '重要使用提示', ja: 'ご利用上のヒント', ko: '주요 이용 팁', id: 'Tips Penggunaan Penting', vi: 'Lưu ý sử dụng quan trọng', ms: 'Petua Penggunaan Penting' },
 ];
 
 const LOOKUP_MAPS: Record<SupportedTargetLang, Map<string, string>> = {

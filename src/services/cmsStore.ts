@@ -339,8 +339,29 @@ function removeKey<T>(key: string, fallback: T): T {
   return fallback;
 }
 
+const SERVER_UPDATED_AT_KEY = 'pfd_cms_server_updated_at_v1';
+
 let lastHydrateAt = 0;
 let hydrateInFlight: Promise<void> | null = null;
+
+function readSavedServerUpdatedAt(): number {
+  try {
+    const raw = window.localStorage.getItem(SERVER_UPDATED_AT_KEY);
+    const parsed = raw ? Number(raw) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeSavedServerUpdatedAt(ts: number): void {
+  if (!Number.isFinite(ts) || ts <= 0) return;
+  try {
+    window.localStorage.setItem(SERVER_UPDATED_AT_KEY, String(ts));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export const cmsStore = {
   setAuthToken(token: string | null) {
@@ -360,10 +381,65 @@ export const cmsStore = {
     hydrateInFlight = (async () => {
       try {
         lastHydrateAt = Date.now();
-        const res = await fetch(options?.force ? '/api/cms?fresh=1' : '/api/cms', { cache: 'no-store' });
+        const localMetaSnapshot = readLocalMeta();
+
+        // Fast lightweight version precheck when local cache is already warm
+        if (!options?.force) {
+          const hasCoreLocal =
+            window.localStorage.getItem(KEYS.siteSettings) !== null &&
+            window.localStorage.getItem(KEYS.banners) !== null &&
+            window.localStorage.getItem(KEYS.news) !== null &&
+            Object.keys(localMetaSnapshot).length >= 5;
+          const savedUpdatedAt = readSavedServerUpdatedAt();
+
+          if (hasCoreLocal && savedUpdatedAt > 0) {
+            try {
+              const verRes = await fetch('/api/cms/version', { cache: 'no-cache' });
+              const verType = verRes.headers.get('content-type') || '';
+              if (verRes.ok && verType.includes('application/json')) {
+                const verData = (await verRes.json()) as {
+                  _updatedAt?: number;
+                  _meta?: Record<string, number>;
+                };
+                const srvUpdatedAt = typeof verData._updatedAt === 'number' ? verData._updatedAt : 0;
+                const srvMeta =
+                  verData._meta && typeof verData._meta === 'object' ? verData._meta : {};
+                let metaMatches = srvUpdatedAt > 0 && srvUpdatedAt === savedUpdatedAt;
+                if (metaMatches) {
+                  for (const logicalKey of Object.keys(KEYS) as LogicalCmsKey[]) {
+                    const srvTs = typeof srvMeta[logicalKey] === 'number' ? srvMeta[logicalKey] : 0;
+                    if (srvTs > 0) {
+                      const hasLocal = window.localStorage.getItem(KEYS[logicalKey]) !== null;
+                      const locTs =
+                        typeof localMetaSnapshot[logicalKey] === 'number'
+                          ? localMetaSnapshot[logicalKey]
+                          : 0;
+                      if (!hasLocal || srvTs !== locTs) {
+                        metaMatches = false;
+                        break;
+                      }
+                    }
+                  }
+                }
+                if (metaMatches) {
+                  return;
+                }
+              }
+            } catch {
+              // Fall through to full fetch or local cache
+            }
+          }
+        }
+
+        const res = await fetch(options?.force ? '/api/cms?fresh=1' : '/api/cms', {
+          cache: options?.force ? 'no-store' : 'no-cache',
+        });
         if (!res.ok) return;
         const serverData = (await res.json()) as Record<string, unknown>;
         if (!serverData || typeof serverData !== 'object') return;
+        if (typeof serverData._updatedAt === 'number' && serverData._updatedAt > 0) {
+          writeSavedServerUpdatedAt(serverData._updatedAt);
+        }
 
         const serverMeta =
           serverData._meta && typeof serverData._meta === 'object' && !Array.isArray(serverData._meta)
@@ -969,24 +1045,86 @@ export const cmsStore = {
     let lastKnownUpdatedAt = 0;
     let consecutiveErrors = 0;
     let backendDisabled = false;
+    let sseStarted = false;
 
     const triggerHydrate = () => {
       void cmsStore.hydrateFromServer({ force: true });
     };
 
-    const stopRealtime = () => {
-      backendDisabled = true;
+    const closeSse = () => {
       es?.close();
       es = null;
+    };
+
+    const stopRealtime = () => {
+      backendDisabled = true;
+      closeSse();
       if (pollTimer !== null) {
         window.clearInterval(pollTimer);
         pollTimer = null;
+      }
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+
+    const openSseStream = () => {
+      if (sseStarted || backendDisabled || typeof EventSource === 'undefined') return;
+      if (document.visibilityState !== 'visible') return;
+      sseStarted = true;
+      try {
+        es = new EventSource('/api/cms/stream');
+        es.addEventListener('open', () => {
+          consecutiveErrors = 0;
+        });
+        es.addEventListener('cms_updated', () => {
+          consecutiveErrors = 0;
+          triggerHydrate();
+        });
+        es.onerror = () => {
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= 2) {
+            closeSse();
+          }
+        };
+      } catch {
+        es = null;
+      }
+    };
+
+    const checkVersionHeartbeat = async () => {
+      if (document.visibilityState !== 'visible' || backendDisabled) return;
+      try {
+        const res = await fetch('/api/cms/version', { cache: 'no-cache' });
+        const contentType = res.headers.get('content-type') || '';
+        if (res.status === 404 || !contentType.includes('application/json')) {
+          stopRealtime();
+          return;
+        }
+        if (!res.ok) return;
+        const data = (await res.json()) as { _updatedAt?: number; updatedAt?: number };
+        const ts = typeof data._updatedAt === 'number' ? data._updatedAt : data.updatedAt;
+        if (typeof ts === 'number' && ts > lastKnownUpdatedAt) {
+          if (lastKnownUpdatedAt > 0) {
+            triggerHydrate();
+          }
+          lastKnownUpdatedAt = ts;
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && !backendDisabled) {
+        if (!sseStarted) {
+          openSseStream();
+        }
+        void checkVersionHeartbeat();
       }
     };
 
     const probeAndConnect = async () => {
       try {
-        const res = await fetch('/api/cms/version', { cache: 'no-store' });
+        const res = await fetch('/api/cms/version', { cache: 'no-cache' });
         const contentType = res.headers.get('content-type') || '';
         if (!res.ok || !contentType.includes('application/json')) {
           stopRealtime();
@@ -1004,51 +1142,13 @@ export const cmsStore = {
 
       if (backendDisabled) return;
 
-      try {
-        if (typeof EventSource !== 'undefined') {
-          es = new EventSource('/api/cms/stream');
-          es.addEventListener('open', () => {
-            consecutiveErrors = 0;
-          });
-          es.addEventListener('cms_updated', () => {
-            consecutiveErrors = 0;
-            triggerHydrate();
-          });
-          es.onerror = () => {
-            consecutiveErrors += 1;
-            if (consecutiveErrors >= 3) {
-              es?.close();
-              es = null;
-            }
-          };
-        }
-      } catch {
-        es = null;
-      }
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      openSseStream();
 
-      // Lightweight version heartbeat for reverse proxies / Hostinger / multi-cloud environments
-      pollTimer = window.setInterval(async () => {
-        if (document.visibilityState !== 'visible' || backendDisabled) return;
-        try {
-          const res = await fetch('/api/cms/version', { cache: 'no-store' });
-          const contentType = res.headers.get('content-type') || '';
-          if (res.status === 404 || !contentType.includes('application/json')) {
-            stopRealtime();
-            return;
-          }
-          if (!res.ok) return;
-          const data = (await res.json()) as { _updatedAt?: number; updatedAt?: number };
-          const ts = typeof data._updatedAt === 'number' ? data._updatedAt : data.updatedAt;
-          if (typeof ts === 'number' && ts > lastKnownUpdatedAt) {
-            if (lastKnownUpdatedAt > 0) {
-              triggerHydrate();
-            }
-            lastKnownUpdatedAt = ts;
-          }
-        } catch {
-          // Ignore transient network errors
-        }
-      }, 15000);
+      // Lightweight visibility-gated version heartbeat for peak traffic & multi-instance setups
+      pollTimer = window.setInterval(() => {
+        void checkVersionHeartbeat();
+      }, 30_000);
     };
 
     void probeAndConnect();

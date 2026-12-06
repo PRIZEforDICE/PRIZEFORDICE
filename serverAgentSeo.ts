@@ -107,13 +107,14 @@ export function isStaticFileLikePath(rawPath: string): boolean {
     pathname.startsWith('/assets/') ||
     pathname.startsWith('/uploads/') ||
     pathname.startsWith('/src/') ||
-    pathname.startsWith('/@vite/') ||
+    pathname.startsWith('/@') ||
+    pathname.startsWith('/__') ||
     pathname.startsWith('/node_modules/')
   ) {
     return true;
   }
   const lastSeg = pathname.split('/').pop() || '';
-  return /\.[a-z0-9]{1,8}$/i.test(lastSeg);
+  return /\.[a-z0-9]{1,15}$/i.test(lastSeg);
 }
 
 export function resolveSiteOrigin(req?: Request): string {

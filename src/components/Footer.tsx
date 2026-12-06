@@ -6,6 +6,7 @@ import { cmsStore } from '../services/cmsStore';
 import { LOCKED_COPYRIGHT, MegaMenuColumn, SiteSettings } from '../types/cms';
 import { resolveOptimizedImageUrl } from '../utils/assetUrl';
 import { DiceMark, DicePrismStrip } from './DiceMark';
+import { PWAInstallButton } from './PWAInstallControls';
 
 interface FooterProps {
   settings: SiteSettings;
@@ -53,7 +54,7 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
   return (
     <footer
       id="footer"
-      className="pfd-cv-section relative bg-[#F7F7FA] dark:bg-[#0B0A10] border-t border-[#E6E3EF] dark:border-[#282438] py-12 sm:py-16"
+      className="pfd-cv-section relative bg-[#F7F7FA] dark:bg-[#0B0A10] border-t border-[#E6E3EF] dark:border-[#282438] pt-12 sm:pt-16 pb-[max(3rem,calc(3rem+env(safe-area-inset-bottom)))] sm:pb-[max(4rem,calc(4rem+env(safe-area-inset-bottom)))]"
     >
       <div
         aria-hidden="true"
@@ -139,6 +140,9 @@ export function Footer({ settings, columns, onNavigate, onOpenAdmin }: FooterPro
                 {settings.contactEmail || 'contact@prizefordice.com'}
               </a>
             </p>
+            <div className="pt-1">
+              <PWAInstallButton variant="footer" />
+            </div>
           </div>
 
           {/* Sitemap Columns */}
