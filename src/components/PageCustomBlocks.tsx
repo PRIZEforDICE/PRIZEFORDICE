@@ -5,7 +5,6 @@ import { lookupUiTranslation } from '../data/uiTranslations';
 import { lookupCmsCustomTranslation } from '../services/cmsStore';
 import { contentRepository } from '../services/contentRepository';
 import { CustomPageBlock, EditablePageKey } from '../types/cms';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
 import { isSafeHttpOrRelativeUrl, SmartMedia } from './SmartMedia';
 
 function pickTranslated(text: string | undefined, lang: string): string {
@@ -99,7 +98,7 @@ export function PageCustomBlocks({
                 {block.image && (
                   <div className="overflow-hidden rounded-2xl border border-[#E6E3EF]/80 dark:border-[#282438] aspect-[16/9] bg-[#FAF9FC] dark:bg-[#0D0C12]">
                     <SmartMedia
-                      src={resolveAppAssetUrl(block.image)}
+                      src={block.image}
                       alt={displayTitle || block.title}
                       className="w-full h-full object-cover"
                     />

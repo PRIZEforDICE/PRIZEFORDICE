@@ -11,7 +11,6 @@ import {
 } from '../data/artists';
 import { contentRepository } from '../services/contentRepository';
 import { PrizeGuideAccentTheme } from '../types/cms';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
 import { AncientTomeDocumentary } from './AncientTomeDocumentary';
 import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 import { SmartMedia } from './SmartMedia';
@@ -86,12 +85,15 @@ export function PrizeGuidePage({ onNavigate }: PrizeGuidePageProps) {
               className="overflow-hidden rounded-3xl border border-[#E6E3EF]/85 dark:border-[#282438] shadow-[0_22px_54px_-22px_rgba(109,74,255,0.28)] bg-white dark:bg-[#15131E]"
             >
               <SmartMedia
-                src={resolveAppAssetUrl(guideConfig.heroBannerImage)}
+                src={guideConfig.heroBannerImage}
                 alt={
                   isEn
                     ? "P'PRIZE Guide Banner"
                     : guideConfig.heroBannerAlt || 'แบนเนอร์คู่มือพี่ไพรซ์'
                 }
+                optWidth={1280}
+                loading="eager"
+                fetchPriority="high"
                 className="w-full aspect-[16/9] object-cover block"
               />
             </motion.div>
@@ -121,8 +123,9 @@ export function PrizeGuidePage({ onNavigate }: PrizeGuidePageProps) {
                     className="group relative overflow-hidden rounded-3xl border border-[#E6E3EF]/75 dark:border-[#2C2645] aspect-[16/9] sm:aspect-[16/10] w-full text-left cursor-pointer shadow-[0_18px_40px_-20px_rgba(34,33,42,0.35)]"
                   >
                     <SmartMedia
-                      src={resolveAppAssetUrl(banner.image)}
+                      src={banner.image || ''}
                       alt={titleText}
+                      optWidth={800}
                       className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105"
                     />
                     <div
@@ -176,8 +179,9 @@ export function PrizeGuidePage({ onNavigate }: PrizeGuidePageProps) {
                     className="rounded-3xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-4 sm:p-5 flex gap-4 items-start shadow-xs hover:border-[#6D4AFF]/55 transition-colors"
                   >
                     <SmartMedia
-                      src={resolveAppAssetUrl(member.photo)}
+                      src={member.photo || ''}
                       alt={member.stageName}
+                      optWidth={480}
                       className="w-20 h-24 rounded-2xl object-cover object-top shrink-0 border border-[#E6E3EF] dark:border-[#282438]"
                     />
                     <div className="min-w-0 flex-1 space-y-1.5">

@@ -295,7 +295,7 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
                       autoPlay={!isLightboxOpen}
                       loop
                       playsInline
-                      preload="auto"
+                      preload="metadata"
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
@@ -645,6 +645,7 @@ export function TodayUpdateSection({ items, websiteLogo, onNavigate }: TodayUpda
                       loop
                       playsInline
                       controls
+                      preload="metadata"
                       className="max-h-[88vh] max-w-[90vw] w-auto h-auto rounded-lg object-contain"
                     />
                   ) : (

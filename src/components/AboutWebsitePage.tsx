@@ -2,7 +2,7 @@ import { motion } from 'motion/react';
 import { ArrowRight, Calendar, Dices } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { SiteSettings } from '../types/cms';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { resolveAppAssetUrl, resolveOptimizedImageUrl } from '../utils/assetUrl';
 import { DicePrismStrip } from './DiceMark';
 import { PageCustomBlocks, usePageContent } from './PageCustomBlocks';
 
@@ -50,27 +50,63 @@ export function AboutWebsitePage({ settings, onNavigate }: AboutWebsitePageProps
               {settings.websiteLogo.includes('PRIZEFORDICEBKnoBG') || settings.websiteLogo.includes('PRIZEFORDICEWTnoBG') ? (
                 <div className="relative h-10 w-[104px] overflow-hidden flex items-center justify-center">
                   <img
-                    src={resolveAppAssetUrl('/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png')}
+                    src={resolveOptimizedImageUrl('/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png', 480)}
                     alt={settings.websiteName}
+                    decoding="async"
+                    onError={(e) => {
+                      const el = e.currentTarget;
+                      const direct = resolveAppAssetUrl('/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png');
+                      if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                        el.dataset.fb = '1';
+                        el.src = direct;
+                      }
+                    }}
                     className="block dark:hidden w-[136px] aspect-square max-w-none object-contain"
                   />
                   <img
-                    src={resolveAppAssetUrl('/assets/aistudio/PRIZEFORDICEWTnoBG_29681887.png')}
+                    src={resolveOptimizedImageUrl('/assets/aistudio/PRIZEFORDICEWTnoBG_29681887.png', 480)}
                     alt={settings.websiteName}
+                    decoding="async"
+                    onError={(e) => {
+                      const el = e.currentTarget;
+                      const direct = resolveAppAssetUrl('/assets/aistudio/PRIZEFORDICEWTnoBG_29681887.png');
+                      if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                        el.dataset.fb = '1';
+                        el.src = direct;
+                      }
+                    }}
                     className="hidden dark:block w-[136px] aspect-square max-w-none object-contain"
                   />
                 </div>
               ) : (
                 <img
-                  src={resolveAppAssetUrl(settings.websiteLogo)}
+                  src={resolveOptimizedImageUrl(settings.websiteLogo, 480)}
                   alt={settings.websiteName}
+                  decoding="async"
+                  onError={(e) => {
+                    const el = e.currentTarget;
+                    const direct = resolveAppAssetUrl(settings.websiteLogo);
+                    if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                      el.dataset.fb = '1';
+                      el.src = direct;
+                    }
+                  }}
                   className="h-10 w-auto object-contain dark:invert"
                 />
               )}
               <span className="text-[#E6E3EF] dark:text-[#342C54]">|</span>
               <img
-                src={resolveAppAssetUrl(settings.artistLogo)}
+                src={resolveOptimizedImageUrl(settings.artistLogo, 160)}
                 alt={settings.artistGroupName}
+                decoding="async"
+                onError={(e) => {
+                  const el = e.currentTarget;
+                  const direct = resolveAppAssetUrl(settings.artistLogo);
+                  if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                    el.dataset.fb = '1';
+                    el.src = direct;
+                  }
+                }}
                 className="w-10 h-10 rounded-xl object-cover border border-[#E6E3EF] dark:border-[#342C54]"
               />
             </div>

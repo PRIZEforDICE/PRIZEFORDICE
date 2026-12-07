@@ -131,6 +131,49 @@ registerRoute(
   })
 );
 
+// Cache immutable resized WebP responses from /api/media/opt so all site & gallery images load instantly
+registerRoute(
+  ({ request, url }) => {
+    if (request.method !== 'GET') return false;
+    if (request.headers.has('authorization')) return false;
+    if (url.origin !== self.location.origin) return false;
+    return url.pathname === '/api/media/opt';
+  },
+  new CacheFirst({
+    cacheName: 'pfd-optimized-media-v1',
+    plugins: [
+      new ExpirationPlugin({
+        maxEntries: 280,
+        maxAgeSeconds: 30 * 24 * 60 * 60,
+        purgeOnQuotaError: true,
+      }),
+    ],
+  })
+);
+
+// Cache static aistudio and uploaded image assets (never range-based video/audio streams)
+registerRoute(
+  ({ request, url }) => {
+    if (request.method !== 'GET') return false;
+    if (request.headers.has('authorization') || request.headers.has('range')) return false;
+    if (url.origin !== self.location.origin) return false;
+    if (isPrivateOrDynamicHost(url)) return false;
+    const isStaticImagePath =
+      url.pathname.startsWith('/assets/aistudio/') || url.pathname.startsWith('/uploads/');
+    return isStaticImagePath && /\.(?:png|jpe?g|webp|gif|svg|ico)$/i.test(url.pathname);
+  },
+  new StaleWhileRevalidate({
+    cacheName: 'pfd-public-images-v1',
+    plugins: [
+      new ExpirationPlugin({
+        maxEntries: 140,
+        maxAgeSeconds: 30 * 24 * 60 * 60,
+        purgeOnQuotaError: true,
+      }),
+    ],
+  })
+);
+
 // Cache hashed static build chunks (/assets/*.js, /assets/*.css, /assets/*.woff2)
 // Never cache /assets/aistudio/, /uploads/, /api/, /admin*, Supabase, or authorized requests
 registerRoute(

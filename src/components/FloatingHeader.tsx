@@ -56,6 +56,25 @@ interface FloatingHeaderProps {
   onNavigatePage: (href: string, targetId?: string) => void;
 }
 
+function prefetchRouteChunk(href: string) {
+  const pathOnly = (href || '').split('?')[0].replace(/\/+$/, '') || '/';
+  if (pathOnly === '/gallery' || pathOnly === '/dice/gallery') {
+    void import('./GallerySection');
+  } else if (pathOnly === '/schedule') {
+    void import('./ScheduleSection');
+  } else if (pathOnly === '/news') {
+    void import('./NewsSection');
+  } else if (pathOnly === '/works' || pathOnly.startsWith('/works/')) {
+    void import('./WorksSection');
+  } else if (pathOnly === '/dice' || pathOnly.startsWith('/dice/') || pathOnly === '/information') {
+    void import('./DicePages');
+  } else if (pathOnly === '/prize-guide') {
+    void import('./PrizeGuidePage');
+  } else if (pathOnly === '/search') {
+    void import('./SearchPage');
+  }
+}
+
 export function FloatingHeader({
   currentPath,
   websiteLogo,
@@ -153,10 +172,10 @@ export function FloatingHeader({
     >
       <div className="max-w-7xl mx-auto pointer-events-auto">
         <header
-          className={`relative flex items-center justify-between gap-2 sm:gap-4 h-[62px] sm:h-[68px] px-3.5 sm:px-5 rounded-3xl border transition-[background-color,border-color,box-shadow] duration-200 backdrop-blur-xl ${
+          className={`relative flex items-center justify-between gap-2 sm:gap-4 h-[62px] sm:h-[68px] px-3.5 sm:px-5 rounded-3xl border transition-[background-color,border-color,box-shadow] duration-200 backdrop-blur-md ${
             isScrolled || isMegaOpen
-              ? 'bg-white/82 dark:bg-[#15131E]/82 border-[#E2DCFF] dark:border-[#2F274B] shadow-[0_12px_34px_-12px_rgba(109,74,255,0.2)] dark:shadow-[0_14px_34px_-12px_rgba(0,0,0,0.55)]'
-              : 'bg-white/74 dark:bg-[#15131E]/74 border-[#E6E3EF]/85 dark:border-[#282438]/85 shadow-[0_6px_22px_-8px_rgba(109,74,255,0.12)]'
+              ? 'bg-white/88 dark:bg-[#15131E]/88 border-[#E2DCFF] dark:border-[#2F274B] shadow-[0_12px_34px_-12px_rgba(109,74,255,0.2)] dark:shadow-[0_14px_34px_-12px_rgba(0,0,0,0.55)]'
+              : 'bg-white/80 dark:bg-[#15131E]/80 border-[#E6E3EF]/85 dark:border-[#282438]/85 shadow-[0_6px_22px_-8px_rgba(109,74,255,0.12)]'
           }`}
         >
           <div
@@ -221,7 +240,13 @@ export function FloatingHeader({
                   href={item.href}
                   target={isExternal ? '_blank' : undefined}
                   rel={isExternal ? 'noreferrer' : undefined}
-                  onMouseEnter={() => setIsMegaOpen(false)}
+                  onMouseEnter={() => {
+                    setIsMegaOpen(false);
+                    if (!isExternal) prefetchRouteChunk(item.href);
+                  }}
+                  onFocus={() => {
+                    if (!isExternal) prefetchRouteChunk(item.href);
+                  }}
                   onClick={(e) => {
                     if (!isExternal) {
                       e.preventDefault();

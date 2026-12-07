@@ -21,9 +21,12 @@ import {
   LayoutGrid,
   Loader2,
   LogIn,
+  Mail,
   Menu,
   MessageCircle,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
   Plus,
   RefreshCw,
@@ -42,7 +45,16 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { FormEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FormEvent,
+  PointerEvent as ReactPointerEvent,
+  RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { Language, LANGUAGE_OPTIONS, useLanguage } from '../context/LanguageContext';
 import { useMemberAuth } from '../context/MemberAuthContext';
@@ -309,14 +321,14 @@ function deterministicShuffleWeight(id: string, seed: number): number {
   return h / 0xffffffff;
 }
 
-function getResponsiveColumnCount(width: number): number {
-  if (width >= 1536) return 5;
-  if (width >= 1280) return 4;
-  if (width >= 768) return 3;
+function getResponsiveColumnCount(containerWidth: number): number {
+  if (containerWidth >= 1420) return 5;
+  if (containerWidth >= 1060) return 4;
+  if (containerWidth >= 680) return 3;
   return 2;
 }
 
-function useGalleryColumnCount(): number {
+function useGalleryColumnCount(containerRef: RefObject<HTMLDivElement | null>): number {
   const [cols, setCols] = useState<number>(() =>
     typeof window !== 'undefined' ? getResponsiveColumnCount(window.innerWidth) : 4
   );
@@ -324,19 +336,34 @@ function useGalleryColumnCount(): number {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let rafId = 0;
-    const handleResize = () => {
+
+    const measure = () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       rafId = window.requestAnimationFrame(() => {
-        const next = getResponsiveColumnCount(window.innerWidth);
+        const targetWidth =
+          containerRef.current && containerRef.current.clientWidth > 0
+            ? containerRef.current.clientWidth
+            : window.innerWidth;
+        const next = getResponsiveColumnCount(targetWidth);
         setCols((prev) => (prev === next ? prev : next));
       });
     };
-    window.addEventListener('resize', handleResize, { passive: true });
+
+    measure();
+    window.addEventListener('resize', measure, { passive: true });
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      ro = new ResizeObserver(measure);
+      ro.observe(containerRef.current);
+    }
+
     return () => {
-      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('resize', measure);
+      if (ro) ro.disconnect();
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, []);
+  }, [containerRef]);
 
   return cols;
 }
@@ -559,9 +586,39 @@ export function GallerySection({
   const [activeUploaderKey, setActiveUploaderKey] = useState<string | null>(uploaderKeyFromRoute || null);
   const [showMyArchiveGuest, setShowMyArchiveGuest] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('pfd_gallery_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [visibleItemLimit, setVisibleItemLimit] = useState(40);
-  const masonryCols = useGalleryColumnCount();
+  const feedContainerRef = useRef<HTMLDivElement>(null);
+  const masonryCols = useGalleryColumnCount(feedContainerRef);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
+
+  const toggleDesktopSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('pfd_gallery_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!mobileSidebarOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileSidebarOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileSidebarOpen]);
 
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [pendingUploadAfterSignIn, setPendingUploadAfterSignIn] = useState(false);
@@ -3220,238 +3277,390 @@ export function GallerySection({
 
   // STANDALONE FULL-PAGE GALLERY SHELL (NO GLOBAL TOP NAV / NO FOOTER)
   if (isFullPage) {
-    const sidebarContent = (
-      <div className="flex flex-col h-full justify-between p-4">
-        <div className="space-y-5">
-          {/* PRIZE FOR DICE | GALLERY Official Logo (Significantly Enlarged) */}
-          <div className="flex items-center justify-between gap-2 px-0.5 pt-1">
-            <button
-              type="button"
-              onClick={handleGoHomeInGallery}
-              className="text-left cursor-pointer focus:outline-none group flex-1 min-w-0"
-              aria-label="PRIZE FOR DICE GALLERY"
-            >
-              <div className="relative h-10 xl:h-11 w-full max-w-[162px] overflow-hidden flex items-center justify-start">
-                <img
-                  src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYBK-Photoroom_61b5153e.png')}
-                  alt="PRIZE FOR DICE | GALLERY"
-                  className="block dark:hidden h-full w-full object-contain object-left transition-transform duration-200 group-hover:scale-[1.03]"
-                />
-                <img
-                  src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYWT-Photoroom_35bede9d.png')}
-                  alt="PRIZE FOR DICE | GALLERY"
-                  className="hidden dark:block h-full w-full object-contain object-left transition-transform duration-200 group-hover:scale-[1.03]"
-                />
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileSidebarOpen(false)}
-              className="lg:hidden w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#777584] hover:text-[#22212A] dark:hover:text-white cursor-pointer"
-              aria-label="ปิดเมนู"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+    const isHomeNavActive =
+      !initialUploadMode && !activeUploaderKey && !showMyArchiveGuest && galleryViewMode === 'home';
+    const isSearchNavActive =
+      !initialUploadMode && !activeUploaderKey && !showMyArchiveGuest && galleryViewMode === 'search';
+    const isMyArchiveNavActive =
+      showMyArchiveGuest || Boolean(memberUser && activeUploaderKey === `member:${memberUser.id}`);
 
-          {/* Primary Sidebar Navigation */}
-          <nav className="space-y-1.5 text-xs" aria-label="Gallery navigation">
-            <button
-              type="button"
-              onClick={handleGoHomeInGallery}
-              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full font-semibold transition-colors cursor-pointer ${
-                !initialUploadMode && !activeUploaderKey && !showMyArchiveGuest && galleryViewMode === 'home'
-                  ? 'bg-[#EFEAFF]/90 dark:bg-[#2A214B]/90 text-[#4930A8] dark:text-[#EFEAFF] border border-[#DFD6FF]/85 dark:border-[#3D316B] shadow-xs'
-                  : 'text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65'
+    const renderSidebarContent = (compact: boolean) => {
+      const navButtonClass = (active: boolean) =>
+        compact
+          ? `w-11 h-11 mx-auto flex items-center justify-center rounded-xl font-semibold transition-all cursor-pointer ${
+              active
+                ? 'bg-[#EFEAFF] dark:bg-[#2A214B] text-[#4930A8] dark:text-[#EFEAFF] border border-[#DFD6FF] dark:border-[#3D316B] shadow-xs'
+                : 'text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/70 dark:hover:bg-[#1D1831]/80 hover:text-[#4930A8] dark:hover:text-[#EFEAFF]'
+            }`
+          : `w-full h-10 flex items-center gap-2.5 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+              active
+                ? 'bg-[#EFEAFF] dark:bg-[#2A214B] text-[#4930A8] dark:text-[#EFEAFF] border border-[#DFD6FF] dark:border-[#3D316B] shadow-xs'
+                : 'text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/65 dark:hover:bg-[#1D1831]/75 hover:text-[#22212A] dark:hover:text-[#F4F3F8]'
+            }`;
+
+      const utilityButtonClass = compact
+        ? 'w-11 h-10 mx-auto flex items-center justify-center rounded-xl text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/70 dark:hover:bg-[#1D1831]/80 hover:text-[#4930A8] dark:hover:text-[#EFEAFF] transition-colors cursor-pointer'
+        : 'w-full h-9.5 flex items-center gap-2.5 px-3 rounded-xl text-xs font-medium text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/65 dark:hover:bg-[#1D1831]/75 hover:text-[#22212A] dark:hover:text-[#F4F3F8] transition-colors cursor-pointer whitespace-nowrap';
+
+      return (
+        <div
+          className={`flex flex-col h-full justify-between pb-[max(1rem,env(safe-area-inset-bottom))] ${
+            compact ? 'px-2.5 py-3.5' : 'p-4'
+          }`}
+        >
+          <div className="space-y-4">
+            {/* Brand Header + Collapse/Close Control */}
+            <div
+              className={`flex items-center ${
+                compact ? 'flex-col gap-2.5 pt-0.5' : 'justify-between gap-2 pt-0.5 px-0.5'
               }`}
             >
-              <Home className="w-4 h-4 shrink-0" />
-              <span>{isEn ? 'Home' : 'หน้าแรก'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenGallerySearch}
-              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full font-semibold transition-colors cursor-pointer ${
-                !initialUploadMode && !activeUploaderKey && !showMyArchiveGuest && galleryViewMode === 'search'
-                  ? 'bg-[#EFEAFF]/90 dark:bg-[#2A214B]/90 text-[#4930A8] dark:text-[#EFEAFF] border border-[#DFD6FF]/85 dark:border-[#3D316B] shadow-xs'
-                  : 'text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65'
-              }`}
-            >
-              <Search className="w-4 h-4 shrink-0" />
-              <span>{isEn ? 'Search' : 'ค้นหา'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setMobileSidebarOpen(false);
-                if (memberUser) {
-                  openUploaderProfile(`member:${memberUser.id}`);
-                } else {
-                  setActiveUploaderKey(null);
-                  setGalleryViewMode('home');
-                  setShowMyArchiveGuest(true);
-                  if (initialUploadMode && onNavigate) {
-                    onNavigate('/gallery');
-                  }
-                }
-              }}
-              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full font-semibold transition-colors cursor-pointer ${
-                showMyArchiveGuest || (memberUser && activeUploaderKey === `member:${memberUser.id}`)
-                  ? 'bg-[#EFEAFF]/90 dark:bg-[#2A214B]/90 text-[#4930A8] dark:text-[#EFEAFF] border border-[#DFD6FF]/85 dark:border-[#3D316B] shadow-xs'
-                  : 'text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65'
-              }`}
-            >
-              <FolderHeart className="w-4 h-4 shrink-0" />
-              <span>{isEn ? 'My Archive' : 'คลังของฉัน'}</span>
-            </button>
-          </nav>
-
-          {/* Primary Upload CTA */}
-          <button
-            type="button"
-            onClick={openUploadExperience}
-            className="w-full py-2.5 px-4 rounded-full bg-[#6D4AFF] hover:bg-[#5A34EC] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-[0_12px_26px_-10px_rgba(109,74,255,0.65)] transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{isEn ? 'Upload Media' : 'เพิ่มรูปภาพ / วิดีโอ'}</span>
-          </button>
-        </div>
-
-        {/* Bottom Utility Links */}
-        <div className="space-y-1.5 pt-4 border-t border-[#E6E3EF]/70 dark:border-[#242034] text-xs">
-          {memberUser ? (
-            <button
-              type="button"
-              onClick={openMemberDashboard}
-              className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-[#EFEAFF]/80 dark:bg-[#241D3D]/80 border border-[#DFD6FF]/75 dark:border-[#382D60] text-[#4930A8] dark:text-[#D5C9FF] font-semibold cursor-pointer"
-            >
-              {memberUser.avatarUrl ? (
-                <img
-                  src={resolveOptimizedImageUrl(memberUser.avatarUrl, 160)}
-                  alt={memberUser.displayName}
-                  referrerPolicy="no-referrer"
-                  onError={(e) => {
-                    const img = e.currentTarget;
-                    const direct = resolveAppAssetUrl(memberUser.avatarUrl || '');
-                    if (img.dataset.fallbackApplied !== '1' && direct && img.src !== direct) {
-                      img.dataset.fallbackApplied = '1';
-                      img.src = direct;
-                    }
-                  }}
-                  className="w-5 h-5 rounded-full object-cover shrink-0"
-                />
+              {compact ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleGoHomeInGallery}
+                    title="PRIZE FOR DICE | GALLERY"
+                    aria-label="PRIZE FOR DICE GALLERY"
+                    className="w-11 h-11 rounded-2xl bg-[#EFEAFF] dark:bg-[#241D3D] border border-[#DFD6FF] dark:border-[#3A2F63] flex items-center justify-center text-[#6D4AFF] dark:text-[#C5B6FF] hover:scale-[1.03] transition-transform cursor-pointer"
+                  >
+                    <DiceMark className="w-5 h-5" pips={5} colorful />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleDesktopSidebar}
+                    title={isEn ? 'Expand sidebar' : 'กางแถบเมนู'}
+                    aria-label={isEn ? 'Expand sidebar' : 'กางแถบเมนู'}
+                    className="hidden lg:inline-flex w-11 h-9 rounded-xl border border-[#E6E2F3] dark:border-[#2C2544] bg-[#F8F6FF] dark:bg-[#1B172B] items-center justify-center text-[#5A566B] dark:text-[#B9B4CC] hover:text-[#6D4AFF] hover:border-[#6D4AFF]/50 transition-colors cursor-pointer"
+                  >
+                    <PanelLeftOpen className="w-4 h-4" />
+                  </button>
+                </>
               ) : (
-                <UserCheck className="w-4 h-4 shrink-0 text-[#6D4AFF]" />
+                <>
+                  <button
+                    type="button"
+                    onClick={handleGoHomeInGallery}
+                    className="text-left cursor-pointer focus:outline-none group flex-1 min-w-0"
+                    aria-label="PRIZE FOR DICE GALLERY"
+                  >
+                    <div className="relative h-9.5 xl:h-10.5 w-full max-w-[158px] overflow-hidden flex items-center justify-start">
+                      <img
+                        src={resolveOptimizedImageUrl('/assets/aistudio/PRIZEGALLERYBK-Photoroom_61b5153e.png', 480)}
+                        alt="PRIZE FOR DICE | GALLERY"
+                        decoding="async"
+                        onError={(e) => {
+                          const el = e.currentTarget;
+                          const direct = resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYBK-Photoroom_61b5153e.png');
+                          if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                            el.dataset.fb = '1';
+                            el.src = direct;
+                          }
+                        }}
+                        className="block dark:hidden h-full w-full object-contain object-left transition-transform duration-200 group-hover:scale-[1.03]"
+                      />
+                      <img
+                        src={resolveOptimizedImageUrl('/assets/aistudio/PRIZEGALLERYWT-Photoroom_35bede9d.png', 480)}
+                        alt="PRIZE FOR DICE | GALLERY"
+                        decoding="async"
+                        onError={(e) => {
+                          const el = e.currentTarget;
+                          const direct = resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYWT-Photoroom_35bede9d.png');
+                          if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                            el.dataset.fb = '1';
+                            el.src = direct;
+                          }
+                        }}
+                        className="hidden dark:block h-full w-full object-contain object-left transition-transform duration-200 group-hover:scale-[1.03]"
+                      />
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleDesktopSidebar}
+                    title={isEn ? 'Collapse sidebar' : 'พับแถบเมนู'}
+                    aria-label={isEn ? 'Collapse sidebar' : 'พับแถบเมนู'}
+                    className="hidden lg:inline-flex w-8 h-8 rounded-xl border border-[#E6E2F3] dark:border-[#2C2544] bg-[#F8F6FF] dark:bg-[#1B172B] items-center justify-center text-[#5A566B] dark:text-[#B9B4CC] hover:text-[#6D4AFF] hover:border-[#6D4AFF]/50 transition-colors cursor-pointer shrink-0"
+                  >
+                    <PanelLeftClose className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileSidebarOpen(false)}
+                    className="lg:hidden w-9 h-9 rounded-xl border border-[#E6E2F3] dark:border-[#2C2544] inline-flex items-center justify-center text-[#777584] hover:text-[#22212A] dark:hover:text-white cursor-pointer shrink-0"
+                    aria-label={isEn ? 'Close menu' : 'ปิดเมนู'}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </>
               )}
-              <span className="truncate">{memberUser.displayName}</span>
-              <PrizeVerifiedBadge size="xs" />
-            </button>
-          ) : (
+            </div>
+
+            {/* Primary Upload CTA */}
             <button
               type="button"
-              onClick={() => goToLoginWithReturn('/login', '/gallery')}
-              className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-[#EFEAFF]/65 dark:bg-[#241D3D]/65 border border-[#DFD6FF]/70 dark:border-[#382D60] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF] dark:hover:bg-[#2F2552] font-semibold transition-colors cursor-pointer"
+              onClick={openUploadExperience}
+              title={isEn ? 'Upload Media' : 'เพิ่มรูปภาพ / วิดีโอ'}
+              aria-label={isEn ? 'Upload Media' : 'เพิ่มรูปภาพ / วิดีโอ'}
+              className={
+                compact
+                  ? 'w-11 h-11 mx-auto rounded-xl bg-[#6D4AFF] hover:bg-[#5A34EC] text-white flex items-center justify-center shadow-[0_10px_22px_-8px_rgba(109,74,255,0.65)] transition-colors cursor-pointer'
+                  : 'w-full h-10 px-3.5 rounded-xl bg-[#6D4AFF] hover:bg-[#5A34EC] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-[0_12px_26px_-10px_rgba(109,74,255,0.65)] transition-colors cursor-pointer whitespace-nowrap'
+              }
             >
-              <LogIn className="w-4 h-4 shrink-0" />
-              <span>{isEn ? 'Sign In' : 'เข้าสู่ระบบ'}</span>
+              <Plus className="w-4 h-4 shrink-0" />
+              {!compact && <span>{isEn ? 'Upload Media' : 'เพิ่มรูปภาพ / วิดีโอ'}</span>}
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setMobileSidebarOpen(false);
-              onNavigate?.('/terms');
-            }}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-full text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65 font-medium transition-colors cursor-pointer"
-          >
-            <FileText className="w-4 h-4 shrink-0" />
-            <span>{isEn ? 'Terms of Service' : 'เงื่อนไขการใช้งาน'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setMobileSidebarOpen(false);
-              onNavigate?.('/help');
-            }}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-full text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65 font-medium transition-colors cursor-pointer"
-          >
-            <HelpCircle className="w-4 h-4 shrink-0" />
-            <span>{isEn ? 'Help' : 'ช่วยเหลือ'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setMobileSidebarOpen(false);
-              onNavigate?.('/');
-            }}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-full text-[#5A566B] dark:text-[#A19DB2] hover:bg-[#EFEAFF]/55 dark:hover:bg-[#1D1831]/65 font-medium transition-colors cursor-pointer"
-          >
-            <ExternalLink className="w-4 h-4 shrink-0" />
-            <span>{isEn ? 'Back to Main Site' : 'กลับสู่เว็บไซต์หลัก'}</span>
-          </button>
-
-          <div className="flex items-center justify-between gap-2 pt-2 px-1">
-            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#EFEAFF]/70 dark:bg-[#231C3E]/70 border border-[#DFD6FF]/75 dark:border-[#392E63] text-[11px] font-semibold text-[#4930A8] dark:text-[#D5C9FF]">
-              <Globe className="w-3.5 h-3.5 shrink-0" />
-              <select
-                value={lang}
-                onChange={(e) => setLang(e.target.value as Language)}
-                aria-label={isEn ? 'Select language' : 'เลือกภาษา'}
-                className="bg-transparent text-[11px] font-semibold focus:outline-none cursor-pointer pr-1"
-              >
-                {LANGUAGE_OPTIONS.map((opt) => (
-                  <option key={opt.code} value={opt.code} className="bg-white dark:bg-[#191529] text-[#22212A] dark:text-[#F4F3F8]">
-                    {opt.shortLabel} · {opt.nativeLabel}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {onToggleTheme && (
+            {/* Primary Sidebar Navigation */}
+            <nav className="space-y-1 pt-1 border-t border-[#ECE8F6]/85 dark:border-[#252039]" aria-label="Gallery navigation">
               <button
                 type="button"
-                onClick={onToggleTheme}
-                aria-label={isDark ? 'โหมดสว่าง' : 'โหมดมืด'}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EFEAFF]/70 dark:bg-[#231C3E]/70 border border-[#DFD6FF]/75 dark:border-[#392E63] text-[11px] font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:border-[#6D4AFF] cursor-pointer"
+                onClick={handleGoHomeInGallery}
+                title={isEn ? 'Home' : 'หน้าแรก'}
+                aria-label={isEn ? 'Home' : 'หน้าแรก'}
+                aria-current={isHomeNavActive ? 'page' : undefined}
+                className={navButtonClass(isHomeNavActive)}
               >
-                {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-                <span>{isDark ? 'Light' : 'Dark'}</span>
+                <Home className="w-4 h-4 shrink-0" />
+                {!compact && <span className="truncate">{isEn ? 'Home' : 'หน้าแรก'}</span>}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenGallerySearch}
+                title={isEn ? 'Search' : 'ค้นหา'}
+                aria-label={isEn ? 'Search' : 'ค้นหา'}
+                aria-current={isSearchNavActive ? 'page' : undefined}
+                className={navButtonClass(isSearchNavActive)}
+              >
+                <Search className="w-4 h-4 shrink-0" />
+                {!compact && <span className="truncate">{isEn ? 'Search' : 'ค้นหา'}</span>}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  if (memberUser) {
+                    openUploaderProfile(`member:${memberUser.id}`);
+                  } else {
+                    setActiveUploaderKey(null);
+                    setGalleryViewMode('home');
+                    setShowMyArchiveGuest(true);
+                    if (initialUploadMode && onNavigate) {
+                      onNavigate('/gallery');
+                    }
+                  }
+                }}
+                title={isEn ? 'My Archive' : 'คลังของฉัน'}
+                aria-label={isEn ? 'My Archive' : 'คลังของฉัน'}
+                aria-current={isMyArchiveNavActive ? 'page' : undefined}
+                className={navButtonClass(isMyArchiveNavActive)}
+              >
+                <FolderHeart className="w-4 h-4 shrink-0" />
+                {!compact && <span className="truncate">{isEn ? 'My Archive' : 'คลังของฉัน'}</span>}
+              </button>
+            </nav>
+          </div>
+
+          {/* Bottom Unified Utility Links */}
+          <div className="space-y-1.5 pt-3 border-t border-[#ECE8F6]/90 dark:border-[#252039]">
+            {memberUser ? (
+              <button
+                type="button"
+                onClick={openMemberDashboard}
+                title={`${memberUser.displayName} · ${isEn ? 'My Dashboard' : 'แดชบอร์ด'}`}
+                aria-label={memberUser.displayName}
+                className={
+                  compact
+                    ? 'w-11 h-11 mx-auto flex items-center justify-center rounded-xl bg-[#EFEAFF] dark:bg-[#241D3D] border border-[#DFD6FF] dark:border-[#382D60] text-[#4930A8] dark:text-[#D5C9FF] cursor-pointer'
+                    : 'w-full h-10 flex items-center gap-2.5 px-3 rounded-xl bg-[#EFEAFF]/85 dark:bg-[#241D3D]/85 border border-[#DFD6FF]/80 dark:border-[#382D60] text-xs text-[#4930A8] dark:text-[#D5C9FF] font-semibold cursor-pointer hover:border-[#6D4AFF]'
+                }
+              >
+                {memberUser.avatarUrl ? (
+                  <img
+                    src={resolveOptimizedImageUrl(memberUser.avatarUrl, 160)}
+                    alt={memberUser.displayName}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      const direct = resolveAppAssetUrl(memberUser.avatarUrl || '');
+                      if (img.dataset.fallbackApplied !== '1' && direct && img.src !== direct) {
+                        img.dataset.fallbackApplied = '1';
+                        img.src = direct;
+                      }
+                    }}
+                    className="w-5 h-5 rounded-full object-cover shrink-0"
+                  />
+                ) : (
+                  <UserCheck className="w-4 h-4 shrink-0 text-[#6D4AFF]" />
+                )}
+                {!compact && (
+                  <>
+                    <span className="truncate flex-1 text-left">{memberUser.displayName}</span>
+                    <PrizeVerifiedBadge size="xs" />
+                  </>
+                )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => goToLoginWithReturn('/login', '/gallery')}
+                title={isEn ? 'Sign In' : 'เข้าสู่ระบบ'}
+                aria-label={isEn ? 'Sign In' : 'เข้าสู่ระบบ'}
+                className={
+                  compact
+                    ? 'w-11 h-10 mx-auto flex items-center justify-center rounded-xl bg-[#EFEAFF]/80 dark:bg-[#241D3D]/80 border border-[#DFD6FF]/75 dark:border-[#382D60] text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF] transition-colors cursor-pointer'
+                    : 'w-full h-10 flex items-center gap-2.5 px-3 rounded-xl bg-[#EFEAFF]/75 dark:bg-[#241D3D]/75 border border-[#DFD6FF]/75 dark:border-[#382D60] text-xs text-[#4930A8] dark:text-[#D5C9FF] hover:bg-[#E4DBFF] dark:hover:bg-[#2F2552] font-semibold transition-colors cursor-pointer whitespace-nowrap'
+                }
+              >
+                <LogIn className="w-4 h-4 shrink-0" />
+                {!compact && <span>{isEn ? 'Sign In' : 'เข้าสู่ระบบ'}</span>}
               </button>
             )}
-          </div>
-          <div className="px-1 pt-1 flex items-center justify-between text-[10px] text-[#777584]/45 dark:text-[#9691A8]/40">
-            <a
-              href="/letter-to-sonray"
-              onClick={(e) => {
-                if (onNavigate) {
-                  e.preventDefault();
-                  onNavigate('/letter-to-sonray');
-                }
-              }}
-              className="hover:text-[#777584]/85 dark:hover:text-[#9691A8]/80 transition-colors"
-            >
-              จดหมายถึงซันเรย์
-            </a>
+
+            <div className="space-y-0.5 pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  onNavigate?.('/terms');
+                }}
+                title={isEn ? 'Terms of Service' : 'เงื่อนไขการใช้งาน'}
+                aria-label={isEn ? 'Terms of Service' : 'เงื่อนไขการใช้งาน'}
+                className={utilityButtonClass}
+              >
+                <FileText className="w-4 h-4 shrink-0" />
+                {!compact && <span className="truncate">{isEn ? 'Terms of Service' : 'เงื่อนไขการใช้งาน'}</span>}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  onNavigate?.('/help');
+                }}
+                title={isEn ? 'Help' : 'ช่วยเหลือ'}
+                aria-label={isEn ? 'Help' : 'ช่วยเหลือ'}
+                className={utilityButtonClass}
+              >
+                <HelpCircle className="w-4 h-4 shrink-0" />
+                {!compact && <span className="truncate">{isEn ? 'Help' : 'ช่วยเหลือ'}</span>}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  onNavigate?.('/letter-to-sonray');
+                }}
+                title={isEn ? 'Letter to Sonray' : 'จดหมายถึงซันเรย์'}
+                aria-label={isEn ? 'Letter to Sonray' : 'จดหมายถึงซันเรย์'}
+                className={utilityButtonClass}
+              >
+                <Mail className="w-4 h-4 shrink-0" />
+                {!compact && <span className="truncate">{isEn ? 'Letter to Sonray' : 'จดหมายถึงซันเรย์'}</span>}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  onNavigate?.('/');
+                }}
+                title={isEn ? 'Back to Main Site' : 'กลับสู่เว็บไซต์หลัก'}
+                aria-label={isEn ? 'Back to Main Site' : 'กลับสู่เว็บไซต์หลัก'}
+                className={utilityButtonClass}
+              >
+                <ExternalLink className="w-4 h-4 shrink-0" />
+                {!compact && <span className="truncate">{isEn ? 'Back to Main Site' : 'กลับสู่เว็บไซต์หลัก'}</span>}
+              </button>
+            </div>
+
+            {compact ? (
+              <div className="flex flex-col items-center gap-1.5 pt-1.5 border-t border-[#ECE8F6]/85 dark:border-[#252039]">
+                <label
+                  title={isEn ? 'Select language' : 'เลือกภาษา'}
+                  className="relative w-11 h-9 rounded-xl bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[10px] font-bold text-[#4930A8] dark:text-[#D5C9FF] flex items-center justify-center cursor-pointer"
+                >
+                  <span>{lang.toUpperCase()}</span>
+                  <select
+                    value={lang}
+                    onChange={(e) => setLang(e.target.value as Language)}
+                    aria-label={isEn ? 'Select language' : 'เลือกภาษา'}
+                    className="absolute inset-0 opacity-0 cursor-pointer"
+                  >
+                    {LANGUAGE_OPTIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code} className="bg-white dark:bg-[#191529] text-[#22212A] dark:text-[#F4F3F8]">
+                        {opt.shortLabel} · {opt.nativeLabel}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {onToggleTheme && (
+                  <button
+                    type="button"
+                    onClick={onToggleTheme}
+                    title={isDark ? (isEn ? 'Light mode' : 'โหมดสว่าง') : (isEn ? 'Dark mode' : 'โหมดมืด')}
+                    aria-label={isDark ? 'โหมดสว่าง' : 'โหมดมืด'}
+                    className="w-11 h-9 rounded-xl bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] hover:border-[#6D4AFF] flex items-center justify-center cursor-pointer"
+                  >
+                    {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-[#ECE8F6]/85 dark:border-[#252039]">
+                <label className="h-9 inline-flex items-center justify-center gap-1 px-2 rounded-xl bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[11px] font-semibold text-[#4930A8] dark:text-[#D5C9FF] min-w-0 cursor-pointer">
+                  <Globe className="w-3.5 h-3.5 shrink-0" />
+                  <select
+                    value={lang}
+                    onChange={(e) => setLang(e.target.value as Language)}
+                    aria-label={isEn ? 'Select language' : 'เลือกภาษา'}
+                    className="bg-transparent text-[11px] font-semibold focus:outline-none cursor-pointer min-w-0 truncate"
+                  >
+                    {LANGUAGE_OPTIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code} className="bg-white dark:bg-[#191529] text-[#22212A] dark:text-[#F4F3F8]">
+                        {opt.shortLabel}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {onToggleTheme && (
+                  <button
+                    type="button"
+                    onClick={onToggleTheme}
+                    aria-label={isDark ? 'โหมดสว่าง' : 'โหมดมืด'}
+                    className="h-9 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-xl bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[11px] font-semibold text-[#4930A8] dark:text-[#D5C9FF] hover:border-[#6D4AFF] cursor-pointer whitespace-nowrap"
+                  >
+                    {isDark ? <Sun className="w-3.5 h-3.5 shrink-0" /> : <Moon className="w-3.5 h-3.5 shrink-0" />}
+                    <span>{isDark ? 'Light' : 'Dark'}</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
-      </div>
-    );
+      );
+    };
 
     return (
-      <div className="relative min-h-screen bg-[#ECE9F6]/75 dark:bg-[#0D0B14] text-[#22212A] dark:text-[#F4F3F8] flex overflow-x-hidden">
+      <div className="relative min-h-screen bg-[#ECE9F6]/75 dark:bg-[#0D0B14] text-[#22212A] dark:text-[#F4F3F8] flex overflow-x-clip">
         {/* Floating Colorless Translucent Crystal Dice Background */}
         <GalleryCrystalDiceBg />
 
-        {/* Desktop Left Sidebar */}
-        <aside className="hidden lg:block w-64 xl:w-72 shrink-0 bg-white/92 dark:bg-[#13111C]/92 border-r border-white/75 dark:border-[#322B4A]/80 sticky top-0 h-screen overflow-y-auto z-20">
-          {sidebarContent}
+        {/* Desktop Left Sidebar (Collapsible Rail <-> Full Sidebar) */}
+        <aside
+          aria-label="Gallery sidebar"
+          className={`hidden lg:block shrink-0 bg-white/90 dark:bg-[#13111C]/92 backdrop-blur-xl border-r border-[#E4DFF3]/90 dark:border-[#2C2544]/90 sticky top-0 h-screen overflow-y-auto overflow-x-hidden z-20 transition-[width] duration-200 ease-out ${
+            sidebarCollapsed ? 'w-[76px]' : 'w-64 xl:w-[272px]'
+          }`}
+        >
+          {renderSidebarContent(sidebarCollapsed)}
         </aside>
 
-        {/* Mobile Drawer Sidebar */}
+        {/* Mobile & Tablet Slide-Out Drawer Sidebar */}
         <AnimatePresence>
           {mobileSidebarOpen && (
             <motion.div
@@ -3469,9 +3678,9 @@ export function GallerySection({
                 exit={{ x: '-100%' }}
                 transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-72 max-w-[84vw] h-full bg-white/95 dark:bg-[#13111C]/95 border-r border-white/75 dark:border-[#322B4A]/80 shadow-2xl overflow-y-auto"
+                className="w-[min(288px,86vw)] h-full bg-white/95 dark:bg-[#13111C]/95 backdrop-blur-xl border-r border-[#E4DFF3]/90 dark:border-[#2C2544]/90 shadow-2xl overflow-y-auto"
               >
-                {sidebarContent}
+                {renderSidebarContent(false)}
               </motion.aside>
             </motion.div>
           )}
@@ -3479,60 +3688,92 @@ export function GallerySection({
 
         {/* Right Main Content Area */}
         <div className="relative z-10 flex-1 min-w-0 flex flex-col">
-          {/* Mobile Top Bar */}
-          <div className="lg:hidden sticky top-0 z-30 bg-white/92 dark:bg-[#13111C]/92 border-b border-white/75 dark:border-[#2E2747]/80 px-4 py-2.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => setMobileSidebarOpen(true)}
-                aria-label="เปิดเมนู Gallery"
-                className="w-9 h-9 rounded-full bg-[#EFEAFF]/70 dark:bg-[#231C3E]/70 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] inline-flex items-center justify-center shrink-0 cursor-pointer"
-              >
-                <Menu className="w-4 h-4" />
-              </button>
-              <button type="button" onClick={handleGoHomeInGallery} className="cursor-pointer min-w-0">
-                <div className="relative h-8 sm:h-9 w-[124px] sm:w-[144px] overflow-hidden flex items-center justify-start">
-                  <img
-                    src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYBK-Photoroom_61b5153e.png')}
-                    alt="PRIZE FOR DICE | GALLERY"
-                    className="block dark:hidden h-full w-full object-contain object-left"
-                  />
-                  <img
-                    src={resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYWT-Photoroom_35bede9d.png')}
-                    alt="PRIZE FOR DICE | GALLERY"
-                    className="hidden dark:block h-full w-full object-contain object-left"
-                  />
-                </div>
-              </button>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <label className="inline-flex items-center gap-1 h-9 px-2.5 rounded-full bg-[#EFEAFF]/70 dark:bg-[#231C3E]/70 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] text-[11px] font-semibold shrink-0">
-                <Globe className="w-3.5 h-3.5 shrink-0" />
-                <select
-                  value={lang}
-                  onChange={(e) => setLang(e.target.value as Language)}
-                  aria-label={isEn ? 'Switch language' : 'สลับภาษา'}
-                  className="bg-transparent text-[11px] font-semibold focus:outline-none cursor-pointer"
+          {/* Mobile & Tablet Top Bar */}
+          <header className="lg:hidden sticky top-0 z-30 bg-white/92 dark:bg-[#13111C]/92 backdrop-blur-xl border-b border-[#E4DFF3]/90 dark:border-[#2C2544]/90 px-3 sm:px-5 pt-[env(safe-area-inset-top)]">
+            <div className="h-14 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setMobileSidebarOpen(true)}
+                  aria-label={isEn ? 'Open Gallery menu' : 'เปิดเมนู Gallery'}
+                  className="w-10 h-10 rounded-xl bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] inline-flex items-center justify-center shrink-0 cursor-pointer"
                 >
-                  {LANGUAGE_OPTIONS.map((opt) => (
-                    <option key={opt.code} value={opt.code} className="bg-white dark:bg-[#191529] text-[#22212A] dark:text-[#F4F3F8]">
-                      {opt.shortLabel}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                onClick={openUploadExperience}
-                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#6D4AFF]/88 text-white text-xs font-bold shadow-xs cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{isEn ? 'Upload' : 'เพิ่มรูป'}</span>
-              </button>
+                  <Menu className="w-4 h-4" />
+                </button>
+                <button type="button" onClick={handleGoHomeInGallery} className="cursor-pointer min-w-0">
+                  <div className="relative h-7 sm:h-8 w-[108px] sm:w-[140px] overflow-hidden flex items-center justify-start">
+                    <img
+                      src={resolveOptimizedImageUrl('/assets/aistudio/PRIZEGALLERYBK-Photoroom_61b5153e.png', 480)}
+                      alt="PRIZE FOR DICE | GALLERY"
+                      decoding="async"
+                      onError={(e) => {
+                        const el = e.currentTarget;
+                        const direct = resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYBK-Photoroom_61b5153e.png');
+                        if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                          el.dataset.fb = '1';
+                          el.src = direct;
+                        }
+                      }}
+                      className="block dark:hidden h-full w-full object-contain object-left"
+                    />
+                    <img
+                      src={resolveOptimizedImageUrl('/assets/aistudio/PRIZEGALLERYWT-Photoroom_35bede9d.png', 480)}
+                      alt="PRIZE FOR DICE | GALLERY"
+                      decoding="async"
+                      onError={(e) => {
+                        const el = e.currentTarget;
+                        const direct = resolveAppAssetUrl('/assets/aistudio/PRIZEGALLERYWT-Photoroom_35bede9d.png');
+                        if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                          el.dataset.fb = '1';
+                          el.src = direct;
+                        }
+                      }}
+                      className="hidden dark:block h-full w-full object-contain object-left"
+                    />
+                  </div>
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleOpenGallerySearch}
+                  aria-label={isEn ? 'Search' : 'ค้นหา'}
+                  className="w-9 h-9 rounded-xl bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] inline-flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+                <label className="inline-flex items-center gap-1 h-9 px-2 rounded-xl bg-[#EFEAFF]/75 dark:bg-[#231C3E]/75 border border-[#DFD6FF]/80 dark:border-[#392E63] text-[#4930A8] dark:text-[#D5C9FF] text-[11px] font-semibold shrink-0">
+                  <Globe className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                  <select
+                    value={lang}
+                    onChange={(e) => setLang(e.target.value as Language)}
+                    aria-label={isEn ? 'Switch language' : 'สลับภาษา'}
+                    className="bg-transparent text-[11px] font-semibold focus:outline-none cursor-pointer"
+                  >
+                    {LANGUAGE_OPTIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code} className="bg-white dark:bg-[#191529] text-[#22212A] dark:text-[#F4F3F8]">
+                        {opt.shortLabel}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={openUploadExperience}
+                  aria-label={isEn ? 'Upload' : 'เพิ่มรูป'}
+                  className="inline-flex items-center gap-1 h-9 px-3 rounded-xl bg-[#6D4AFF] hover:bg-[#5A34EC] text-white text-xs font-bold shadow-xs cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden xs:inline sm:inline">{isEn ? 'Upload' : 'เพิ่มรูป'}</span>
+                </button>
+              </div>
             </div>
-          </div>
+          </header>
 
-          <div className="flex-1 p-4 sm:p-6 space-y-5">
+          <div
+            ref={feedContainerRef}
+            className="flex-1 p-3 sm:p-5 lg:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 sm:space-y-5 min-w-0"
+          >
             {initialUploadMode ? (
               renderUploadScreenContent()
             ) : showMyArchiveGuest && !memberUser ? (
@@ -3843,10 +4084,10 @@ export function GallerySection({
               </motion.div>
             ) : (
               <>
-                {/* Sticky Search + "สำหรับคุณ" Pill + Member Circular Chips */}
-                <div className="sticky top-0 lg:top-3 z-20 rounded-3xl bg-white/94 dark:bg-[#14111E]/94 border border-white/80 dark:border-[#322B4A]/80 p-3 sm:p-4 shadow-[0_14px_38px_-20px_rgba(109,74,255,0.2)] space-y-3">
+                {/* Search + "สำหรับคุณ" Pill + Member Circular Chips */}
+                <div className="lg:sticky lg:top-3 z-20 rounded-2xl sm:rounded-3xl bg-white/94 dark:bg-[#14111E]/94 border border-[#E4DFF3]/90 dark:border-[#322B4A]/85 p-3 sm:p-4 shadow-[0_14px_38px_-20px_rgba(109,74,255,0.2)] space-y-3">
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                    <div className="relative flex-1">
+                    <div className="relative flex-1 min-w-0">
                       <Search className="w-4 h-4 text-[#6D4AFF] absolute left-4 top-1/2 -translate-y-1/2" />
                       <input
                         ref={searchInputRef}
@@ -3858,7 +4099,7 @@ export function GallerySection({
                             ? 'Search members, events, tags, or uploader credits...'
                             : 'ค้นหาเมมเบอร์ งาน แท็ก หรือคำอธิบาย...'
                         }
-                        className="w-full h-11 pl-10 pr-9 rounded-full bg-white/62 dark:bg-[#1B172B]/65 border border-[#E4DDFB] dark:border-[#342B59] text-xs sm:text-sm text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
+                        className="w-full h-11 pl-10 pr-9 rounded-full bg-white/62 dark:bg-[#1B172B]/65 border border-[#E4DDFB] dark:border-[#342B59] text-sm text-[#22212A] dark:text-[#F4F3F8] focus:outline-none focus:border-[#6D4AFF]"
                       />
                       {searchQuery && (
                         <button
@@ -3872,11 +4113,11 @@ export function GallerySection({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+                    <div className="flex items-center justify-between sm:justify-start gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={() => setForYouMode((prev) => !prev)}
-                        className={`inline-flex items-center gap-1.5 h-11 px-4 rounded-full text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-10 sm:h-11 px-4 rounded-full text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                           forYouMode
                             ? 'bg-[#6D4AFF]/90 border-[#6D4AFF] text-white shadow-[0_10px_24px_-10px_rgba(109,74,255,0.65)]'
                             : 'bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border-[#DFD6FF]/85 dark:border-[#3B3066] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF]'
@@ -3893,16 +4134,16 @@ export function GallerySection({
                         }
                         title={isEn ? 'Refresh gallery feed' : 'รีเฟรชรูปภาพหน้าแรก'}
                         aria-label={isEn ? 'Refresh gallery feed' : 'รีเฟรชรูปภาพหน้าแรก'}
-                        className="w-11 h-11 rounded-full bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border border-[#DFD6FF]/85 dark:border-[#3B3066] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-colors cursor-pointer"
+                        className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#EFEAFF]/80 dark:bg-[#251D40]/80 border border-[#DFD6FF]/85 dark:border-[#3B3066] text-[#4930A8] dark:text-[#EFEAFF] hover:bg-[#E4DBFF] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
                       >
                         <RefreshCw className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
 
-                  {/* Wrapped Filter Rows Below Search — No Horizontal Scroll Needed */}
+                  {/* Filter Rows Below Search — Compact Horizontal Scroll on Narrow Phones, Wrapped on Tablet/Desktop */}
                   <div className="space-y-2 pt-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                       {normalizedAlbums.map((album) => {
                         const active = activeAlbumId === album.id;
                         return (
@@ -3948,7 +4189,7 @@ export function GallerySection({
                       })}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                       {MEMBER_TAG_CHIPS.map((member) => {
                         const active = selectedArtistOrTag === member.id;
                         return (

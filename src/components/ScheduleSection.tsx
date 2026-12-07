@@ -22,7 +22,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getLanguageOption, useLanguage } from '../context/LanguageContext';
 import { normalizeScheduleMode, ScheduleEvent } from '../types/cms';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { resolveAppAssetUrl, resolveOptimizedImageUrl } from '../utils/assetUrl';
 import {
   buildGoogleCalendarUrl,
   downloadScheduleIcs,
@@ -922,8 +922,18 @@ export function ScheduleSection({
                     <div className="px-4 py-3 border-b border-[#E6E3EF]/75 dark:border-[#282438] flex flex-wrap items-center justify-between gap-2 bg-[#F8F5FF]/55 dark:bg-[#1B172C]/55">
                       <div className="flex items-center gap-2.5">
                         <img
-                          src={resolveAppAssetUrl('/assets/aistudio/DICEPURPLE_1fa45834.png')}
+                          src={resolveOptimizedImageUrl('/assets/aistudio/DICEPURPLE_1fa45834.png', 160)}
                           alt="DICE"
+                          loading="lazy"
+                          decoding="async"
+                          onError={(e) => {
+                            const el = e.currentTarget;
+                            const direct = resolveAppAssetUrl('/assets/aistudio/DICEPURPLE_1fa45834.png');
+                            if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                              el.dataset.fb = '1';
+                              el.src = direct;
+                            }
+                          }}
                           className="w-7 h-7 rounded-xl object-cover"
                         />
                         <div>
@@ -1175,8 +1185,18 @@ export function ScheduleSection({
                           >
                             <div className="w-full overflow-hidden bg-[#161224]">
                               <img
-                                src={resolveAppAssetUrl(poster.src)}
+                                src={resolveOptimizedImageUrl(poster.src, 800)}
                                 alt={poster.label}
+                                loading="lazy"
+                                decoding="async"
+                                onError={(e) => {
+                                  const el = e.currentTarget;
+                                  const direct = resolveAppAssetUrl(poster.src);
+                                  if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                                    el.dataset.fb = '1';
+                                    el.src = direct;
+                                  }
+                                }}
                                 className="w-full h-auto block object-contain group-hover:scale-[1.02] transition-transform duration-300"
                               />
                             </div>
@@ -1729,8 +1749,17 @@ export function ScheduleSection({
                 exit={{ opacity: 0, scale: 0.96 }}
                 transition={{ duration: 0.18 }}
                 onClick={(e) => e.stopPropagation()}
-                src={resolveAppAssetUrl(overviewPosterUrl)}
+                src={resolveOptimizedImageUrl(overviewPosterUrl, 1280)}
                 alt="Official DICE December Schedule Poster"
+                decoding="async"
+                onError={(e) => {
+                  const el = e.currentTarget;
+                  const direct = resolveAppAssetUrl(overviewPosterUrl);
+                  if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                    el.dataset.fb = '1';
+                    el.src = direct;
+                  }
+                }}
                 className="max-h-[88vh] max-w-[92vw] w-auto h-auto rounded-2xl object-contain shadow-2xl"
               />
             </motion.div>

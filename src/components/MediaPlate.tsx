@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DiceMark } from './DiceMark';
 import { isVideoMediaUrl, SmartMedia } from './SmartMedia';
 
@@ -29,6 +29,10 @@ export function MediaPlate({
   imgClassName = 'w-full h-full object-cover',
 }: MediaPlateProps) {
   const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [src]);
 
   if (src && !hasError) {
     return (

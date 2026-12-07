@@ -14,7 +14,7 @@ import {
 import { useMemo, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { WorkCategoryBlock, WorkItem, WorkSectionSlug } from '../types/cms';
-import { resolveAppAssetUrl } from '../utils/assetUrl';
+import { resolveAppAssetUrl, resolveOptimizedImageUrl } from '../utils/assetUrl';
 import { DiceMark } from './DiceMark';
 import { MediaPlate } from './MediaPlate';
 import { ModalPortal } from './ModalPortal';
@@ -141,13 +141,33 @@ export function WorksSection({
                 </span>
                 <span className="relative block w-[82px] h-[22px] overflow-hidden shrink-0">
                   <img
-                    src={resolveAppAssetUrl(DICETUBE_LOGO_BLACK)}
+                    src={resolveOptimizedImageUrl(DICETUBE_LOGO_BLACK, 480)}
                     alt="DICETUBE"
+                    loading="lazy"
+                    decoding="async"
+                    onError={(e) => {
+                      const el = e.currentTarget;
+                      const direct = resolveAppAssetUrl(DICETUBE_LOGO_BLACK);
+                      if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                        el.dataset.fb = '1';
+                        el.src = direct;
+                      }
+                    }}
                     className="w-full h-full object-cover object-center dark:hidden"
                   />
                   <img
-                    src={resolveAppAssetUrl(DICETUBE_LOGO_WHITE)}
+                    src={resolveOptimizedImageUrl(DICETUBE_LOGO_WHITE, 480)}
                     alt="DICETUBE"
+                    loading="lazy"
+                    decoding="async"
+                    onError={(e) => {
+                      const el = e.currentTarget;
+                      const direct = resolveAppAssetUrl(DICETUBE_LOGO_WHITE);
+                      if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                        el.dataset.fb = '1';
+                        el.src = direct;
+                      }
+                    }}
                     className="w-full h-full object-cover object-center hidden dark:block"
                   />
                 </span>
@@ -289,8 +309,18 @@ export function WorksSection({
                   {/* Crisp White DICETUBE Wordmark */}
                   <div className="relative w-[220px] sm:w-[270px] h-[60px] sm:h-[74px] overflow-hidden">
                     <img
-                      src={resolveAppAssetUrl(DICETUBE_LOGO_WHITE)}
+                      src={resolveOptimizedImageUrl(DICETUBE_LOGO_WHITE, 480)}
                       alt="DICETUBE"
+                      loading="lazy"
+                      decoding="async"
+                      onError={(e) => {
+                        const el = e.currentTarget;
+                        const direct = resolveAppAssetUrl(DICETUBE_LOGO_WHITE);
+                        if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                          el.dataset.fb = '1';
+                          el.src = direct;
+                        }
+                      }}
                       className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-300"
                     />
                   </div>
@@ -357,13 +387,33 @@ export function WorksSection({
                 <Play className="w-3 h-3 fill-rose-500 text-rose-500 shrink-0" />
                 <span className="relative block w-[74px] h-[20px] overflow-hidden shrink-0">
                   <img
-                    src={resolveAppAssetUrl(DICETUBE_LOGO_BLACK)}
+                    src={resolveOptimizedImageUrl(DICETUBE_LOGO_BLACK, 480)}
                     alt="DICETUBE"
+                    loading="lazy"
+                    decoding="async"
+                    onError={(e) => {
+                      const el = e.currentTarget;
+                      const direct = resolveAppAssetUrl(DICETUBE_LOGO_BLACK);
+                      if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                        el.dataset.fb = '1';
+                        el.src = direct;
+                      }
+                    }}
                     className="w-full h-full object-cover object-center dark:hidden"
                   />
                   <img
-                    src={resolveAppAssetUrl(DICETUBE_LOGO_WHITE)}
+                    src={resolveOptimizedImageUrl(DICETUBE_LOGO_WHITE, 480)}
                     alt="DICETUBE"
+                    loading="lazy"
+                    decoding="async"
+                    onError={(e) => {
+                      const el = e.currentTarget;
+                      const direct = resolveAppAssetUrl(DICETUBE_LOGO_WHITE);
+                      if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                        el.dataset.fb = '1';
+                        el.src = direct;
+                      }
+                    }}
                     className="w-full h-full object-cover object-center hidden dark:block"
                   />
                 </span>
@@ -481,8 +531,18 @@ export function WorksSection({
                       <div className="flex flex-wrap items-center gap-2.5">
                         <div className="relative w-[135px] sm:w-[155px] h-[36px] sm:h-[42px] overflow-hidden shrink-0">
                           <img
-                            src={resolveAppAssetUrl(DICETUBE_LOGO_WHITE)}
+                            src={resolveOptimizedImageUrl(DICETUBE_LOGO_WHITE, 480)}
                             alt="DICETUBE"
+                            loading="lazy"
+                            decoding="async"
+                            onError={(e) => {
+                              const el = e.currentTarget;
+                              const direct = resolveAppAssetUrl(DICETUBE_LOGO_WHITE);
+                              if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                                el.dataset.fb = '1';
+                                el.src = direct;
+                              }
+                            }}
                             className="w-full h-full object-cover object-center"
                           />
                         </div>

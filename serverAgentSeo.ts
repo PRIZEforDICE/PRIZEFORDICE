@@ -4,6 +4,7 @@ import { newsItems as defaultNewsItems } from './src/data/news.ts';
 import { scheduleEvents as defaultSchedules } from './src/data/schedules.ts';
 import { siteSettings as defaultSiteSettings } from './src/data/siteSettings.ts';
 import { workItems as defaultWorkItems } from './src/data/works.ts';
+import { getRouteSeoMeta, PRIMARY_SITELINK_ITEMS, type RouteSeoMeta } from './src/utils/seoMeta.ts';
 
 export const CANONICAL_PROD_ORIGIN = 'https://prizefordice.com';
 export const DEFAULT_CONTACT_EMAIL = 'contact@prizefordice.com';
@@ -291,170 +292,8 @@ export function extractCmsSnapshot(cmsState?: Record<string, unknown>): CmsConte
   };
 }
 
-interface RouteMeta {
-  title: string;
-  description: string;
-  h1: string;
-  lead: string;
-  pageType: string;
-  canonicalPath: string;
-}
-
-export function getRouteMeta(pathname: string, isNotFound = false): RouteMeta {
-  if (isNotFound) {
-    return {
-      title: '404 Page Not Found — PRIZE FOR DICE',
-      description: 'ไม่พบหน้าที่คุณต้องการบนเว็บไซต์ PRIZE FOR DICE (prizefordice.com)',
-      h1: '404 — ไม่พบหน้าที่ต้องการ (Page Not Found)',
-      lead: 'ลิงก์หรือเส้นทางที่คุณเปิดไม่มีอยู่ในระบบ กรุณากลับสู่หน้าหลักหรือเลือกหมวดหมู่ที่ต้องการ',
-      pageType: 'WebPage',
-      canonicalPath: pathname,
-    };
-  }
-
-  switch (pathname) {
-    case '/about':
-      return {
-        title: 'About Website — PRIZE FOR DICE',
-        description:
-          'เกี่ยวกับเว็บไซต์ PRIZE FOR DICE แพลตฟอร์มแฟนคลับอิสระสำหรับข่าวสาร ตารางงาน ผลงาน และข้อมูลสมาชิกวง DICE (SONRAY MUSIC)',
-        h1: 'เกี่ยวกับเว็บไซต์ PRIZE FOR DICE (About Website)',
-        lead: 'แพลตฟอร์มแฟนคลับอิสระที่รวบรวมข่าวสาร ตารางงาน #DICESCHEDULE ผลงานเพลง คลังภาพ และประวัติสมาชิกวง DICE ทั้ง 10 คน',
-        pageType: 'AboutPage',
-        canonicalPath: '/about',
-      };
-    case '/contact':
-      return {
-        title: 'Contact — PRIZE FOR DICE',
-        description: 'ช่องทางติดต่อผู้ดูแลเว็บไซต์ PRIZE FOR DICE สำหรับแจ้งปัญหา สอบถามข้อมูล หรือส่งข้อเสนอแนะ',
-        h1: 'ติดต่อทีมงาน PRIZE FOR DICE (Contact)',
-        lead: 'สอบถาม แจ้งปัญหาการใช้งานเว็บไซต์ หรือส่งข้อเสนอแนะได้ทางอีเมลและช่องทางโซเชียลอย่างเป็นทางการของเรา',
-        pageType: 'ContactPage',
-        canonicalPath: '/contact',
-      };
-    case '/terms':
-    case '/terms-of-service':
-      return {
-        title: 'Terms of Service — PRIZE FOR DICE',
-        description: 'ข้อกำหนดการใช้งานเว็บไซต์ PRIZE FOR DICE (prizefordice.com) สำหรับผู้เข้าชมและสมาชิกแฟนคลับ',
-        h1: 'ข้อกำหนดการใช้งาน (Terms of Service)',
-        lead: 'เงื่อนไขและข้อกำหนดการใช้งานแพลตฟอร์มแฟนคลับอิสระ prizefordice.com รวมถึงแนวทางการอัปโหลดภาพในคลังแกลเลอรี่',
-        pageType: 'WebPage',
-        canonicalPath: '/terms',
-      };
-    case '/privacy':
-    case '/privacy-policy':
-      return {
-        title: 'Privacy Policy — PRIZE FOR DICE',
-        description: 'นโยบายความเป็นส่วนตัวและการคุ้มครองข้อมูลส่วนบุคคลของเว็บไซต์ PRIZE FOR DICE (prizefordice.com)',
-        h1: 'นโยบายความเป็นส่วนตัว (Privacy Policy)',
-        lead: 'รายละเอียดการเก็บรวบรวม ใช้ และคุ้มครองข้อมูลของสมาชิกบนเว็บไซต์ prizefordice.com',
-        pageType: 'WebPage',
-        canonicalPath: '/privacy',
-      };
-    case '/help':
-      return {
-        title: 'Help & FAQ — PRIZE FOR DICE',
-        description: 'ศูนย์ช่วยเหลือ คำถามที่พบบ่อย และวิธีใช้งานเว็บไซต์ PRIZE FOR DICE',
-        h1: 'ศูนย์ช่วยเหลือและคำถามที่พบบ่อย (Help & FAQ)',
-        lead: 'คู่มือการใช้งานปฏิทินตารางงาน คลังภาพแกลเลอรี่ ระบบสมาชิก และการค้นหาข้อมูลบน PRIZE FOR DICE',
-        pageType: 'FAQPage',
-        canonicalPath: '/help',
-      };
-    case '/schedule':
-      return {
-        title: 'Schedule (#DICESCHEDULE) — PRIZE FOR DICE',
-        description: 'ปฏิทินตารางงาน #DICESCHEDULE ของวง DICE (SONRAY MUSIC) ทั้งงานเปิด งานปิด และรายการออกอากาศ',
-        h1: 'ตารางงานวง DICE (#DICESCHEDULE)',
-        lead: 'ติดตามกำหนดการอีเวนต์ งานเปิด งานปิด รายการทีวี และไลฟ์สตรีมของวง DICE ครบในปฏิทินเดียว',
-        pageType: 'CollectionPage',
-        canonicalPath: '/schedule',
-      };
-    case '/news':
-      return {
-        title: 'News & Updates — PRIZE FOR DICE',
-        description: 'ข่าวสาร ประกาศสำคัญ อัปเดตผลงาน และความเคลื่อนไหวล่าสุดของวง DICE (SONRAY MUSIC)',
-        h1: 'ข่าวสารและประกาศล่าสุดของ DICE',
-        lead: 'อัปเดตข่าวสาร ประกาศอีเวนต์ แฟนคอนเสิร์ต และกิจกรรมของสมาชิก DICE ทั้ง 10 คน',
-        pageType: 'CollectionPage',
-        canonicalPath: '/news',
-      };
-    case '/works':
-    case '/works/music':
-    case '/works/albums':
-      return {
-        title:
-          pathname === '/works/albums'
-            ? 'Albums & Unit Releases — PRIZE FOR DICE'
-            : pathname === '/works/music'
-            ? 'All Songs & Singles — PRIZE FOR DICE'
-            : 'Discography & Works — PRIZE FOR DICE',
-        description:
-          'รวมผลงานเพลงและอัลบั้มทั้งหมดของ DICE (POSSIBILITIES, DICE 1st Single Album 2, DICEBLUE, DICERED) พร้อมลิงก์ฟังเพลงอย่างเป็นทางการ',
-        h1:
-          pathname === '/works/albums'
-            ? 'อัลบั้มและยูนิตของ DICE (Albums & Units)'
-            : pathname === '/works/music'
-            ? 'ผลงานเพลงทั้งหมดของ DICE (All Songs)'
-            : 'ผลงานเพลงและอัลบั้มของ DICE (Works & Discography)',
-        lead: 'สตูดิโออัลบั้ม POSSIBILITIES (9 เพลง), DICE 1st Single Album 2 และซิงเกิลจากยูนิต DICEBLUE / DICERED',
-        pageType: 'CollectionPage',
-        canonicalPath: pathname,
-      };
-    case '/dice':
-    case '/dice/members':
-    case '/dice/about':
-    case '/dice/information':
-    case '/dice/history':
-    case '/dice/meaning':
-    case '/information':
-      return {
-        title:
-          pathname === '/dice/members'
-            ? 'DICE All 10 Members — PRIZE FOR DICE'
-            : 'DICE (SONRAY MUSIC) Artist Profile — PRIZE FOR DICE',
-        description:
-          'ข้อมูลวง DICE ค่าย SONRAY MUSIC ประวัติสมาชิกทั้ง 10 คน (MIN, ALEX, JAY, APO, JISANG, OBO, CHEESE, MADDOC, OTTO, FRAME) ความหมายชื่อวง และช่องทางติดตาม',
-        h1:
-          pathname === '/dice/members'
-            ? 'สมาชิกวง DICE ทั้ง 10 คน (SONRAY MUSIC)'
-            : 'ทำความรู้จักวง DICE (SONRAY MUSIC)',
-        lead: 'ข้อมูลสมาชิกทั้ง 10 คน ยูนิต DICEBLUE & DICERED เส้นทางเดบิวต์ 19 มีนาคม 2567 และความหมายของแฟนคลับ PRIZE',
-        pageType: 'ProfilePage',
-        canonicalPath: pathname === '/dice/history' ? '/dice/information' : pathname === '/dice/meaning' ? '/dice/about' : pathname,
-      };
-    case '/gallery':
-    case '/dice/gallery':
-    case '/gallery/upload':
-      return {
-        title: 'PRIZE & DICE Gallery — PRIZE FOR DICE',
-        description: 'คลังภาพและวิดีโอสเตจของวง DICE และชุมชนแฟนคลับ PRIZE บน prizefordice.com',
-        h1: 'คลังภาพและวิดีโอ DICE & PRIZE Gallery',
-        lead: 'พื้นที่รวบรวมภาพถ่าย วิดีโอโมเมนต์ และบันทึกความทรงจำร่วมกันของชาว PRIZE และวง DICE',
-        pageType: 'ImageGallery',
-        canonicalPath: pathname === '/dice/gallery' ? '/gallery' : pathname,
-      };
-    case '/prize-guide':
-      return {
-        title: "P'PRIZE Guide — PRIZE FOR DICE",
-        description: 'คู่มือพี่ไพรซ์สำหรับแฟนคลับใหม่ของวง DICE รวมช่องทางติดตามอย่างเป็นทางการและสตรีมมิ่ง',
-        h1: "คู่มือพี่ไพรซ์ (P'PRIZE Guide)",
-        lead: 'เริ่มต้นติดตามวง DICE อย่างครบถ้วน ทั้งประวัติสมาชิก ผลงานเพลง ตารางงาน และช่องทาง Official',
-        pageType: 'WebPage',
-        canonicalPath: '/prize-guide',
-      };
-    default:
-      return {
-        title:
-          'PRIZE FOR DICE - เว็บไซต์ที่จัดทำขึ้นเพื่อประชาสัมพันธ์ข่าวสาร ตารางงาน และผลงานของวง DICE เพื่อให้แฟนคลับและผู้ที่สนใจรู้จัก DICE มากขึ้น',
-        description:
-          'PRIZE FOR DICE - เว็บไซต์ที่จัดทำขึ้นเพื่อประชาสัมพันธ์ข่าวสาร ตารางงาน และผลงานของวง DICE เพื่อให้แฟนคลับและผู้ที่สนใจรู้จัก DICE มากขึ้น',
-        h1: 'PRIZE FOR DICE - เว็บไซต์ที่จัดทำขึ้นเพื่อประชาสัมพันธ์ข่าวสาร ตารางงาน และผลงานของวง DICE เพื่อให้แฟนคลับและผู้ที่สนใจรู้จัก DICE มากขึ้น',
-        lead: 'เว็บไซต์ที่จัดทำขึ้นเพื่อประชาสัมพันธ์ข่าวสาร ตารางงาน #DICESCHEDULE ผลงานเพลง อัลบั้ม คลังภาพ และข้อมูลสมาชิกทั้ง 10 คนของวง DICE ค่าย SONRAY MUSIC เพื่อให้แฟนคลับและผู้ที่สนใจรู้จัก DICE มากขึ้น',
-        pageType: 'WebPage',
-        canonicalPath: pathname === '/countdown' || pathname === '/coming-soon' ? pathname : '/',
-      };
-  }
+export function getRouteMeta(pathname: string, isNotFound = false): RouteSeoMeta {
+  return getRouteSeoMeta(pathname, isNotFound);
 }
 
 export function buildStructuredDataGraph(origin: string, pathname: string, cmsState?: Record<string, unknown>, isNotFound = false) {
@@ -463,93 +302,148 @@ export function buildStructuredDataGraph(origin: string, pathname: string, cmsSt
   const canonicalUrl = `${origin}${meta.canonicalPath}`;
   const logoUrl = `${origin}/favicon-192x192.png`;
 
+  const breadcrumbItems: Array<{ '@type': 'ListItem'; position: number; name: string; item: string }> = [
+    {
+      '@type': 'ListItem',
+      position: 1,
+      name: 'PRIZE FOR DICE',
+      item: `${origin}/`,
+    },
+  ];
+  if (meta.parentPath && meta.parentPath !== '/') {
+    const parentMeta = getRouteMeta(meta.parentPath, false);
+    breadcrumbItems.push({
+      '@type': 'ListItem',
+      position: 2,
+      name: parentMeta.breadcrumbLabel,
+      item: `${origin}${parentMeta.canonicalPath}`,
+    });
+  }
+  if (meta.canonicalPath !== '/' && !isNotFound) {
+    breadcrumbItems.push({
+      '@type': 'ListItem',
+      position: breadcrumbItems.length + 1,
+      name: meta.breadcrumbLabel,
+      item: canonicalUrl,
+    });
+  }
+
+  const hasBreadcrumbs = !isNotFound && !meta.noIndex && meta.canonicalPath !== '/';
+
+  const graph: Array<Record<string, unknown>> = [
+    {
+      '@type': 'Organization',
+      '@id': `${origin}/#organization`,
+      name: snap.websiteName,
+      alternateName: ['PRIZEFORDICE', 'prizefordice.com'],
+      url: `${origin}/`,
+      logo: {
+        '@type': 'ImageObject',
+        url: logoUrl,
+        width: 192,
+        height: 192,
+      },
+      description: snap.description,
+      email: snap.contactEmail,
+      contactPoint: [
+        {
+          '@type': 'ContactPoint',
+          contactType: 'customer support',
+          email: snap.contactEmail,
+          url: `${origin}/contact`,
+          availableLanguage: ['Thai', 'English'],
+        },
+      ],
+      sameAs: snap.socialUrls,
+    },
+    {
+      '@type': 'WebSite',
+      '@id': `${origin}/#website`,
+      url: `${origin}/`,
+      name: snap.websiteName,
+      alternateName: ['PRIZEFORDICE', 'prizefordice.com'],
+      description: snap.description,
+      inLanguage: ['th', 'en'],
+      publisher: {
+        '@id': `${origin}/#organization`,
+      },
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: `${origin}/search?q={search_term_string}`,
+        'query-input': 'required name=search_term_string',
+      },
+    },
+    {
+      '@type': 'MusicGroup',
+      '@id': `${origin}/#musicgroup`,
+      name: 'DICE',
+      alternateName: ['DICE (SONRAY MUSIC)', 'วงไดซ์'],
+      description:
+        '10-member T-Pop boy group under SONRAY MUSIC (TADA Entertainment) formed from 789 SURVIVAL and debuted on March 19, 2024 with digital single Mona Lisa.',
+      genre: ['T-Pop', 'Pop', 'Dance', 'R&B'],
+      foundingDate: '2024-03-19',
+      url: `${origin}/dice`,
+      recordLabel: {
+        '@type': 'Organization',
+        name: 'SONRAY MUSIC',
+      },
+      sameAs: [
+        ...OFFICIAL_DICE_SOCIAL_LINKS.map((s) => s.url),
+        'https://www.youtube.com/@DICE.SONRAY',
+        'https://www.youtube.com/@TADALabels',
+      ],
+      member: snap.members.map((m) => ({
+        '@type': 'Person',
+        name: m.fullName || m.stageName,
+        alternateName: m.stageName,
+        jobTitle: m.position,
+      })),
+    },
+    {
+      '@type': meta.pageType,
+      '@id': `${canonicalUrl}#webpage`,
+      url: canonicalUrl,
+      name: meta.title,
+      description: meta.description,
+      isPartOf: {
+        '@id': `${origin}/#website`,
+      },
+      about: {
+        '@id': `${origin}/#musicgroup`,
+      },
+      publisher: {
+        '@id': `${origin}/#organization`,
+      },
+      ...(hasBreadcrumbs ? { breadcrumb: { '@id': `${canonicalUrl}#breadcrumb` } } : {}),
+    },
+  ];
+
+  if (hasBreadcrumbs) {
+    graph.push({
+      '@type': 'BreadcrumbList',
+      '@id': `${canonicalUrl}#breadcrumb`,
+      itemListElement: breadcrumbItems,
+    });
+  }
+
+  if (meta.canonicalPath === '/') {
+    graph.push({
+      '@type': 'ItemList',
+      '@id': `${origin}/#sitenav`,
+      name: 'PRIZE FOR DICE Primary Navigation',
+      itemListElement: PRIMARY_SITELINK_ITEMS.map((item, idx) => ({
+        '@type': 'SiteNavigationElement',
+        position: idx + 1,
+        name: item.schemaName,
+        description: item.description,
+        url: `${origin}${item.path}`,
+      })),
+    });
+  }
+
   return {
     '@context': 'https://schema.org',
-    '@graph': [
-      {
-        '@type': 'Organization',
-        '@id': `${origin}/#organization`,
-        name: snap.websiteName,
-        alternateName: 'prizefordice.com',
-        url: `${origin}/`,
-        logo: {
-          '@type': 'ImageObject',
-          url: logoUrl,
-          width: 192,
-          height: 192,
-        },
-        description: snap.description,
-        email: snap.contactEmail,
-        contactPoint: [
-          {
-            '@type': 'ContactPoint',
-            contactType: 'customer support',
-            email: snap.contactEmail,
-            url: `${origin}/contact`,
-            availableLanguage: ['Thai', 'English'],
-          },
-        ],
-        sameAs: snap.socialUrls,
-      },
-      {
-        '@type': 'WebSite',
-        '@id': `${origin}/#website`,
-        url: `${origin}/`,
-        name: snap.websiteName,
-        description: snap.description,
-        inLanguage: ['th', 'en'],
-        publisher: {
-          '@id': `${origin}/#organization`,
-        },
-        potentialAction: {
-          '@type': 'SearchAction',
-          target: `${origin}/search?q={search_term_string}`,
-          'query-input': 'required name=search_term_string',
-        },
-      },
-      {
-        '@type': 'MusicGroup',
-        '@id': `${origin}/#musicgroup`,
-        name: 'DICE',
-        alternateName: ['DICE (SONRAY MUSIC)', 'วงไดซ์'],
-        description:
-          '10-member T-Pop boy group under SONRAY MUSIC (TADA Entertainment) formed from 789 SURVIVAL and debuted on March 19, 2024 with digital single Mona Lisa.',
-        genre: ['T-Pop', 'Pop', 'Dance', 'R&B'],
-        foundingDate: '2024-03-19',
-        url: `${origin}/dice`,
-        recordLabel: {
-          '@type': 'Organization',
-          name: 'SONRAY MUSIC',
-        },
-        sameAs: [
-          ...OFFICIAL_DICE_SOCIAL_LINKS.map((s) => s.url),
-          'https://www.youtube.com/@DICE.SONRAY',
-          'https://www.youtube.com/@TADALabels',
-        ],
-        member: snap.members.map((m) => ({
-          '@type': 'Person',
-          name: m.fullName || m.stageName,
-          alternateName: m.stageName,
-          jobTitle: m.position,
-        })),
-      },
-      {
-        '@type': meta.pageType,
-        '@id': `${canonicalUrl}#webpage`,
-        url: canonicalUrl,
-        name: meta.title,
-        description: meta.description,
-        isPartOf: {
-          '@id': `${origin}/#website`,
-        },
-        about: {
-          '@id': `${origin}/#musicgroup`,
-        },
-        publisher: {
-          '@id': `${origin}/#organization`,
-        },
-      },
-    ],
+    '@graph': graph,
   };
 }
 
@@ -743,15 +637,8 @@ export function renderCompactSsrBody(
   const meta = getRouteMeta(pathname, isNotFound);
 
   const navHtml = [
-    ['/', 'Home'],
-    ['/schedule', 'Schedule'],
-    ['/news', 'News'],
-    ['/works', 'Works'],
-    ['/dice/members', 'Members'],
-    ['/gallery', 'Gallery'],
-    ['/prize-guide', "P'PRIZE Guide"],
-    ['/about', 'About'],
-    ['/contact', 'Contact'],
+    ['/', 'Home | หน้าหลัก'],
+    ...PRIMARY_SITELINK_ITEMS.map((item) => [item.path, item.navLabel]),
   ]
     .map(([href, label]) => `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`)
     .join(' · ');
@@ -827,7 +714,7 @@ export function injectSeoAndSsrIntoHtml(
 ): string {
   const meta = getRouteMeta(pathname, isNotFound);
   const canonicalUrl = `${origin}${meta.canonicalPath}`;
-  const websiteLogoPath = '/assets/aistudio/PRIZEFORDICEBKnoBG_f582355f.png';
+  const websiteLogoPath = '/pwa-512x512.png';
   const ogImageUrl = `${origin}${websiteLogoPath}`;
   const jsonLd = safeJsonLdStringify(buildStructuredDataGraph(origin, pathname, cmsState, isNotFound));
   const ssrBody = renderCompactSsrBody(origin, pathname, cmsState, isNotFound);
@@ -835,7 +722,7 @@ export function injectSeoAndSsrIntoHtml(
   const headTags = [
     `<title>${escapeHtml(meta.title)}</title>`,
     `<meta name="description" content="${escapeHtml(meta.description)}" />`,
-    isNotFound ? `<meta name="robots" content="noindex, nofollow" />` : '',
+    isNotFound || meta.noIndex ? `<meta name="robots" content="noindex, nofollow" />` : '',
     `<link rel="icon" type="image/png" sizes="192x192" href="/favicon-192x192.png" />`,
     `<link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />`,
     `<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />`,
@@ -850,6 +737,9 @@ export function injectSeoAndSsrIntoHtml(
     `<meta property="og:image" content="${escapeHtml(ogImageUrl)}" />`,
     `<meta property="og:type" content="website" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${escapeHtml(meta.title)}" />`,
+    `<meta name="twitter:description" content="${escapeHtml(meta.description)}" />`,
+    `<meta name="twitter:image" content="${escapeHtml(ogImageUrl)}" />`,
     `<link rel="alternate" type="text/plain" title="LLMs.txt" href="/llms.txt" />`,
     `<link rel="alternate" type="text/markdown" title="Markdown" href="${escapeHtml(meta.canonicalPath)}" />`,
     `<link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />`,
@@ -861,9 +751,9 @@ export function injectSeoAndSsrIntoHtml(
   let html = templateHtml;
   // Strip existing default title/description/icons/og/twitter/canonical/json-ld so we replace cleanly without duplicates
   html = html.replace(/<title>[\s\S]*?<\/title>/i, '');
-  html = html.replace(/<meta\s+name="(?:description|application-name)"[^>]*>/gi, '');
+  html = html.replace(/<meta\s+name="(?:description|application-name|robots)"[^>]*>/gi, '');
   html = html.replace(/<meta\s+property="og:(?:site_name|title|description|url|image|type)"[^>]*>/gi, '');
-  html = html.replace(/<meta\s+name="twitter:card"[^>]*>/gi, '');
+  html = html.replace(/<meta\s+name="twitter:(?:card|title|description|image)"[^>]*>/gi, '');
   html = html.replace(/<link\s+rel="(?:icon|shortcut icon|apple-touch-icon|canonical|sitemap)"[^>]*>/gi, '');
   html = html.replace(/<link\s+rel="alternate"\s+type="text\/(?:plain|markdown)"[^>]*>/gi, '');
   html = html.replace(/<script\s+type="application\/ld\+json">[\s\S]*?<\/script>/gi, '');

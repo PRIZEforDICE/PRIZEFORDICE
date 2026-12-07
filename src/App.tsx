@@ -24,6 +24,7 @@ import { OfflineIndicator, PWAInstallGuideModal } from './components/PWAInstallC
 import { TodayUpdateSection } from './components/TodayUpdateSection';
 import { ProtectedAdminRoute } from './components/admin/ProtectedAdminRoute';
 import { PWAInstallProvider } from './context/PWAInstallContext';
+import { getRouteSeoMeta } from './utils/seoMeta';
 
 const ArtistInfoSection = lazy(() =>
   import('./components/ArtistInfoSection').then((m) => ({ default: m.ArtistInfoSection }))
@@ -237,6 +238,65 @@ class AppErrorBoundary extends Component<
   }
 }
 
+class RouteErrorBoundary extends Component<
+  { resetKey: string; onResetHome: () => void; children: ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { resetKey: string; onResetHome: () => void; children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Route boundary caught error:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <section className="pt-32 pb-24 px-4 sm:px-6 max-w-xl mx-auto text-center space-y-4">
+          <h2 className="text-xl font-bold text-[#22212A] dark:text-[#F4F3F8]">
+            ไม่สามารถโหลดหน้านี้ได้ชั่วคราว
+          </h2>
+          <p className="text-xs sm:text-sm text-[#777584] dark:text-[#A19DB2]">
+            กรุณากดลองใหม่อีกครั้งหรือกลับไปยังหน้าหลัก
+          </p>
+          <div className="flex items-center justify-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false })}
+              className="px-5 py-2.5 rounded-full bg-[#6D4AFF] text-white text-xs font-semibold cursor-pointer"
+            >
+              ลองใหม่
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false });
+                this.props.onResetHome();
+              }}
+              className="px-5 py-2.5 rounded-full bg-[#EFEAFF] dark:bg-[#241C42] text-[#4930A8] dark:text-[#D5C9FF] text-xs font-semibold cursor-pointer"
+            >
+              กลับหน้าหลัก
+            </button>
+          </div>
+        </section>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function AppContent() {
   const { lang } = useLanguage();
   const { status: adminStatus, adminUser } = useAdminAuth();
@@ -292,6 +352,28 @@ function AppContent() {
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
+
+  useEffect(() => {
+    if (pathname !== '/') return;
+    const warmHomepageChunks = () => {
+      void import('./components/DiceRollGimmick');
+      void import('./components/ScheduleSection');
+      void import('./components/NewsSection');
+      void import('./components/WorksSection');
+      void import('./components/ArtistInfoSection');
+      void import('./components/Footer');
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const idleId = w.requestIdleCallback(warmHomepageChunks, { timeout: 1400 });
+      return () => w.cancelIdleCallback?.(idleId);
+    }
+    const timer = window.setTimeout(warmHomepageChunks, 900);
+    return () => window.clearTimeout(timer);
+  }, [pathname]);
 
   useEffect(() => {
     if (pathname === '/admin' || pathname.startsWith('/admin/')) {
@@ -363,38 +445,45 @@ function AppContent() {
   }, [pathname]);
 
   useEffect(() => {
-    const desc =
-      pathname === '/documentary'
-        ? 'DOCUMENTARY OF DICE'
-        : pathname === '/about'
-        ? 'เกี่ยวกับเว็บไซต์ PRIZE FOR DICE แพลตฟอร์มแฟนคลับอิสระสำหรับข่าวสาร ตารางงาน ผลงาน และข้อมูลสมาชิกวง DICE (SONRAY MUSIC)'
-        : pathname === '/contact'
-        ? 'ช่องทางติดต่อผู้ดูแลเว็บไซต์ PRIZE FOR DICE สำหรับแจ้งปัญหา สอบถามข้อมูล หรือส่งข้อเสนอแนะ'
-        : pathname === '/terms' || pathname === '/terms-of-service'
-        ? 'ข้อกำหนดการใช้งานเว็บไซต์ PRIZE FOR DICE (prizefordice.com) สำหรับผู้เข้าชมและสมาชิกแฟนคลับ'
-        : pathname === '/privacy' || pathname === '/privacy-policy'
-        ? 'นโยบายความเป็นส่วนตัวและการคุ้มครองข้อมูลส่วนบุคคลของเว็บไซต์ PRIZE FOR DICE (prizefordice.com)'
-        : 'PRIZE FOR DICE - เว็บไซต์ที่จัดทำขึ้นเพื่อประชาสัมพันธ์ข่าวสาร ตารางงาน และผลงานของวง DICE เพื่อให้แฟนคลับและผู้ที่สนใจรู้จัก DICE มากขึ้น';
+    const seoMeta = getRouteSeoMeta(pathname);
+    document.title = seoMeta.title;
 
     const origin =
       window.location.hostname.includes('prizefordice.com')
         ? 'https://prizefordice.com'
         : window.location.origin;
-    const canonicalPath =
-      pathname === '/terms-of-service'
-        ? '/terms'
-        : pathname === '/privacy-policy'
-        ? '/privacy'
-        : pathname;
-    const canonicalUrl = `${origin}${canonicalPath}`;
+    const canonicalUrl = `${origin}${seoMeta.canonicalPath}`;
 
-    const setMeta = (selector: string, val: string) => {
-      const el = document.querySelector(selector);
-      if (el) el.setAttribute('content', val);
+    const setMeta = (selector: string, attrName: 'name' | 'property', attrKey: string, val: string) => {
+      let el = document.querySelector(selector) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attrName, attrKey);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', val);
     };
-    setMeta('meta[name="description"]', desc);
-    setMeta('meta[property="og:description"]', desc);
-    setMeta('meta[property="og:url"]', canonicalUrl);
+
+    setMeta('meta[name="description"]', 'name', 'description', seoMeta.description);
+    setMeta('meta[property="og:title"]', 'property', 'og:title', seoMeta.title);
+    setMeta('meta[property="og:description"]', 'property', 'og:description', seoMeta.description);
+    setMeta('meta[property="og:url"]', 'property', 'og:url', canonicalUrl);
+    setMeta('meta[name="twitter:title"]', 'name', 'twitter:title', seoMeta.title);
+    setMeta('meta[name="twitter:description"]', 'name', 'twitter:description', seoMeta.description);
+
+    const existingRobots = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
+    if (seoMeta.noIndex) {
+      if (existingRobots) {
+        existingRobots.setAttribute('content', 'noindex, nofollow');
+      } else {
+        const robotsEl = document.createElement('meta');
+        robotsEl.name = 'robots';
+        robotsEl.content = 'noindex, nofollow';
+        document.head.appendChild(robotsEl);
+      }
+    } else if (existingRobots) {
+      existingRobots.remove();
+    }
 
     let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
     if (!canonicalEl) {
@@ -463,15 +552,7 @@ function AppContent() {
     pathname === '/coming-soon' ||
     (isCountdownActive && !isAuthenticatedAdmin && pathname !== '/letter-to-sonray');
 
-  useEffect(() => {
-    const title =
-      pathname === '/documentary'
-        ? 'DOCUMENTARY OF DICE'
-        : 'PRIZE FOR DICE - เว็บไซต์ที่จัดทำขึ้นเพื่อประชาสัมพันธ์ข่าวสาร ตารางงาน และผลงานของวง DICE เพื่อให้แฟนคลับและผู้ที่สนใจรู้จัก DICE มากขึ้น';
-    document.title = title;
-    const ogTitle = document.querySelector('meta[property="og:title"]');
-    if (ogTitle) ogTitle.setAttribute('content', title);
-  }, [pathname]);
+  // Title, OpenGraph, Twitter, canonical, and robots meta are kept synced in the pathname effect above.
 
   // Sync initial clock on mount/target change; when countdown screen is visible,
   // PreLaunchCountdownPage owns completion timing so its explosion finale plays completely.
@@ -1009,13 +1090,15 @@ function AppContent() {
           className="relative min-h-screen bg-[#F7F7FA] dark:bg-[#0D0C12] text-[#22212A] dark:text-[#F4F3F8]"
         >
           <Suspense fallback={<div className="min-h-screen bg-[#ECE9F6]/75 dark:bg-[#0D0B14]" />}>
-            <motion.div
-              initial={{ opacity: 0.72, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            >
-              {renderPublicPage()}
-            </motion.div>
+            <RouteErrorBoundary resetKey={pathname} onResetHome={handleNavigateHome}>
+              <motion.div
+                initial={{ opacity: 0.72, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              >
+                {renderPublicPage()}
+              </motion.div>
+            </RouteErrorBoundary>
           </Suspense>
           <Suspense fallback={null}>
             <CookieConsentBanner onNavigate={(path) => navigateTo(path)} />
@@ -1042,14 +1125,16 @@ function AppContent() {
 
           <main className="relative flex-1">
             <Suspense fallback={<div className="min-h-[60vh]" />}>
-              <motion.div
-                key={pathname}
-                initial={{ opacity: 0.72, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-              >
-                {renderPublicPage()}
-              </motion.div>
+              <RouteErrorBoundary resetKey={pathname} onResetHome={handleNavigateHome}>
+                <motion.div
+                  key={pathname}
+                  initial={{ opacity: 0.72, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                >
+                  {renderPublicPage()}
+                </motion.div>
+              </RouteErrorBoundary>
             </Suspense>
           </main>
 

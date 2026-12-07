@@ -47,12 +47,17 @@ html {
   background-color: var(--pfd-bg);
   color: var(--pfd-text-primary);
   font-family: "IBM Plex Sans Thai", ui-sans-serif, system-ui, sans-serif;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
   background-color: var(--pfd-bg);
   color: var(--pfd-text-primary);
   font-family: "IBM Plex Sans Thai", ui-sans-serif, system-ui, sans-serif;
+  overflow-x: clip;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
     color 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }

@@ -220,9 +220,18 @@ export function DicePages({
         >
           <div className="lg:col-span-6 flex items-start gap-5">
             <img
-              src={resolveAppAssetUrl(artistLogo)}
+              src={resolveOptimizedImageUrl(artistLogo, 160)}
               alt="DICE Official Logo"
+              decoding="async"
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                const el = e.currentTarget;
+                const direct = resolveAppAssetUrl(artistLogo);
+                if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                  el.dataset.fb = '1';
+                  el.src = direct;
+                }
+              }}
               className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border border-[#E6E3EF] dark:border-[#282438] shrink-0 shadow-sm"
             />
             <div className="space-y-2">
@@ -813,6 +822,7 @@ export function DicePages({
                     loop
                     muted
                     playsInline
+                    preload="metadata"
                     className="w-full aspect-video object-cover bg-black"
                   />
                   <div className="px-4 py-3 border-t border-[#282438] flex items-center justify-between text-xs text-[#A19DB2]">
@@ -831,9 +841,19 @@ export function DicePages({
                     >
                       <div className="aspect-[4/5] w-full overflow-hidden relative">
                         <img
-                          src={resolveAppAssetUrl(plate.src)}
+                          src={resolveOptimizedImageUrl(plate.src, 800)}
                           alt={plate.title}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const el = e.currentTarget;
+                            const direct = resolveAppAssetUrl(plate.src);
+                            if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                              el.dataset.fb = '1';
+                              el.src = direct;
+                            }
+                          }}
                           className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                         />
                         <span className="absolute top-2 right-2 w-6 h-6 rounded-md bg-black/60 text-white inline-flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
@@ -1020,9 +1040,18 @@ export function DicePages({
               </div>
               <div className="bg-black flex items-center justify-center p-3 sm:p-5 max-h-[80vh]">
                 <img
-                  src={resolveAppAssetUrl(lightboxMedia.src)}
+                  src={resolveOptimizedImageUrl(lightboxMedia.src, 1280)}
                   alt={lightboxMedia.title}
+                  decoding="async"
                   referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    const el = e.currentTarget;
+                    const direct = resolveAppAssetUrl(lightboxMedia.src);
+                    if (el.dataset.fb !== '1' && direct && el.src !== direct) {
+                      el.dataset.fb = '1';
+                      el.src = direct;
+                    }
+                  }}
                   className="max-h-[72vh] w-auto object-contain rounded-lg"
                 />
               </div>

@@ -2019,7 +2019,7 @@ async function startServer() {
   await fs.mkdir(mediaCacheDir, { recursive: true });
   const inFlightMediaOpt = new Map<string, Promise<string | null>>();
   const MEDIA_OPT_BUCKETS = [160, 480, 800, 1280, 1600] as const;
-  const MAX_MEDIA_OPT_WORKERS = 3;
+  const MAX_MEDIA_OPT_WORKERS = 5;
   let activeMediaOptWorkers = 0;
   const mediaOptWaitQueue: Array<() => void> = [];
   const acquireMediaOptSlot = (): Promise<void> => {
@@ -2040,8 +2040,8 @@ async function startServer() {
     if (next) next();
   };
 
-  const MEDIA_OPT_RAM_MAX_BYTES = 40 * 1024 * 1024;
-  const MEDIA_OPT_RAM_MAX_ENTRY_BYTES = 512 * 1024;
+  const MEDIA_OPT_RAM_MAX_BYTES = 64 * 1024 * 1024;
+  const MEDIA_OPT_RAM_MAX_ENTRY_BYTES = 768 * 1024;
   let mediaOptRamBytes = 0;
   const mediaOptRamCache = new Map<string, { buf: Buffer; etag: string }>();
   const setMediaOptRamCache = (key: string, buf: Buffer, etag: string) => {
@@ -2069,6 +2069,108 @@ async function startServer() {
     }
     return 1600;
   };
+
+  const ensureMediaOptCache = async (
+    cleanSrc: string,
+    sourcePath: string,
+    bucketW: number
+  ): Promise<{ cacheKey: string; cacheFile: string; etag: string } | null> => {
+    const stat = await fs.stat(sourcePath);
+    const cacheKey = crypto
+      .createHash('sha1')
+      .update(`${cleanSrc}:${Math.round(stat.mtimeMs)}:${bucketW}`)
+      .digest('hex');
+    const cacheFile = path.resolve(mediaCacheDir, `${cacheKey}.webp`);
+    const etag = `"opt-${cacheKey}"`;
+
+    if (!existsSync(cacheFile)) {
+      let job = inFlightMediaOpt.get(cacheKey);
+      if (!job) {
+        job = (async () => {
+          await acquireMediaOptSlot();
+          const tmpFile = `${cacheFile}.${process.pid}.${Date.now()}.tmp.webp`;
+          try {
+            if (!existsSync(cacheFile)) {
+              await execFileAsync(
+                'convert',
+                [
+                  sourcePath,
+                  '-auto-orient',
+                  '-resize',
+                  `${bucketW}x>`,
+                  '-strip',
+                  '-quality',
+                  '82',
+                  '-define',
+                  'webp:method=4',
+                  tmpFile,
+                ],
+                { timeout: 12000 }
+              );
+              await fs.rename(tmpFile, cacheFile);
+            }
+            return cacheFile;
+          } catch {
+            await fs.unlink(tmpFile).catch(() => {});
+            return null;
+          } finally {
+            releaseMediaOptSlot();
+            inFlightMediaOpt.delete(cacheKey);
+          }
+        })();
+        inFlightMediaOpt.set(cacheKey, job);
+      }
+      await job;
+    }
+
+    return existsSync(cacheFile) ? { cacheKey, cacheFile, etag } : null;
+  };
+
+  // Non-blocking startup warm-up so critical logos, hero banners, and member portraits hit WebP cache immediately
+  const warmCoreMediaOptCache = async () => {
+    const coreTargets: Array<{ file: string; width: number }> = [
+      { file: 'PRIZEFORDICEBKnoBG_f582355f.png', width: 480 },
+      { file: 'PRIZEFORDICEWTnoBG_29681887.png', width: 480 },
+      { file: 'PRIZEGALLERYBK-Photoroom_61b5153e.png', width: 480 },
+      { file: 'PRIZEGALLERYWT-Photoroom_35bede9d.png', width: 480 },
+      { file: 'DICETUBEBK-Photoroom_63650f97.png', width: 480 },
+      { file: 'DICETUBEWT-Photoroom_c644f3c9.png', width: 480 },
+      { file: 'DICEPURPLE_1fa45834.png', width: 160 },
+      { file: '_______e3d7847a.png', width: 1280 },
+      { file: 'BANNER-SISTER_d2d2decb.png', width: 1600 },
+      { file: 'BANNER-TEACHME_04fa8716.png', width: 1600 },
+      { file: 'BTS_SISTER_fbd6989a.jpg', width: 1280 },
+      { file: 'X2Twitter.com_HYWINtUawAAW1vk_d2df071a.jpg', width: 800 },
+      { file: 'X2Twitter.com_HYWINtSbUAAnaTW_7ede1c30.jpg', width: 800 },
+      { file: 'ALEX_47ed7159.png', width: 480 },
+      { file: 'APO_7ea5e976.png', width: 480 },
+      { file: 'CHEESE_78fd5ea5.png', width: 480 },
+      { file: 'FRAME_77d21d59.png', width: 480 },
+      { file: 'JAY_e5dcc726.png', width: 480 },
+      { file: 'JISANG_a066692e.png', width: 480 },
+      { file: 'MADDOC_1dfb81b7.png', width: 480 },
+      { file: 'MIN_6a8944f1.png', width: 480 },
+      { file: 'OBO_0e1036c2.png', width: 480 },
+      { file: 'OTTO_b37eaa80.png', width: 480 },
+    ];
+    for (const item of coreTargets) {
+      const cleanSrc = `/assets/aistudio/${item.file}`;
+      const absPath = path.resolve(aistudioAssetsDir, item.file);
+      if (!absPath.startsWith(aistudioAssetsDir + path.sep) || !existsSync(absPath)) continue;
+      try {
+        const resCache = await ensureMediaOptCache(cleanSrc, absPath, item.width);
+        if (resCache && mediaOptRamBytes < MEDIA_OPT_RAM_MAX_BYTES * 0.5) {
+          const buf = await fs.readFile(resCache.cacheFile).catch(() => null);
+          if (buf) setMediaOptRamCache(resCache.cacheKey, buf, resCache.etag);
+        }
+      } catch {
+        // Ignore non-critical warm-up failures
+      }
+    }
+  };
+  setTimeout(() => {
+    void warmCoreMediaOptCache();
+  }, 1500);
 
   app.get('/api/media/opt', async (req: Request, res: Response) => {
     const rawSrc = typeof req.query.src === 'string' ? req.query.src.trim() : '';
@@ -2152,73 +2254,33 @@ async function startServer() {
     }
 
     try {
-      const stat = await fs.stat(sourcePath);
-      const cacheKey = crypto
-        .createHash('sha1')
-        .update(`${cleanSrc}:${Math.round(stat.mtimeMs)}:${bucketW}`)
-        .digest('hex');
-      const cacheFile = path.resolve(mediaCacheDir, `${cacheKey}.webp`);
-      const etag = `"opt-${cacheKey}"`;
+      const optEntry = await ensureMediaOptCache(cleanSrc, sourcePath, bucketW);
+      if (optEntry) {
+        const { cacheKey, cacheFile, etag } = optEntry;
+        safeSetHeader(res, 'Cache-Control', 'public, max-age=31536000, immutable');
+        safeSetHeader(res, 'Vary', 'Accept-Encoding');
+        safeSetHeader(res, 'ETag', etag);
 
-      safeSetHeader(res, 'Cache-Control', 'public, max-age=31536000, immutable');
-      safeSetHeader(res, 'Vary', 'Accept-Encoding');
-      safeSetHeader(res, 'ETag', etag);
-
-      if (matchesIfNoneMatch(typeof req.headers['if-none-match'] === 'string' ? req.headers['if-none-match'] : undefined, etag)) {
-        res.status(304).end();
-        return;
-      }
-
-      const ramHit = mediaOptRamCache.get(cacheKey);
-      if (ramHit) {
-        // Refresh LRU position
-        mediaOptRamCache.delete(cacheKey);
-        mediaOptRamCache.set(cacheKey, ramHit);
-        res.type('image/webp').send(ramHit.buf);
-        return;
-      }
-
-      if (!existsSync(cacheFile)) {
-        let job = inFlightMediaOpt.get(cacheKey);
-        if (!job) {
-          job = (async () => {
-            await acquireMediaOptSlot();
-            const tmpFile = `${cacheFile}.${process.pid}.${Date.now()}.tmp.webp`;
-            try {
-              if (!existsSync(cacheFile)) {
-                await execFileAsync(
-                  'convert',
-                  [
-                    sourcePath,
-                    '-auto-orient',
-                    '-resize',
-                    `${bucketW}x>`,
-                    '-strip',
-                    '-quality',
-                    '82',
-                    '-define',
-                    'webp:method=4',
-                    tmpFile,
-                  ],
-                  { timeout: 12000 }
-                );
-                await fs.rename(tmpFile, cacheFile);
-              }
-              return cacheFile;
-            } catch {
-              await fs.unlink(tmpFile).catch(() => {});
-              return null;
-            } finally {
-              releaseMediaOptSlot();
-              inFlightMediaOpt.delete(cacheKey);
-            }
-          })();
-          inFlightMediaOpt.set(cacheKey, job);
+        if (
+          matchesIfNoneMatch(
+            typeof req.headers['if-none-match'] === 'string'
+              ? req.headers['if-none-match']
+              : undefined,
+            etag
+          )
+        ) {
+          res.status(304).end();
+          return;
         }
-        await job;
-      }
 
-      if (existsSync(cacheFile)) {
+        const ramHit = mediaOptRamCache.get(cacheKey);
+        if (ramHit) {
+          mediaOptRamCache.delete(cacheKey);
+          mediaOptRamCache.set(cacheKey, ramHit);
+          res.type('image/webp').send(ramHit.buf);
+          return;
+        }
+
         const fileStat = await fs.stat(cacheFile).catch(() => null);
         if (fileStat && fileStat.size <= MEDIA_OPT_RAM_MAX_ENTRY_BYTES) {
           const buf = await fs.readFile(cacheFile).catch(() => null);
