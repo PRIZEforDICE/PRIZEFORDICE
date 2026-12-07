@@ -445,9 +445,6 @@ export interface SiteSettings {
     note: string;
     channels: ContactChannelItem[];
   };
-  preLaunchEnabled?: boolean;
-  countdownTargetIso?: string;
-  countdownDashMode?: boolean;
   pageOverrides?: Record<string, PageOverrideConfig>;
   customBlocks?: CustomPageBlock[];
 }

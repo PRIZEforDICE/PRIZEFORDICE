@@ -86,11 +86,6 @@ const MemberLoginPage = lazy(() =>
 const MemberPortalModal = lazy(() =>
   import('./components/MemberPortalModal').then((m) => ({ default: m.MemberPortalModal }))
 );
-const PreLaunchCountdownPage = lazy(() =>
-  import('./components/PreLaunchCountdownPage').then((m) => ({
-    default: m.PreLaunchCountdownPage,
-  }))
-);
 const PrizeGuidePage = lazy(() =>
   import('./components/PrizeGuidePage').then((m) => ({ default: m.PrizeGuidePage }))
 );
@@ -127,7 +122,7 @@ const ExtensionHubPage = lazy(() =>
     default: m.ExtensionHubPage,
   }))
 );
-import { AdminAuthProvider, useAdminAuth } from './context/AdminAuthContext';
+import { AdminAuthProvider } from './context/AdminAuthContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { MemberAuthProvider } from './context/MemberAuthContext';
 import {
@@ -299,8 +294,6 @@ class RouteErrorBoundary extends Component<
 
 function AppContent() {
   const { lang } = useLanguage();
-  const { status: adminStatus, adminUser } = useAdminAuth();
-  const isAuthenticatedAdmin = adminStatus === 'authenticated' && Boolean(adminUser);
   const [pathname, setPathname] = useState<string>(() =>
     normalizePath(window.location.pathname)
   );
@@ -538,49 +531,7 @@ function AppContent() {
     };
   }, [cmsVersion, lang]);
 
-  const parsedCountdownMs = useMemo(() => {
-    const ms = Date.parse(siteSettings.countdownTargetIso || '2026-12-16T20:00:00+07:00');
-    return Number.isFinite(ms) ? ms : Date.parse('2026-12-16T20:00:00+07:00');
-  }, [siteSettings.countdownTargetIso]);
-  const [countdownNowMs, setCountdownNowMs] = useState(() => Date.now());
-  const isDashMode = Boolean(siteSettings.countdownDashMode);
-  const isCountdownActive =
-    Boolean(siteSettings.preLaunchEnabled) &&
-    (isDashMode || countdownNowMs < parsedCountdownMs);
-  const isShowingCountdownScreen =
-    pathname === '/countdown' ||
-    pathname === '/coming-soon' ||
-    (isCountdownActive && !isAuthenticatedAdmin && pathname !== '/letter-to-sonray');
-
   // Title, OpenGraph, Twitter, canonical, and robots meta are kept synced in the pathname effect above.
-
-  // Sync initial clock on mount/target change; when countdown screen is visible,
-  // PreLaunchCountdownPage owns completion timing so its explosion finale plays completely.
-  useEffect(() => {
-    setCountdownNowMs(Date.now());
-    if (!siteSettings.preLaunchEnabled || isDashMode) return;
-    if (isShowingCountdownScreen) return;
-    let timerId: number | null = null;
-    const scheduleNext = () => {
-      const remaining = parsedCountdownMs - Date.now();
-      if (remaining <= 0) {
-        setCountdownNowMs(Date.now());
-        return;
-      }
-      const delay = Math.min(remaining, 86_400_000);
-      timerId = window.setTimeout(() => {
-        if (Date.now() >= parsedCountdownMs) {
-          setCountdownNowMs(Date.now());
-        } else {
-          scheduleNext();
-        }
-      }, delay);
-    };
-    scheduleNext();
-    return () => {
-      if (timerId !== null) window.clearTimeout(timerId);
-    };
-  }, [siteSettings.preLaunchEnabled, isDashMode, parsedCountdownMs, isShowingCountdownScreen]);
 
   // Resolve active modals from current localized datasets
   const activeArticle = selectedArticle
@@ -737,9 +688,6 @@ function AppContent() {
   const handleNavigateHome = useCallback(() => navigateTo('/'), [navigateTo]);
   const handleNavigateAdmin = useCallback(() => navigateTo('/admin'), [navigateTo]);
   const handleNavigateAdminLogin = useCallback(() => navigateTo('/admin/login'), [navigateTo]);
-  const handleCountdownComplete = useCallback(() => {
-    setCountdownNowMs((prev) => Math.max(prev, Date.now() + 1000));
-  }, []);
 
   useEffect(() => {
     const handleShortcut = (e: KeyboardEvent) => {
@@ -1067,17 +1015,6 @@ function AppContent() {
             />
           </Suspense>
         </ProtectedAdminRoute>
-      ) : isShowingCountdownScreen ? (
-        <Suspense fallback={<div className="min-h-screen bg-[#07070D]" />}>
-          <PreLaunchCountdownPage
-            targetIso={siteSettings.countdownTargetIso}
-            dashMode={isDashMode}
-            onNavigateAdmin={handleNavigateAdmin}
-            onNavigateHome={handleNavigateHome}
-            onNavigatePath={navigateTo}
-            onCountdownComplete={handleCountdownComplete}
-          />
-        </Suspense>
       ) : pathname === '/documentary' ? (
         <Suspense fallback={<div className="min-h-screen bg-[#0D0B12]" />}>
           <AncientTomeDocumentary standalone />
@@ -1178,34 +1115,6 @@ function AppContent() {
           </Suspense>
         </div>
       )}
-
-      {isCountdownActive &&
-        isAuthenticatedAdmin &&
-        !isShowingCountdownScreen &&
-        pathname !== '/admin' &&
-        !pathname.startsWith('/admin/') && (
-          <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-50 flex items-center gap-2 rounded-full border border-[#6D4AFF]/35 bg-[#12101C]/90 px-3.5 py-2 text-[11px] text-white shadow-lg">
-            <span>
-              {lang === 'th'
-                ? 'โหมดแอดมิน (ดูหน้าเว็บก่อนเปิดตัว)'
-                : 'Admin Preview (Pre-Launch Active)'}
-            </span>
-            <button
-              type="button"
-              onClick={() => navigateTo('/countdown')}
-              className="underline text-[#B9A7FF] hover:text-white cursor-pointer"
-            >
-              {lang === 'th' ? 'ดูหน้า Countdown' : 'Countdown'}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateTo('/admin')}
-              className="underline text-white/80 hover:text-white cursor-pointer"
-            >
-              Admin
-            </button>
-          </div>
-        )}
 
       <OfflineIndicator />
       <PWAInstallGuideModal />

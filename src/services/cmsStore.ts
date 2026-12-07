@@ -966,18 +966,6 @@ export const cmsStore = {
         ...(saved.contactPage ?? {}),
         channels: saved.contactPage?.channels ?? siteSettings.contactPage!.channels,
       },
-      preLaunchEnabled:
-        typeof saved.preLaunchEnabled === 'boolean'
-          ? saved.preLaunchEnabled
-          : siteSettings.preLaunchEnabled,
-      countdownTargetIso:
-        typeof saved.countdownTargetIso === 'string' && saved.countdownTargetIso.trim()
-          ? saved.countdownTargetIso
-          : siteSettings.countdownTargetIso,
-      countdownDashMode:
-        typeof saved.countdownDashMode === 'boolean'
-          ? saved.countdownDashMode
-          : siteSettings.countdownDashMode,
       pageOverrides:
         saved.pageOverrides && typeof saved.pageOverrides === 'object' && !Array.isArray(saved.pageOverrides)
           ? saved.pageOverrides

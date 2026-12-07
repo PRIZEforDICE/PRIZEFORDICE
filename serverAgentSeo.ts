@@ -44,8 +44,6 @@ const STATIC_KNOWN_PATHS = new Set<string>([
   '/letter-to-sonray',
   '/documentary',
   '/dicetube',
-  '/countdown',
-  '/coming-soon',
   '/login',
   '/signup',
   '/forgot-password',

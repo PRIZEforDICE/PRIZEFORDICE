@@ -979,19 +979,11 @@ function migrateLegacyCmsState(state: Record<string, unknown>): Record<string, u
       settingsChanged = true;
     }
 
-    if (typeof sObj.preLaunchEnabled !== 'boolean') {
-      sObj.preLaunchEnabled = true;
-      settingsChanged = true;
-    }
-
-    if (typeof sObj.countdownTargetIso !== 'string' || !sObj.countdownTargetIso.trim()) {
-      sObj.countdownTargetIso = '2026-12-16T20:00:00+07:00';
-      settingsChanged = true;
-    }
-
-    if (typeof sObj.countdownDashMode !== 'boolean') {
-      sObj.countdownDashMode = true;
-      settingsChanged = true;
+    for (const legacyKey of ['preLaunchEnabled', 'countdownTargetIso', 'countdownDashMode'] as const) {
+      if (legacyKey in sObj) {
+        delete sObj[legacyKey];
+        settingsChanged = true;
+      }
     }
 
     if (settingsChanged) {

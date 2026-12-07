@@ -54,9 +54,6 @@ export const siteSettings: SiteSettings = {
       },
     ],
   },
-  preLaunchEnabled: true,
-  countdownTargetIso: '2026-12-16T20:00:00+07:00',
-  countdownDashMode: true,
   pageOverrides: {},
   customBlocks: [],
 };

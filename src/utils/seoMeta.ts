@@ -371,7 +371,7 @@ export function getRouteSeoMeta(rawPath: string, isNotFound = false): RouteSeoMe
         h1: HOME_DEFAULT_TITLE,
         lead: 'เว็บไซต์ที่จัดทำขึ้นเพื่อประชาสัมพันธ์ข่าวสาร ตารางงาน #DICESCHEDULE ผลงานเพลง อัลบั้ม คลังภาพ และข้อมูลสมาชิกทั้ง 10 คนของวง DICE ค่าย SONRAY MUSIC เพื่อให้แฟนคลับและผู้ที่สนใจรู้จัก DICE มากขึ้น',
         pageType: 'WebPage',
-        canonicalPath: pathname === '/countdown' || pathname === '/coming-soon' ? pathname : '/',
+        canonicalPath: '/',
         breadcrumbLabel: 'Home',
       };
   }

@@ -23,7 +23,7 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import type { InstallPlatform } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
-  variant?: 'dropdown-item' | 'mobile-drawer' | 'footer' | 'countdown';
+  variant?: 'dropdown-item' | 'mobile-drawer' | 'footer';
   onAfterClick?: () => void;
   className?: string;
 }
@@ -73,19 +73,6 @@ export function PWAInstallButton({
           <span className="truncate">{label}</span>
         </span>
         <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-      </button>
-    );
-  }
-
-  if (variant === 'countdown') {
-    return (
-      <button
-        type="button"
-        onClick={handleClick}
-        className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1 rounded-full border border-white/15 bg-white/[0.05] hover:bg-white/[0.12] text-[11px] font-medium text-white/75 hover:text-white transition-colors cursor-pointer whitespace-nowrap ${className}`}
-      >
-        <Download className="w-3 h-3 shrink-0" />
-        <span>{label}</span>
       </button>
     );
   }

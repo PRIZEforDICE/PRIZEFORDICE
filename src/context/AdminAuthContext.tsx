@@ -56,12 +56,7 @@ function loadSupabaseClientModule() {
 function shouldEagerlyInitAdminAuth(): boolean {
   if (typeof window === 'undefined') return false;
   const path = window.location.pathname || '/';
-  if (
-    path === '/admin' ||
-    path.startsWith('/admin/') ||
-    path === '/countdown' ||
-    path === '/coming-soon'
-  ) {
+  if (path === '/admin' || path.startsWith('/admin/')) {
     return true;
   }
   try {
