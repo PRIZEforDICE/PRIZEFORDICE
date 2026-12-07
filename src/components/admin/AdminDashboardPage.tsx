@@ -21,6 +21,7 @@ import {
   RefreshCw,
   Settings,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Sun,
   TrendingUp,
@@ -28,7 +29,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { getLanguageOption, LANGUAGE_OPTIONS, useLanguage } from '../../context/LanguageContext';
 import { resolveAppAssetUrl } from '../../utils/assetUrl';
@@ -58,6 +59,12 @@ import {
 } from './AdminSaveControls';
 import { AdminTranslationsManager } from './AdminTranslationsManager';
 
+const AdminInstallTutorialStudio = lazy(() =>
+  import('./AdminInstallTutorialStudio').then((m) => ({
+    default: m.AdminInstallTutorialStudio,
+  }))
+);
+
 interface AdminDashboardPageProps {
   isDark: boolean;
   onToggleTheme: () => void;
@@ -83,6 +90,7 @@ type AdminSectionId =
   | 'menus'
   | 'spotlights'
   | 'translations'
+  | 'install-tutorial'
   | 'settings';
 
 interface SidebarItem {
@@ -133,6 +141,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
       { id: 'menus', label: 'เมนู & ลำดับเมนู', icon: SlidersHorizontal },
       { id: 'spotlights', label: 'ไฮไลท์เมนู (Spotlights)', icon: Sparkles },
       { id: 'translations', label: 'จัดการทุกภาษา (8 ภาษา)', icon: Languages },
+      { id: 'install-tutorial', label: 'ภาพสอนติดตั้งแอป (แอดมิน)', icon: Smartphone },
       { id: 'settings', label: 'ข้อมูลเว็บ & ช่องทางติดต่อ', icon: Settings },
     ],
   },
@@ -624,6 +633,17 @@ function AdminDashboardShell({
           {activeSection === 'menus' && <AdminMenusManager />}
           {activeSection === 'spotlights' && <AdminSpotlightsManager />}
           {activeSection === 'translations' && <AdminTranslationsManager />}
+          {activeSection === 'install-tutorial' && (
+            <Suspense
+              fallback={
+                <div className="rounded-2xl bg-white dark:bg-[#15131E] border border-[#E6E3EF] dark:border-[#282438] p-8 text-center text-xs text-[#777584]">
+                  กำลังโหลดสตูดิโอภาพคู่มือติดตั้งแอป...
+                </div>
+              }
+            >
+              <AdminInstallTutorialStudio />
+            </Suspense>
+          )}
           {activeSection === 'settings' && <AdminSiteSettingsManager />}
         </main>
       </div>

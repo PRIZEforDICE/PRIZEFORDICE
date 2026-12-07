@@ -288,7 +288,7 @@ export function FloatingHeader({
 
           {/* Zone 3: Globe-only Language Switcher + Search-icon to /search + Always-open Profile Dropdown */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <div className="relative">
+            <div className="relative flex items-center shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -298,7 +298,7 @@ export function FloatingHeader({
                 aria-expanded={isLangMenuOpen}
                 aria-label={isEn ? `Change language (${lang.toUpperCase()})` : `เปลี่ยนภาษา (${lang.toUpperCase()})`}
                 title={isEn ? 'Switch language' : 'สลับภาษาเว็บไซต์'}
-                className={`inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border transition-colors cursor-pointer ${
+                className={`flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border transition-colors cursor-pointer shrink-0 ${
                   isLangMenuOpen
                     ? 'border-[#6D4AFF] bg-[#6D4AFF] text-white shadow-xs'
                     : 'border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF]'
@@ -315,7 +315,7 @@ export function FloatingHeader({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 4, scale: 0.96 }}
                     transition={{ duration: 0.14 }}
-                    className="absolute right-0 mt-2 w-52 max-h-80 overflow-y-auto rounded-2xl bg-white/92 dark:bg-[#191529]/95 backdrop-blur-xl border border-[#E2DCFF] dark:border-[#322B4A] shadow-2xl p-1.5 z-50"
+                    className="absolute right-0 top-full mt-2 w-52 max-h-80 overflow-y-auto rounded-2xl bg-white/92 dark:bg-[#191529]/95 backdrop-blur-xl border border-[#E2DCFF] dark:border-[#322B4A] shadow-2xl p-1.5 z-50"
                   >
                     <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#8E89A3] dark:text-[#8E88A8]">
                       {isEn ? 'Language' : 'เลือกภาษา'}
@@ -354,13 +354,13 @@ export function FloatingHeader({
               }}
               aria-label={isEn ? 'Search' : 'ค้นหา'}
               title={isEn ? 'Search' : 'ค้นหา'}
-              className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF] transition-colors shrink-0 cursor-pointer"
+              className="flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF] transition-colors shrink-0 cursor-pointer"
             >
               <Search className="w-[18px] h-[18px]" />
             </button>
 
             {/* Far-Right Corner: Profile Icon + Dropdown Menu (Sign In / Theme / Help when signed out) */}
-            <div className="relative">
+            <div className="relative flex items-center shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -384,7 +384,7 @@ export function FloatingHeader({
                       ? 'Menu: Sign In · Theme · Help'
                       : 'เข้าสู่ระบบ · ธีม · ช่วยเหลือ'
                 }
-                className={`relative inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border transition-colors shrink-0 cursor-pointer overflow-hidden ${
+                className={`relative flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border transition-colors shrink-0 cursor-pointer overflow-hidden p-0 ${
                   isProfileMenuOpen
                     ? 'border-[#6D4AFF] bg-[#6D4AFF] text-white shadow-xs'
                     : 'border-[#6D4AFF]/25 dark:border-[#9E87FF]/30 bg-[#EFEAFF] dark:bg-[#2A214B] hover:bg-[#E2D8FF] dark:hover:bg-[#372B63] text-[#4930A8] dark:text-[#EFEAFF]'
@@ -403,7 +403,7 @@ export function FloatingHeader({
                         img.src = direct;
                       }
                     }}
-                    className="w-full h-full object-cover"
+                    className="block w-full h-full object-cover"
                   />
                 ) : (
                   <MinimalUserIcon className="w-[19px] h-[19px]" />
@@ -418,7 +418,7 @@ export function FloatingHeader({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 4, scale: 0.96 }}
                     transition={{ duration: 0.14 }}
-                    className="absolute right-0 mt-2 w-60 rounded-3xl bg-white/92 dark:bg-[#191529]/95 backdrop-blur-xl border border-[#E2DCFF] dark:border-[#322B4A] shadow-2xl p-2 z-50 space-y-1"
+                    className="absolute right-0 top-full mt-2 w-60 rounded-3xl bg-white/92 dark:bg-[#191529]/95 backdrop-blur-xl border border-[#E2DCFF] dark:border-[#322B4A] shadow-2xl p-2 z-50 space-y-1"
                   >
                     {memberUser ? (
                       <>
